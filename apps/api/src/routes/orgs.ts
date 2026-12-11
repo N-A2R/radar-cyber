@@ -79,6 +79,7 @@ function mapOrg(row: OrgListRow) {
 
 const ORGS_LIMIT_DEFAULT = 500;
 const ORGS_LIMIT_MAX = 2000;
+const ORGS_OFFSET_MAX = 10000;
 
 /** `limit`/`offset` bornés : la forme historique (tableau d'orgs) est conservée. */
 function paginationOrgs(q: Record<string, string | undefined>) {
@@ -89,7 +90,7 @@ function paginationOrgs(q: Record<string, string | undefined>) {
   };
   return {
     limit: lire(q.limit, ORGS_LIMIT_DEFAULT, 1, ORGS_LIMIT_MAX),
-    offset: lire(q.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+    offset: lire(q.offset, 0, 0, ORGS_OFFSET_MAX),
   };
 }
 
