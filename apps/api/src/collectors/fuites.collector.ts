@@ -314,6 +314,24 @@ function ajouterCorrespondances(
   }
 }
 
+/**
+ * Prochain index LeakIX : le curseur n'avance que sur le préfixe contigu
+ * réussi du lot. Un échec en tête de lot laisse le curseur inchangé ; un
+ * échec après un succès ne fait avancer le curseur que jusqu'à ce succès —
+ * les domaines suivants sont retraités au cycle suivant (insertions
+ * idempotentes en `ON CONFLICT`), jamais sautés.
+ */
+export function avancerIndexLeakix(
+  depart: number,
+  resultats: readonly boolean[],
+  totalDomaines: number,
+): number {
+  if (totalDomaines <= 0) return 0;
+  let prefixeReussi = 0;
+  while (prefixeReussi < resultats.length && resultats[prefixeReussi]) prefixeReussi++;
+  return (depart + prefixeReussi) % totalDomaines;
+}
+
 /** Collecte complète : sources publiques, rapprochement strict, écriture probe. */
 export async function collecterFuites(ctx: CollectContext): Promise<ResultatFuites> {
   const index = await chargerDomainesOrganisations();
@@ -406,6 +424,7 @@ export async function collecterFuites(ctx: CollectContext): Promise<ResultatFuit
     echecs: 0,
     detail: { domaines_du_referentiel: tousLesDomaines.length, domaines_interroges: lot.length, hits: 0 },
   };
+  const resultatsLeakix: boolean[] = [];
   for (const [i, domaine] of lot.entries()) {
     if (i > 0) await pause(LEAKIX_PAUSE_MS);
     try {
@@ -432,9 +451,15 @@ export async function collecterFuites(ctx: CollectContext): Promise<ResultatFuit
         ajouterCorrespondances(reference, hit.host, index, matches, "leakix");
         leakix.detail.hits = (leakix.detail.hits as number) + 1;
       }
+      resultatsLeakix.push(true);
     } catch (e) {
       leakix.echecs++;
+      resultatsLeakix.push(false);
       ctx.log(`fuites: LeakIX ${domaine} indisponible — ${String(e)}`);
+      // 429 (statut porté par SourceHttpError, sinon message "HTTP 429 …") :
+      // LeakIX demande un répit, inutile de brûler le reste du lot.
+      const statut = (e as { status?: unknown } | null)?.status;
+      if (statut === 429 || /\b429\b/.test(String(e))) break;
     }
   }
   stats.push(leakix);
@@ -475,7 +500,7 @@ export async function collecterFuites(ctx: CollectContext): Promise<ResultatFuit
   );
   const prochainIndex = cursor.toutLeReferentiel === true
     ? 0
-    : (depart + taille) % (tousLesDomaines.length || 1);
+    : avancerIndexLeakix(depart, resultatsLeakix, tousLesDomaines.length);
   return {
     references: refsUniques.length,
     correspondances: matchesUniques.length,
