@@ -137,51 +137,60 @@ export default async function (app: FastifyInstance) {
       throw erreur;
     }
     reply.hijack();
-    ecrireEntetesSse(reply);
-    ecrire(": connected\n\n");
+    try {
+      ecrireEntetesSse(reply);
+      ecrire(": connected\n\n");
 
-    if (sinceId > 0) {
-      try {
-        const r = await query<Record<string, unknown>>(EVENEMENTS_SSE_SQL, [sinceId, MAX_TRANCHE]);
-        for (const row of r.rows) {
-          lastId = Math.max(lastId, Number(row.id));
-          if (!ecrire(evenementSse(row))) return;
-        }
-      } catch { /* ignore */ }
-    } else {
-      const maxRes = await query<{ m: string }>("SELECT COALESCE(MAX(id),0)::text AS m FROM event");
-      lastId = Number(maxRes.rows[0]?.m ?? 0);
-    }
-
-    let enCours = false;
-    timer = setInterval(() => {
-      if (closed || enCours) return;
-      enCours = true;
-      void (async () => {
+      if (sinceId > 0) {
         try {
-          const r = await query<Record<string, unknown>>(EVENEMENTS_SSE_SQL, [lastId, MAX_TRANCHE]);
+          const r = await query<Record<string, unknown>>(EVENEMENTS_SSE_SQL, [sinceId, MAX_TRANCHE]);
           for (const row of r.rows) {
             lastId = Math.max(lastId, Number(row.id));
-            if (!ecrire(evenementSse(row))) return;
+            if (!ecrire(evenementSse(row))) {
+              cleanup();
+              return;
+            }
           }
-          const alerts = await selectNewAlerts(lastAlertId, MAX_ALERTES);
-          for (const alert of alerts) {
-            lastAlertId = Math.max(lastAlertId, alert.id);
-            if (!ecrire(`id: alert-${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`)) return;
-          }
-        } catch { /* ignore */ } finally {
-          enCours = false;
-        }
-      })();
-    }, 3000);
-
-    heartbeat = setInterval(() => {
-      if (closed) return;
-      if (stalledSince !== null && Date.now() - stalledSince > IDLE_TIMEOUT_MS) {
-        cleanup();
-        return;
+        } catch { /* ignore */ }
+      } else {
+        const maxRes = await query<{ m: string }>("SELECT COALESCE(MAX(id),0)::text AS m FROM event");
+        lastId = Number(maxRes.rows[0]?.m ?? 0);
       }
-      ecrire(": ping\n\n");
-    }, HEARTBEAT_MS);
+
+      if (closed) return;
+
+      let enCours = false;
+      timer = setInterval(() => {
+        if (closed || enCours) return;
+        enCours = true;
+        void (async () => {
+          try {
+            const r = await query<Record<string, unknown>>(EVENEMENTS_SSE_SQL, [lastId, MAX_TRANCHE]);
+            for (const row of r.rows) {
+              lastId = Math.max(lastId, Number(row.id));
+              if (!ecrire(evenementSse(row))) return;
+            }
+            const alerts = await selectNewAlerts(lastAlertId, MAX_ALERTES);
+            for (const alert of alerts) {
+              lastAlertId = Math.max(lastAlertId, alert.id);
+              if (!ecrire(`id: alert-${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`)) return;
+            }
+          } catch { /* ignore */ } finally {
+            enCours = false;
+          }
+        })();
+      }, 3000);
+
+      heartbeat = setInterval(() => {
+        if (closed) return;
+        if (stalledSince !== null && Date.now() - stalledSince > IDLE_TIMEOUT_MS) {
+          cleanup();
+          return;
+        }
+        ecrire(": ping\n\n");
+      }, HEARTBEAT_MS);
+    } catch {
+      cleanup();
+    }
   });
 }
