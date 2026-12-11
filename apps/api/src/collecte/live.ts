@@ -176,16 +176,16 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
         await ingestQuery(
           "UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2",
           [message.slice(0, 500), source.id],
-        ).catch(() => {});
+        ).catch((e) => { log(`live source ${source.id} last_error write failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
         if (runId !== null) {
-          await closeRun(runId, { status: "error", error: message }).catch(() => {});
+          await closeRun(runId, { status: "error", error: message }).catch((e) => { log(`live source ${source.id} closeRun error write failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
         } else {
           // L'ouverture du run elle-même a échoué : on garde la trace d'échec
           // historique, sans prétendre citer un run inexistant.
           await ingestQuery(
             "INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, now(), 'error', 0, 0, $2)",
             [source.id, message.slice(0, 500)],
-          ).catch(() => {});
+          ).catch((e) => { log(`live source ${source.id} collector_run insert failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
         }
         log(`live source ${source.id} failed: ${message.slice(0, 160)}`);
       }
