@@ -60,6 +60,7 @@ export function isNaDepartment(department: string): boolean {
 /** Strip scheme, `www.`, path and port; reject anything that is not a hostname. */
 export function normalizeHost(input: string): string | null {
 	try {
+		if (input == null) return null;
 		const raw = input.trim().toLowerCase();
 		if (!raw) return null;
 		const parsed = new URL(raw.includes("://") ? raw : `https://${raw}`);

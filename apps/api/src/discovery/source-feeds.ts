@@ -192,7 +192,7 @@ export function candidateFeedUrls(sourceUrl: string, alternateLinks: string[] = 
 	}
 	push(`${sourceUrl}${parsed.search ? "&" : "?"}feed=rss2`);
 	for (const link of alternateLinks) {
-		if (!host || normalizeHost(link) === host || normalizeHost(link)?.endsWith(`.${host}`)) push(link);
+		if (host && (normalizeHost(link) === host || normalizeHost(link)?.endsWith(`.${host}`))) push(link);
 	}
 	return out;
 }
