@@ -85,11 +85,17 @@ describe("serveur statique de production", () => {
     expect(await index.text()).toBe("<html>shell</html>");
     expect(index.headers.get("cache-control")).toBe("no-store");
     expect(index.headers.get("x-content-type-options")).toBe("nosniff");
+    const csp = index.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("worker-src 'self' blob:");
+    expect(csp).toContain("frame-ancestors 'none'");
 
     const asset = await fetch(url("/assets/app.js"));
     expect(asset.status).toBe(200);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
     expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    // La CSP ne concerne que le HTML : un asset n'en reçoit pas.
+    expect(asset.headers.get("content-security-policy")).toBeNull();
   });
 
   it("repli SPA sans hash uniquement pour les routes sans extension", async () => {
@@ -97,6 +103,7 @@ describe("serveur statique de production", () => {
     expect(route.status).toBe(200);
     expect(await route.text()).toBe("<html>shell</html>");
     expect(route.headers.get("cache-control")).toBe("no-store");
+    expect(route.headers.get("content-security-policy")).toContain("default-src 'self'");
     const manquant = await fetch(url("/assets/absent.js"));
     expect(manquant.status).toBe(404);
     expect(manquant.headers.get("content-type")).toContain("application/json");
@@ -124,6 +131,8 @@ describe("serveur statique de production", () => {
     expect(reponse.status).toBe(200);
     expect(await reponse.json()).toEqual({ ok: true, path: "/api/stats?jours=7" });
     expect(apiPath).toBe("/api/stats?jours=7");
+    // La réponse d'API garde ses propres en-têtes : pas de CSP du shell.
+    expect(reponse.headers.get("content-security-policy")).toBeNull();
   });
 
   it("ne renvoie jamais le shell pour une API non configurée", async () => {
