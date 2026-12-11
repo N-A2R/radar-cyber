@@ -189,6 +189,97 @@ export function sortByLastProduction(sources: Source[]): Source[] {
   return [...sources].sort((a, b) => compareSources(a, b, "lastProduction", "asc"));
 }
 
+/** Aperçu du diagnostic : le panneau borne le DOM, l'export CSV reste complet. */
+export const DIAGNOSTIC_MUETTES_APERCU = 50;
+
+/** Une ligne du diagnostic des sources activées mais non productives. */
+export type DiagnosticSourceMuette = {
+  source: Source;
+  rendement: Exclude<SourceYield, "productive">;
+  /** `null` = la source n'a jamais rien produit : ce n'est pas une date manquante. */
+  derniereProduction: string | null;
+  /** Motif brut dominant du dernier run, `null` quand rien n'a été mesuré. */
+  motif: string | null;
+};
+
+/**
+ * Diagnostic interne des sources muettes : activées (`enabled !== false`,
+ * pour tolérer un serveur antérieur qui omettrait le champ) et non
+ * productives au sens de `sourceYield()` — la même définition que le
+ * registre. « Jamais produit » en tête, puis la production la plus ancienne.
+ */
+export function diagnosticSourcesMuettes(
+  sources: readonly Source[] | null | undefined,
+): DiagnosticSourceMuette[] {
+  if (!sources) return [];
+  const muettes = sources.filter(
+    (s) => Boolean(s) && s.enabled !== false && sourceYield(s) !== "productive",
+  );
+  // Production réelle = dernier événement, jamais le dernier succès de
+  // collecte (`lastOkAt`) : une source qui répond 200 sans rien produire
+  // doit rester « jamais produit », pas masquée par son dernier OK.
+  const diagnostic = muettes.map((source) => ({
+    source,
+    rendement: sourceYield(source) as Exclude<SourceYield, "productive">,
+    derniereProduction: source.lastEventAt ?? null,
+    motif:
+      typeof source.motifDominant === "string" && source.motifDominant !== ""
+        ? source.motifDominant
+        : null,
+  }));
+  return diagnostic.sort((a, b) => {
+    if (a.derniereProduction === null && b.derniereProduction === null) return 0;
+    if (a.derniereProduction === null) return -1;
+    if (b.derniereProduction === null) return 1;
+    return (timestamp(a.derniereProduction) ?? 0) - (timestamp(b.derniereProduction) ?? 0);
+  });
+}
+
+function csvCellDiagnostic(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  let text = String(value);
+  // Neutralise l'injection de formule à l'ouverture dans un tableur, y
+  // compris précédée de blancs/tabulations que les tableurs ignorent.
+  if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * CSV du diagnostic : même idiome que `toCsv` (`export.ts`) — virgules,
+ * CRLF, échappement par redoublement des guillemets. Une ligne par source
+ * muette, jamais la page tronquée de l'aperçu ; une source qui n'a jamais
+ * produit garde une cellule vide sur `derniere_production` côté machine et
+ * le libellé « jamais » côté humain.
+ */
+export function buildCsvDiagnosticSourcesMuettes(
+  rows: readonly DiagnosticSourceMuette[],
+): string {
+  const entete = [
+    "source_id", "source", "famille", "rendement", "derniere_production",
+    "motif_detecte", "motif_libelle", "entrees_30j", "evenements_30j",
+    "evenements_total", "etat", "dernier_echec",
+  ];
+  const lignes = [entete.join(",")];
+  for (const row of rows) {
+    const s = row.source;
+    lignes.push([
+      csvCellDiagnostic(s.id),
+      csvCellDiagnostic(s.name),
+      csvCellDiagnostic(FAMILY_LABEL[s.family] ?? s.family),
+      csvCellDiagnostic(YIELD_LABEL[row.rendement]),
+      csvCellDiagnostic(row.derniereProduction ?? ""),
+      csvCellDiagnostic(row.motif ?? ""),
+      csvCellDiagnostic(motifLabel(row.motif)),
+      csvCellDiagnostic(s.entrees),
+      csvCellDiagnostic(s.evenements30j),
+      csvCellDiagnostic(s.evenementsTotal),
+      csvCellDiagnostic(STATUS_LABEL[sourceStatus(s)]),
+      csvCellDiagnostic(s.lastErrorAt ?? ""),
+    ].join(","));
+  }
+  return lignes.join("\r\n") + "\r\n";
+}
+
 /** Gravité du rendement, pour le tri optionnel par « yield ». */
 const YIELD_RANK: Record<SourceYield, number> = { vide: 0, muette: 1, inconnue: 2, productive: 3 };
 
@@ -314,6 +405,20 @@ export default function SourcesView({ sources, loading, error, onRetry }: Source
 
   const rouges = useMemo(() => countSourcesRouges(sources), [sources]);
 
+  // Diagnostic interne : mêmes définitions que le registre (`sourceYield`),
+  // rien n'est recalculé côté serveur ni codé en dur depuis le README.
+  const diagnostic = useMemo(() => diagnosticSourcesMuettes(sources), [sources]);
+  const actives = useMemo(() => sources.filter((s) => s.enabled !== false).length, [sources]);
+
+  function exporterDiagnostic() {
+    // L'aperçu est borné à l'écran ; le CSV part toujours de la liste entière.
+    const csv = buildCsvDiagnosticSourcesMuettes(diagnostic);
+    downloadBlob(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+      `diagnostic-sources-muettes_${new Date().toISOString().slice(0, 10)}.csv`,
+    );
+  }
+
   // Deux questions distinctes : « répond-elle ? » et « rapporte-t-elle ? ».
   // Une source peut répondre tous les jours et ne rien rendre pendant des mois.
   const yields = useMemo(() => {
@@ -381,8 +486,68 @@ export default function SourcesView({ sources, loading, error, onRetry }: Source
         )}
       </header>
 
-      <Card variant="transparent" padding={0} className="sources-view__toolbar">
+      {/*
+        Diagnostic interne des sources muettes : une liste, pas un second
+        tableau, pour ne pas dupliquer le registre et ses colonnes triables.
+        Chaque source activée mais non productive vient avec sa dernière
+        production (« jamais produit » reste explicite) et son motif dominant.
+      */}
+      <section className="sources-view__diagnostic" aria-label="Diagnostic des sources muettes">
+        <h2 className="sources-view__title">Sources muettes</h2>
+        <p className="sources-view__summary">
+          {diagnostic.length} source{diagnostic.length > 1 ? "s" : ""} activée
+          {diagnostic.length > 1 ? "s" : ""} sans production · {actives} activées ·{" "}
+          {sources.length} reçues
+        </p>
+        {diagnostic.length === 0 ? (
+          <p className="sources-view__yield">
+            {loading
+              ? "chargement des sources…"
+              : "aucune source activée n'est muette dans les sources reçues"}
+          </p>
+        ) : (
+          <>
+            <ul className="sources-view__muettes" aria-label="Liste des sources muettes">
+              {diagnostic.slice(0, DIAGNOSTIC_MUETTES_APERCU).map((row) => (
+                <li key={row.source.id} className="sources-view__muette">
+                  <span className="sources-table__name">{row.source.name}</span>
+                  <span className="sources-yield" data-yield={row.rendement}>
+                    {YIELD_LABEL[row.rendement]}
+                  </span>
+                  <span
+                    className="sources-table__time"
+                    title={formatAbsolute(row.derniereProduction)}
+                  >
+                    {row.derniereProduction === null
+                      ? "jamais produit"
+                      : formatRelative(row.derniereProduction)}
+                  </span>
+                  <span className="sources-table__motif">
+                    {row.motif === null ? (
+                      <span className="sources-table__unmeasured">motif non mesuré</span>
+                    ) : (
+                      motifLabel(row.motif)
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {diagnostic.length > DIAGNOSTIC_MUETTES_APERCU ? (
+              <p className="sources-view__yield">
+                aperçu limité à {DIAGNOSTIC_MUETTES_APERCU} lignes · l'export CSV contient{" "}
+                {diagnostic.length} sources
+              </p>
+            ) : null}
+          </>
+        )}
         <Button
+          label={`Diagnostic des sources muettes (CSV${diagnostic.length ? ` · ${diagnostic.length}` : ""})`}
+          onClick={exporterDiagnostic}
+          isDisabled={diagnostic.length === 0}
+        />
+      </section>
+
+            <Card variant="transparent" padding={0} className="sources-view__toolbar">        <Button
           label={exportEnCours ? "Export en cours…" : "Registre des traitements (CSV)"}
           onClick={() => void exporterRegistre()}
           isDisabled={exportEnCours}
