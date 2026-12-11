@@ -22,6 +22,7 @@ const MapWorkspace = lazy(() => import("./components/MapWorkspace"));
 const ActionWorkspace = lazy(() => import("./components/ActionWorkspace"));
 const SourcesWorkspace = lazy(() => import("./components/SourcesWorkspace"));
 const JournalWorkspace = lazy(() => import("./components/JournalWorkspace"));
+const WatchlistLiveView = lazy(() => import("./components/WatchlistLiveView"));
 const EventList = lazy(() => import("./components/EventList"));
 const Inspector = lazy(() => import("./components/Inspector"));
 const OrgSheet = lazy(() => import("./components/OrgSheet"));
@@ -58,6 +59,12 @@ const VIEW_LABELS: Record<ViewKey, string> = {
 };
 
 const VIEW_ORDER: ViewKey[] = ["map", "action", "sources", "journal"];
+
+/** Veille temps réel : hors `ViewKey` (contrats fermés), portée par son propre hash. */
+const WATCHLIST_HASH = "#/watchlist";
+function isWatchlistHash(hash: string): boolean {
+  return hash.replace(/^#\/?/, "").split("?")[0] === "watchlist";
+}
 
 const FEED_LIMIT = 300;
 /** Alertes gardées en mémoire pour le bandeau (les plus récentes d'abord). */
@@ -201,6 +208,9 @@ export default function App() {
       ? parseHash("")
       : parseHash(window.location.hash),
   );
+  const [watchlistOpen, setWatchlistOpen] = useState(() =>
+    typeof window !== "undefined" && isWatchlistHash(window.location.hash),
+  );
   const view = urlState.view;
   const appExportRows = useMemo(() => rowsForAppScreen({
     view, mapPanel: urlState.mapPanel, sourcesTab: urlState.sourcesTab,
@@ -209,8 +219,13 @@ export default function App() {
   }), [view, urlState.mapPanel, urlState.sourcesTab, couvertureData, corpusData, sources, orgs, graph, naOverview, attributionsData]);
   useScreenExport(view, appExportRows, APP_EXPORT_VIEWS[view] === true);
   const navigate = useCallback((next: ViewKey) => {
+    setWatchlistOpen(false);
     setUrlState((prev) => (prev.view === next ? prev : { ...prev, view: next }));
     if (next === "action") setUnseenAlerts(0);
+  }, []);
+  const openWatchlist = useCallback(() => {
+    if (typeof window !== "undefined") window.history.pushState(null, "", WATCHLIST_HASH);
+    setWatchlistOpen(true);
   }, []);
   const setMapPanel = useCallback((panel: MapPanel) => {
     setUrlState((prev) => (
@@ -839,6 +854,8 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    // La veille garde son hash : l'état sous-jacent ne doit pas l'écraser.
+    if (watchlistOpen) return;
     const hash = toHash(urlState);
     const cle = urlKey(urlState);
     if (window.location.hash === hash) {
@@ -852,7 +869,7 @@ export default function App() {
     if (navigation) window.history.pushState(null, "", hash);
     else window.history.replaceState(null, "", hash);
     urlKeyRef.current = cle;
-  }, [urlState]);
+  }, [urlState, watchlistOpen]);
 
   // Précédent / suivant, hash collé ou lien externe : une seule vérité, le hash.
   useEffect(() => {
@@ -860,6 +877,7 @@ export default function App() {
     const onHashChange = () => {
       const next = parseHash(window.location.hash);
       urlKeyRef.current = urlKey(next);
+      setWatchlistOpen(isWatchlistHash(window.location.hash));
       setUrlState(next);
     };
     window.addEventListener("hashchange", onHashChange);
@@ -990,7 +1008,7 @@ export default function App() {
 
   // Le fil n'est utile qu'à la Carte. Ailleurs, chaque destination garde
   // toute la largeur : pas de colonne permanente qui parasite la lecture.
-  const feedVisible = view === "map";
+  const feedVisible = view === "map" && !watchlistOpen;
   const [feedOpen, setFeedOpen] = useState(true);
   const feedState = !feedVisible ? "none" : feedOpen ? "open" : "rail";
 
@@ -1031,23 +1049,34 @@ export default function App() {
         <TopNav
           className="rail__nav"
           label="Navigation principale"
-          startContent={VIEW_ORDER.map((id) => (
+          startContent={<>
+            {VIEW_ORDER.map((id) => (
+              <TopNavItem
+                key={id}
+                label={VIEW_LABELS[id]}
+                href={toHash({ ...urlState, view: id })}
+                isSelected={view === id && !watchlistOpen}
+                aria-current={view === id && !watchlistOpen ? "page" : undefined}
+                onClick={(event) => { event.preventDefault(); navigate(id); }}
+              >
+                {id === "action" && unseenAlerts > 0 ? (
+                  <span className="rail__nav-label">
+                    {VIEW_LABELS[id]}
+                    <Badge variant="error" label={String(unseenAlerts)} />
+                  </span>
+                ) : undefined}
+              </TopNavItem>
+            ))}
             <TopNavItem
-              key={id}
-              label={VIEW_LABELS[id]}
-              href={toHash({ ...urlState, view: id })}
-              isSelected={view === id}
-              aria-current={view === id ? "page" : undefined}
-              onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(id); }}
+              label="Watchlist"
+              href={WATCHLIST_HASH}
+              isSelected={watchlistOpen}
+              aria-current={watchlistOpen ? "page" : undefined}
+              onClick={(event) => { event.preventDefault(); openWatchlist(); }}
             >
-              {id === "action" && unseenAlerts > 0 ? (
-                <span className="rail__nav-label">
-                  {VIEW_LABELS[id]}
-                  <Badge variant="error" label={String(unseenAlerts)} />
-                </span>
-              ) : undefined}
+              Watchlist
             </TopNavItem>
-          ))}
+          </>}
         />
 
         <span className="rail__spacer" />
@@ -1180,7 +1209,9 @@ export default function App() {
 
         <main className="shell__stage" id="main" ref={mainRef} tabIndex={-1}>
           <Suspense fallback={<ViewSkeleton />}>
-          {view === "map" ? (
+          {watchlistOpen ? <WatchlistLiveView /> : null}
+
+          {!watchlistOpen && view === "map" ? (
             <MapWorkspace
               orgs={orgs}
               events={events}
@@ -1220,7 +1251,7 @@ export default function App() {
             />
           ) : null}
 
-          {view === "action" ? (
+          {!watchlistOpen && view === "action" ? (
             <ActionWorkspace
               initialTab={urlState.actionTab}
               onTabChange={setActionTab}
@@ -1235,7 +1266,7 @@ export default function App() {
             />
           ) : null}
 
-          {view === "sources" ? (
+          {!watchlistOpen && view === "sources" ? (
             <SourcesWorkspace
               sources={sources}
               loading={loading}
@@ -1257,7 +1288,7 @@ export default function App() {
             />
           ) : null}
 
-          {view === "journal" ? (
+          {!watchlistOpen && view === "journal" ? (
             <JournalWorkspace
               tab={urlState.journalTab}
               onTabChange={setJournalTab}

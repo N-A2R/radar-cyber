@@ -164,8 +164,7 @@ export default function WatchlistLiveView({
             </select>
           </label>
         ) : null}
-        <nav className="watchlist-live__actions" aria-label="Exports de la veille">
-          <Button
+        <nav className="watchlist-live__actions" aria-label="Exports de la veille">          <Button
             type="button"
             variant="ghost"
             size="sm"
@@ -189,20 +188,17 @@ export default function WatchlistLiveView({
       </header>
 
       {error ? (
-        <aside className="watchlist-live__note" role="alert">
-          <span>{error}</span>
+        <aside className="watchlist-live__note" role="alert">          <span>{error}</span>
           <Button type="button" variant="ghost" size="sm" label="Réessayer" onClick={() => setReload((n) => n + 1)}>
             Réessayer
           </Button>
-        </aside>
-      ) : loading && !detail ? (
+        </aside>      ) : loading && !detail ? (
         <p className="watchlist-live__note">Chargement de la veille…</p>
       ) : !lists || lists.length === 0 ? (
         <p className="watchlist-live__note">Aucune liste de veille déclarée.</p>
       ) : detail ? (
         <>
-          <p className="watchlist-live__orgs">
-            <span className="watchlist-live__label">Suivi :</span>
+          <p className="watchlist-live__orgs">            <span className="watchlist-live__label">Suivi :</span>
             {orgItems.length === 0 ? (
               <span className="watchlist-live__muted">aucune organisation suivie</span>
             ) : (
@@ -222,7 +218,6 @@ export default function WatchlistLiveView({
               </span>
             ))}
           </p>
-
           {rows.length === 0 ? (
             <p className="watchlist-live__note">
               Aucune alerte pour les organisations suivies. Une alerte d'une org suivie apparaîtra ici sans rechargement.
