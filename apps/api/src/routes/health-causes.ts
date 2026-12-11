@@ -118,13 +118,27 @@ function detailDuRun(run: RunRow, code: CauseCode): string {
 
 export default async function (app: FastifyInstance) {
   app.get("/health/causes", async () => {
+    // Vérification du schéma lancée en parallèle dès le début : elle
+    // s'exécute pendant les requêtes sources/runs ci-dessous et n'est
+    // awaitée qu'après la boucle.
+    const colonnesPromise = query<{ table_name: string; column_name: string }>(`
+      SELECT table_name, column_name
+        FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name IN ('source', 'collector_run')
+         AND column_name IN ('failure_cause', 'cause_code')
+    `);
+
     // Une source est rouge quand son dernier fait a plus de 7 jours, ou
     // qu'elle n'a jamais produit — exactement comme /health/detail.
+    // Comme là-bas, seules les sources activées comptent (WHERE s.enabled) :
+    // la population rouge est donc la même des deux côtés.
     const sources = await query<SourceRow>(`
       SELECT s.id, s.name,
              max(COALESCE(e.observed_at, e.collected_at))::text AS last_event_at
         FROM source s
         LEFT JOIN event e ON e.source_id = s.id
+       WHERE s.enabled
        GROUP BY s.id, s.name
        ORDER BY s.name
     `);
@@ -164,14 +178,9 @@ export default async function (app: FastifyInstance) {
     }
 
     // Vérification du schéma, pas supposition : le champ proposé ci-dessous
-    // n'est pas présent. S'il apparaît un jour, la route le dit.
-    const colonnes = await query<{ table_name: string; column_name: string }>(`
-      SELECT table_name, column_name
-        FROM information_schema.columns
-       WHERE table_schema = current_schema()
-         AND table_name IN ('source', 'collector_run')
-         AND column_name IN ('failure_cause', 'cause_code')
-    `);
+    // n'est pas présent. S'il apparaît un jour, la route le dit. La requête
+    // a été lancée en tête du handler ; on l'await seulement ici.
+    const colonnes = await colonnesPromise;
     const causeStockee = colonnes.rows.length > 0;
     const trouvees = colonnes.rows.map((c) => `${c.table_name}.${c.column_name}`).join(", ");
 
