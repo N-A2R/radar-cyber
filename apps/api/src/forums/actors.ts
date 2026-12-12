@@ -122,15 +122,25 @@ const day = (value: number): string => new Date(value).toISOString().slice(0, 10
 export function summarizeActorActivity(messages: readonly ForumMessage[]): ActorActivitySummary {
   const byActor = new Map<string, ActorActivity>();
   const messagesWithActors = new Set<string>();
+  // Un même message revenu du flux ne doit être compté ni en mentions ni en
+  // sources : `messagesWithActors` déduplique déjà, pas les autres compteurs.
+  const dejaVus = new Set<string>();
+  const sourcesParActeur = new Map<string, Set<string>>();
   let mentions = 0;
 
   for (const message of messages) {
     if (!isFrancophoneMessage(message)) continue;
+    const cle = dedupKey(message);
+    if (dejaVus.has(cle)) continue;
+    dejaVus.add(cle);
     const found = findActorMentions(message);
     if (found.length === 0) continue;
     messagesWithActors.add(dedupKey(message));
     for (const mention of found) {
       mentions++;
+      let sources = sourcesParActeur.get(mention.actorKey);
+      if (!sources) { sources = new Set<string>(); sourcesParActeur.set(mention.actorKey, sources); }
+      sources.add(message.sourceId);
       let activity = byActor.get(mention.actorKey);
       if (!activity) {
         activity = {
@@ -156,14 +166,7 @@ export function summarizeActorActivity(messages: readonly ForumMessage[]): Actor
     }
   }
 
-  const rows = [...byActor.values()].map((row) => {
-    const sources = new Set(
-      messages
-        .filter((message) => isFrancophoneMessage(message) && findActorMentions(message).some((m) => m.actorKey === row.key))
-        .map((message) => message.sourceId),
-    );
-    return { ...row, sources: sources.size };
-  });
+  const rows = [...byActor.values()].map((row) => ({ ...row, sources: sourcesParActeur.get(row.key)?.size ?? 0 }));
   rows.sort((a, b) => b.messages - a.messages || a.key.localeCompare(b.key));
 
   return {
