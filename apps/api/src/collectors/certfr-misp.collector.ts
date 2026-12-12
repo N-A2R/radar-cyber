@@ -472,7 +472,13 @@ export const collector: Collector = {
 				ctx.log(`certfr_misp : événement ${entree.uuid} illisible — ${String(error)}`);
 			}
 		}
-		const corpus = corpusDepuisFluxMisp(manifeste, bodies);
+		// Seuls les UUID réellement fetchés entrent dans le corpus : une entrée
+		// sans corps (deadline, illisible) serait enregistrée vide et l'upsert
+		// ON CONFLICT écraserait l'enregistrement complet d'un cycle précédent.
+		const corpus = corpusDepuisFluxMisp(
+			{ Event: parserManifeste(manifeste).filter((e) => Object.hasOwn(bodies, e.uuid)) },
+			bodies,
+		);
 		if (corpus.length === 0) throw new Error("aucun événement TLP:CLEAR exploitable dans le flux MISP CERT-FR");
 		const ecrit = await enregistrerCorpusMisp(corpus);
 		return {
