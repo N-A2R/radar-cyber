@@ -89,10 +89,14 @@ function attendre(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * Une requête, au plus trois tentatives : erreurs réseau, timeouts et 5xx
- * seulement. Les 4xx sont des réponses définitives, jamais rejouées.
+ * Une lecture, au plus trois tentatives : erreurs réseau, timeouts et 5xx
+ * seulement. Les 4xx sont des réponses définitives, jamais rejouées, et les
+ * POST ne sont jamais rejoués : un 5xx ou un timeout peut suivre un effet
+ * déjà commis côté serveur (création de demande, session, relance).
  */
 async function request<T>(path: string, init: RequestInit, signal?: AbortSignal): Promise<T> {
+  const methode = (init.method ?? "GET").toUpperCase();
+  const rejouable = methode === "GET" || methode === "HEAD";
   for (let tentative = 0; ; tentative += 1) {
     if (signal?.aborted) throw abortReason(signal);
     const controller = new AbortController();
@@ -108,19 +112,24 @@ async function request<T>(path: string, init: RequestInit, signal?: AbortSignal)
       const res = await fetch(BASE + path, { ...init, signal: controller.signal });
       if (!res.ok) {
         const err = httpError(path, res.status);
-        if (res.status < 500 || tentative === MAX_ATTEMPTS - 1) throw err;
+        if (!rejouable || res.status < 500 || tentative === MAX_ATTEMPTS - 1) throw err;
         await attendre(RETRY_DELAYS_MS[tentative], signal);
         continue;
       }
       if (expire) throw timeoutError(path);
-      return (await res.json()) as T;
+      const data = (await res.json()) as T;
+      // Annulation ou dépassement pendant la lecture du corps : la réponse
+      // tardive ne doit ni être rendue à l'appelant ni mise en cache par get().
+      if (signal?.aborted) throw abortReason(signal);
+      if (expire) throw timeoutError(path);
+      return data;
     } catch (err) {
       if (signal?.aborted) throw abortReason(signal);
       const retryable = expire
         || err instanceof TypeError
         || (err instanceof ApiError && err.kind !== "http")
         || (err instanceof Error && err.name === "AbortError");
-      if (retryable && tentative < MAX_ATTEMPTS - 1) {
+      if (rejouable && retryable && tentative < MAX_ATTEMPTS - 1) {
         await attendre(RETRY_DELAYS_MS[tentative], signal);
         continue;
       }
@@ -155,6 +164,38 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
       if (cached) return cached.value;
     }
     throw err;
+  }
+}
+
+/**
+ * Téléchargement Blob sous le même plafond que request() : 10 s, abort de
+ * l'appelant transmis, et retour seulement après lecture complète du corps.
+ * Les en-têtes ne sont exposés qu'avec le blob, jamais avant son succès.
+ */
+async function fetchBlob(path: string, signal?: AbortSignal): Promise<{ blob: Blob; headers: Headers }> {
+  if (signal?.aborted) throw abortReason(signal);
+  const controller = new AbortController();
+  let expire = false;
+  const timer = setTimeout(() => {
+    expire = true;
+    controller.abort(timeoutError(path));
+  }, TIMEOUT_MS);
+  const onAbort = () => controller.abort(abortReason(signal!));
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const res = await fetch(BASE + path, { headers: authHeaders(), signal: controller.signal });
+    if (!res.ok) throw apiError(path, res.status);
+    const blob = await res.blob();
+    if (signal?.aborted) throw abortReason(signal);
+    if (expire) throw timeoutError(path);
+    return { blob, headers: res.headers };
+  } catch (err) {
+    if (signal?.aborted) throw abortReason(signal);
+    if (expire) throw timeoutError(path);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -1424,21 +1465,16 @@ export const api = {
    * browser download it with the filename from Content-Disposition.
    */
   journalExport: async (params: JournalReviewParams = {}, signal?: AbortSignal): Promise<Blob> => {
-    const res = await fetch(`${BASE}/journal/review/export.csv?${journalQuery(params, false)}`, {
-      headers: authHeaders(), signal,
-    });
-    if (!res.ok) throw apiError("/journal/review/export.csv", res.status);
-    return res.blob();
+    const { blob } = await fetchBlob(`/journal/review/export.csv?${journalQuery(params, false)}`, signal);
+    return blob;
   },
   /**
    * Registre des traitements : export public, le nom du CSV vient du serveur.
    */
   registreTraitementsExport: async (signal?: AbortSignal): Promise<Blob> => {
-    const path = "/registre-traitements/export.csv";
-    const res = await fetch(`${BASE}${path}`, { headers: authHeaders(), signal });
-    if (!res.ok) throw apiError(path, res.status);
-    registreTraitementsNomFichier = nomFichierDisposition(res.headers.get("content-disposition"));
-    return res.blob();
+    const { blob, headers } = await fetchBlob("/registre-traitements/export.csv", signal);
+    registreTraitementsNomFichier = nomFichierDisposition(headers.get("content-disposition"));
+    return blob;
   },
   directory: (params: DirectoryQuery = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams();
@@ -1457,11 +1493,9 @@ export const api = {
   },
   orgDetail: (id: number) => get<OrgDetail>(`/orgs/${id}`),
   /** Ten-page PDF for one organisation; the browser downloads the returned blob. */
-  orgReportPdf: async (orgId: number): Promise<Blob> => {
-    const path = `/orgs/${orgId}/report.pdf`;
-    const res = await fetch(`${BASE}${path}`, { headers: authHeaders() });
-    if (!res.ok) throw apiError(path, res.status);
-    return res.blob();
+  orgReportPdf: async (orgId: number, signal?: AbortSignal): Promise<Blob> => {
+    const { blob } = await fetchBlob(`/orgs/${orgId}/report.pdf`, signal);
+    return blob;
   },
   rectificationsOrg: (orgId: number) => get<RectificationsOrg>(`/orgs/${orgId}/rectifications`),
   demanderRectification: (body: DemandeRectification) => postJson<AccuseRectification>("/rectifications", body),
