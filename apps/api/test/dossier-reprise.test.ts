@@ -77,6 +77,34 @@ test("la dernière migration inconnue s'affiche comme telle", () => {
 	assert.match(txt, /inconnue/i);
 });
 
+test("un compteur null s'affiche « non mesuré », un vrai 0 reste 0", () => {
+	const toutNull: EtatSysteme = {
+		organisations: null,
+		sources: null,
+		sourcesActives: null,
+		sourcesMuettes: null,
+		evenements: null,
+		evenements30j: null,
+		indicateurs: null,
+		alertes: null,
+		journalEvenements: null,
+		archives: null,
+		regles: null,
+		migrations: null,
+		derniereMigration: null,
+		domainesConnus: null,
+	};
+	const txt = construireDossier(toutNull).sections.find((s) => s.cle === "etat")!.points.join(" ");
+	assert.match(txt, /non mesuré organisations/);
+	assert.match(txt, /non mesuré sources déclarées, non mesuré actives ; non mesuré n'ont rien rendu/);
+	assert.match(txt, /non mesuré migrations appliquées/);
+	assert.doesNotMatch(txt, /\bnull\b/);
+	// Un zéro réellement mesuré ne devient pas « non mesuré ».
+	const vide = construireDossier(etatVide()).sections.find((s) => s.cle === "etat")!.points.join(" ");
+	assert.match(vide, /^0 organisations/);
+	assert.doesNotMatch(vide, /non mesuré organisations/);
+});
+
 test("les règles non négociables mentionnent zéro euro et non mesuré", () => {
 	const d = construireDossier(etatVide());
 	const regles = d.sections.find((s) => s.cle === "regles")!.points.join(" ");
