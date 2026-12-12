@@ -306,3 +306,11 @@ test("une déclaration TLP restreinte est rejetée, jamais rétrogradée", async
 	const stored = await query("SELECT id FROM event WHERE dedup_key = $1", [`${PREFIX}tlp-amber`]);
 	assert.equal(stored.rows.length, 0, "aucun événement restreint n'est écrit");
 });
+
+test("un NUL dans un champ texte de l'ingestion ne fait pas échouer l'ingestion", async () => {
+	const r = await post([item("nul", { title: "Titre\u0000avec NUL" })]);
+	assert.equal(r.statusCode, 200, r.body);
+	assert.equal(r.json().inserted, 1, "l'événement est admis (NUL retiré)");
+	const stored = await query<{ title: string }>("SELECT title FROM event WHERE dedup_key = $1", [`${PREFIX}nul`]);
+	assert.ok(!(stored.rows[0]?.title ?? "").includes("\u0000"), "aucun NUL en base");
+});
