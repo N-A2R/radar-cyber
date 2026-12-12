@@ -60,7 +60,13 @@ function readAnswer(payload: unknown): ScopeDecision | null {
   const candidate = scopeAnswer as { choice?: unknown; confidence?: unknown; probabilities?: unknown };
   if (!isScope(candidate.choice)) return null;
 
-  const confidence = typeof candidate.confidence === "number" ? candidate.confidence : 0;
+  const confidence =
+    typeof candidate.confidence === "number" &&
+    Number.isFinite(candidate.confidence) &&
+    candidate.confidence >= 0 &&
+    candidate.confidence <= 1
+      ? candidate.confidence
+      : 0;
   const probabilities: Record<string, number> = {};
   if (candidate.probabilities && typeof candidate.probabilities === "object") {
     for (const [name, value] of Object.entries(candidate.probabilities as Record<string, unknown>)) {
