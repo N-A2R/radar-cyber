@@ -19,7 +19,7 @@ import { parseObservedAt } from "../collectors/dates.js";
 import { fetchResilient } from "../collectors/http.js";
 import { languageVerdict } from "../collectors/filter.js";
 import { parseNarrativeItems } from "../collectors/generic.js";
-import { evaluatePertinence, loadRelevanceConfig } from "../collectors/pertinence.js";
+import { evaluatePertinence, invalidateRelevanceConfig, loadRelevanceConfig } from "../collectors/pertinence.js";
 import { closeRun, openRun, withRunId } from "./runs.js";
 import { porteeRegionale } from "../match/territorial.js";
 
@@ -94,7 +94,9 @@ function hostOf(url: string): string {
 export async function collectLiveSourcesOnce(log: (message: string) => void): Promise<LiveCycle> {
   const sources = await listLiveSources();
   if (sources.length === 0) return { sourceIds: [], sources: 0, items: 0, inserted: 0 };
+  invalidateRelevanceConfig();
   const config = loadRelevanceConfig();
+  for (const warning of config.warnings) log(`[pertinence] ${warning}`);
   const counts = { items: 0, inserted: 0 };
   const fetchedAt = new Date();
   let cursor = 0;
