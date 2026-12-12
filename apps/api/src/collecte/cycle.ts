@@ -14,7 +14,7 @@ import { scoreEventPertinence } from "../collectors/pertinence.js";
 import { fetchResilient } from "../collectors/http.js";
 import { runGenericSources } from "../collectors/generic.js";
 import { runScheduledDiscovery } from "../discovery/discover.js";
-import { collectors, executerCollecteur, executerPlan, planifierCycle } from "../collectors/index.js";
+import { collectors, constaterEchec, constaterSucces, executerCollecteur, executerPlan, planifierCycle } from "../collectors/index.js";
 import { consignerLot, type JournalEntry } from "../journal/index.js";
 import { porteeRegionale } from "../match/territorial.js";
 import { ingestQuery } from "../db.js";
@@ -98,8 +98,14 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 		let itemsIn = 0;
 		let itemsNew = 0;
 		let langueSkipped = 0;
+		// Santé différée, comme server.ts : le succès n'est constaté qu'après
+		// ingestion admise, sinon un échec d'ingestion repart d'un compteur
+		// à 0 et le seuil « morte » ne peut plus être atteint.
+		let collecteOk = false;
+		let santeConstatee = false;
 		try {
-			const result = await executerCollecteur(c, contexteCollecteur(cursor, log));
+			const result = await executerCollecteur(c, contexteCollecteur(cursor, log), { santeDifferee: true });
+			collecteOk = true;
 			itemsIn = result.events.length;
 			// Le contrat vérifie pour de vrai les événements renvoyés par les
 			// collecteurs et compte ses écarts.
@@ -174,6 +180,8 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					log(`[journal] ${c.id} : ${lot.consignes} fait(s) consigné(s), ${lot.lacunes} lacune(s), ${lot.erreurs.length} échec(s)`);
 				}
 			}
+			await constaterSucces(c.id, log);
+			santeConstatee = true;
 			await ingestQuery("UPDATE source SET cursor=$1, last_ok_at=now(), pret_a_collecter=true WHERE id=$2", [JSON.stringify(result.cursor ?? cursor), c.id]);
 			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new) VALUES ($1, $2, 'ok', $3, $4)", [c.id, new Date().toISOString(), itemsIn, itemsNew]);
 			log(`collecteur ${c.id} : ${itemsIn} élément(s), ${itemsNew} nouveau(x)${langueSkipped > 0 ? `, ${langueSkipped} langue(s) exclue(s)` : ""}`);
@@ -182,7 +190,11 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 		} catch (e: unknown) {
 			const err = messageErreur(e);
 			log(`collecteur ${c.id} en échec : ${err}`);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			if (collecteOk && !santeConstatee) {
+				await constaterEchec(c.id, e, log);
+			} else {
+				await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			}
 			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch(() => {});
 		}
 	}, { log });

@@ -336,10 +336,21 @@ type ResultatCollecte = { events: NormalizedEvent[]; cursor?: Record<string, unk
  * seulement, comme pour la décision admin, et le fait est écrit dans le journal
  * dans la même transaction que le changement d'état.
  */
-export async function executerCollecteur(c: Collector, ctx: CollectContext): Promise<ResultatCollecte> {
+export async function executerCollecteur(
+	c: Collector,
+	ctx: CollectContext,
+	options?: { santeDifferee?: boolean },
+): Promise<ResultatCollecte> {
 	try {
 		const resultat = await c.run(ctx);
-		await constaterSucces(c.id, ctx.log);
+		// `santeDifferee` : l'appelant ingère les événements *après* ce retour
+		// (server.ts) et ne veut le succès constaté qu'une fois l'ingestion
+		// admise — sinon un lot 100 % rejeté repartait d'un compteur à 0,
+		// d'un last_ok_at frais et d'erreurs effacées, et le seuil « morte »
+		// n'était jamais atteint. L'appelant doit alors appeler
+		// constaterSucces après ingestion, et constaterEchec en cas d'échec
+		// d'ingestion (voir le catch de server.ts).
+		if (!options?.santeDifferee) await constaterSucces(c.id, ctx.log);
 		return resultat;
 	} catch (e) {
 		await constaterEchec(c.id, e, ctx.log);
@@ -355,7 +366,7 @@ async function tracer(client: {
 	if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
 }
 
-async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
+export async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
 	try {
 		const { rows: avant } = await query<{ echecs: number }>(
 			"SELECT echecs_consecutifs AS echecs FROM source WHERE id = $1", [sourceId],
@@ -383,7 +394,7 @@ async function constaterSucces(sourceId: string, log: (msg: string) => void): Pr
 	}
 }
 
-async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
+export async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
 	const message = erreur instanceof Error ? erreur.message : String(erreur);
 	try {
 		const constat = await withTransaction(async (client) => {

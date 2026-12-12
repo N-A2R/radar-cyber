@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import Fastify from "fastify";
 import type { CollectContext, Collector } from "@radar/shared";
 import { closePools, query } from "../src/db.js";
-import { executerCollecteur } from "../src/collectors/index.js";
+import { constaterEchec, constaterSucces, executerCollecteur } from "../src/collectors/index.js";
 import { hashSessionToken } from "../src/auth.js";
 import sourcesRoute from "../src/routes/sources.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
@@ -19,6 +19,7 @@ import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
 const TAG = `mortauto${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const SOURCE_ID = `test-${TAG}`;
 const RESET_ID = `test-${TAG}-reset`;
+const REJET_ID = `test-${TAG}-rejet`;
 const ADMIN_EMAIL = `admin-${TAG}@source-test.local`;
 const LECTEUR_EMAIL = `lecteur-${TAG}@source-test.local`;
 const ADMIN_TOKEN = `tok-admin-${TAG}`;
@@ -59,8 +60,11 @@ async function lireSource(id: string) {
     enabled: boolean;
     echecs_consecutifs: number;
     derniere_erreur: string | null;
+    last_ok_at: Date | string | null;
+    pret_a_collecter: boolean | null;
+    last_error: string | null;
   }>(
-    "SELECT statut, enabled, echecs_consecutifs, derniere_erreur FROM source WHERE id = $1", [id],
+    "SELECT statut, enabled, echecs_consecutifs, derniere_erreur, last_ok_at, pret_a_collecter, last_error FROM source WHERE id = $1", [id],
   );
   const ligne = r.rows[0];
   assert.ok(ligne, `source de test ${id} présente`);
@@ -68,7 +72,7 @@ async function lireSource(id: string) {
 }
 
 before(async () => {
-  for (const [id, suffixe] of [[SOURCE_ID, ""], [RESET_ID, "-reset"]] as const) {
+  for (const [id, suffixe] of [[SOURCE_ID, ""], [RESET_ID, "-reset"], [REJET_ID, "-rejet"]] as const) {
     await query(
       "INSERT INTO source (id, name, family, url) VALUES ($1,$2,'ransomware','https://exemple.test/source')",
       [id, `Sourcefab ${TAG}${suffixe}`],
@@ -207,9 +211,63 @@ test("réactivation admin : source active, compteur remis à zéro, historique c
   assert.equal((await lireSource(SOURCE_ID)).echecs_consecutifs, 1, "le comptage repart à 1");
 });
 
+test("santé différée : un rejet total d'ingestion compte depuis l'état d'avant la collecte", async () => {
+  // État d'avant : 4 échecs consécutifs, dernier succès ancien, pas encore
+  // raccordée (pret_a_collecter=false), erreur précédente en place.
+  const avantOk = "2026-01-01T00:00:00.000Z";
+  await query(
+    `UPDATE source SET echecs_consecutifs = 4, last_ok_at = $2, pret_a_collecter = false,
+       last_error = 'ancienne erreur', last_error_at = $2 WHERE id = $1`,
+    [REJET_ID, avantOk],
+  );
+
+  // Collecte réussie en santé différée (chemin server.ts) : rien n'est
+  // encore constaté — ni compteur remis à 0, ni last_ok_at rafraîchi.
+  await executerCollecteur(collecteurSain(REJET_ID), contexte(), { santeDifferee: true });
+  let etat = await lireSource(REJET_ID);
+  assert.equal(etat.echecs_consecutifs, 4, "le compteur d'avant la collecte est conservé");
+  assert.equal(etat.pret_a_collecter, false);
+  assert.equal(etat.last_error, "ancienne erreur");
+  assert.equal(new Date(etat.last_ok_at ?? 0).toISOString(), avantOk);
+
+  // Rejet total à l'ingestion : le catch de server.ts appelle
+  // constaterEchec. Le compteur passe de 4 à 5 (et non de 0 à 1) et la
+  // source est déclarée morte, last_ok_at/pret_a_collecter intacts.
+  await constaterEchec(REJET_ID, new Error("2/2 événement(s) rejeté(s) à l'ingestion — check violated"), () => {});
+  etat = await lireSource(REJET_ID);
+  assert.equal(etat.echecs_consecutifs, 5, "5e échec consécutif compté depuis l'état d'avant");
+  assert.equal(etat.statut, "morte");
+  assert.equal(etat.enabled, false);
+  assert.equal(etat.pret_a_collecter, false, "pret_a_collecter n'est pas forcé à true");
+  assert.equal(new Date(etat.last_ok_at ?? 0).toISOString(), avantOk, "last_ok_at n'est pas rafraîchi");
+  assert.match(etat.last_error ?? "", /rejeté\(s\) à l'ingestion/);
+
+  const faits = await query(
+    "SELECT id FROM journal WHERE kind = 'source.morte' AND subject = $1", [REJET_ID],
+  );
+  assert.equal(faits.rows.length, 1, "le passage au statut morte est journalisé");
+});
+
+test("santé différée : ingestion admise puis constaterSucces remet le compteur à zéro", async () => {
+  await query(
+    `UPDATE source SET echecs_consecutifs = 3, pret_a_collecter = false,
+       last_error = 'erreur précédente', last_error_at = now() WHERE id = $1`,
+    [RESET_ID],
+  );
+  await executerCollecteur(collecteurSain(RESET_ID), contexte(), { santeDifferee: true });
+  assert.equal((await lireSource(RESET_ID)).echecs_consecutifs, 3, "pas de remise à zéro avant ingestion");
+
+  await constaterSucces(RESET_ID, () => {});
+  const etat = await lireSource(RESET_ID);
+  assert.equal(etat.echecs_consecutifs, 0);
+  assert.equal(etat.pret_a_collecter, true);
+  assert.equal(etat.last_error, null);
+  assert.ok(etat.last_ok_at !== null && Date.now() - new Date(etat.last_ok_at).getTime() < 60_000, "last_ok_at rafraîchi par le succès constaté");
+});
+
 after(async () => {
-  await supprimerEvenementsArchivees("source_id = ANY($1)", [[SOURCE_ID, RESET_ID]]).catch(() => {});
-  await query("DELETE FROM source WHERE id = ANY($1)", [[SOURCE_ID, RESET_ID]]).catch(() => {});
+  await supprimerEvenementsArchivees("source_id = ANY($1)", [[SOURCE_ID, RESET_ID, REJET_ID]]).catch(() => {});
+  await query("DELETE FROM source WHERE id = ANY($1)", [[SOURCE_ID, RESET_ID, REJET_ID]]).catch(() => {});
   await query("DELETE FROM app_session WHERE user_id IN (SELECT id FROM app_user WHERE email = ANY($1))", [[ADMIN_EMAIL, LECTEUR_EMAIL]]).catch(() => {});
   await query("DELETE FROM app_user WHERE email = ANY($1)", [[ADMIN_EMAIL, LECTEUR_EMAIL]]).catch(() => {});
   await closePools();
