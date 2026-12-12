@@ -592,10 +592,12 @@ export default function App() {
       setNaFil(null);
       return;
     }
+    let annule = false;
     api
       .naEvents(urlState.naDept)
-      .then((f) => setNaFil(f))
-      .catch((err: unknown) => { console.error("chargement des événements NA échoué", err); });
+      .then((f) => { if (!annule) setNaFil(f); })
+      .catch((err: unknown) => { console.error("chargement des événements NA échoué", err); if (!annule) setNaFil(null); });
+    return () => { annule = true; };
   }, [urlState.naDept, token]);
 
   // The scrubber is populated only while the Carte panneau is open. In mock
