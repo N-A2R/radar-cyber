@@ -452,22 +452,33 @@ export const collector: Collector = {
 	family: "cti",
 	intervalSec: 86400,
 	async run(ctx) {
+		// Deadline globale du lot, armée avant le manifeste : rien ne bornait le
+		// nombre total de fetches. Budget total = 6 × la borne par tentative de
+		// fetchResilient (20 s), vérifié entre chaque fetch ; le lot déjà
+		// récupéré est conservé tel quel quand le budget est dépassé. Un fetch
+		// démarré avant la deadline peut encore dépasser (3 tentatives + backoff
+		// dans http.ts) : c'est un garde-fou souple, pas une borne dure.
+		const deadline = ctx.now().getTime() + 6 * 20_000;
 		const manifeste = await ctx.fetchJson<unknown>(CERTFR_MISP_MANIFEST_URL);
 		const entrees = parserManifeste(manifeste);
 		if (entrees.length === 0) throw new Error("manifeste MISP CERT-FR vide ou illisible");
 		const bodies: Record<string, unknown> = {};
 		const illisibles: string[] = [];
 		// Tri par date décroissante avant le slice : sinon le même préfixe du
-		// manifeste est relu à chaque cycle. Deadline globale (borne aval 20 s
-		// des fetchs) vérifiée entre chaque fetch : à échéance, le lot s'arrête
-		// proprement avec les événements déjà obtenus.
-		const deadline = ctx.now().getTime() + 20_000;
+		// manifeste est relu à chaque cycle.
 		// Tri par date décroissante, UUID en départage : des dates égales ou
 		// illisibles gardent un ordre stable d'un cycle à l'autre.
 		const triees = [...entrees].sort((a, b) =>
 			a.date < b.date ? 1 : a.date > b.date ? -1 : a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0);
-		for (const entree of triees.slice(0, MAX_EVENTS)) {
-			if (ctx.now().getTime() >= deadline) break;
+		const aLire = triees.slice(0, MAX_EVENTS);
+		for (const [index, entree] of aLire.entries()) {
+			if (ctx.now().getTime() >= deadline) {
+				ctx.log(
+					`certfr_misp : deadline de run dépassée — lot tronqué après ${index}/${aLire.length} événements ` +
+					`(${Object.keys(bodies).length} lus, ${illisibles.length} illisibles), lot partiel conservé`,
+				);
+				break;
+			}
 			try {
 				bodies[entree.uuid] = await ctx.fetchJson<unknown>(urlEvenementMisp(entree.uuid));
 			} catch (error) {
