@@ -279,11 +279,13 @@ export default function App() {
   const [loading, setLoading] = useState(!MOCK_MODE);
   const [reloadSignal, setReloadSignal] = useState(0);
   const recharger = useCallback(() => setReloadSignal((n) => n + 1), []);
-  const [family, setFamily] = useState<string | null>(null);
-  // Un lien `#/today?family=…` garde son filtre dans le fil de la Carte.
-  useEffect(() => {
-    setFamily(urlState.today.family);
-  }, [urlState.today.family]);
+  // La famille affichée vient de l'URL (`#/today?family=…` ou `#/map?family=…`) :
+  // choisir un filtre l'écrit dans `today.family`, donc un lien copié ou un
+  // rechargement le retrouvent. Hors `urlKey`, l'effet URL fait un replaceState.
+  const family = urlState.today.family;
+  const onFamily = useCallback((next: string | null) => {
+    setUrlState((prev) => (prev.today.family === next ? prev : { ...prev, today: { ...prev.today, family: next } }));
+  }, []);
   // Ordre du fil : « régional d'abord » par défaut, « tout » = ordre de l'API.
   const [regionalFirst, setRegionalFirst] = useState(true);
   /**
@@ -1117,7 +1119,7 @@ export default function App() {
                 events={ordered}
                 byFamily={byFamily}
                 family={family}
-                onFamily={setFamily}
+                onFamily={onFamily}
                 selectedEventId={selectedEventId}
                 onSelectEvent={openEventInspector}
                 loading={loading}
@@ -1157,7 +1159,7 @@ export default function App() {
               mapTotal={mapTotal}
               mapLoading={mapLoading}
               family={family}
-              onFamily={setFamily}
+              onFamily={onFamily}
               onOpenOrg={openOrgSheet}
               onOpenEvent={openEventInspector}
               initialPanel={urlState.mapPanel}
