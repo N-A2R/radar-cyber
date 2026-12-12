@@ -188,7 +188,9 @@ async function servirFichier(req, res, chemin, racineReelle) {
         : "public, max-age=300",
   });
   if (req.method === "HEAD") {
-    await handle.close();
+    // Un close() en échec ne doit pas transformer une réponse HEAD valide
+    // en erreur détruite par le catch externe.
+    await handle.close().catch(() => {});
     res.end();
     return true;
   }
@@ -214,7 +216,7 @@ async function servirIndex(req, res, racineReelle) {
     "Cache-Control": "no-store",
   });
   if (req.method === "HEAD") {
-    await handle.close();
+    await handle.close().catch(() => {});
     res.end();
     return;
   }
