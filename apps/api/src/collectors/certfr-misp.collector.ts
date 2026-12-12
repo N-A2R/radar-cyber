@@ -457,7 +457,17 @@ export const collector: Collector = {
 		if (entrees.length === 0) throw new Error("manifeste MISP CERT-FR vide ou illisible");
 		const bodies: Record<string, unknown> = {};
 		const illisibles: string[] = [];
-		for (const entree of entrees.slice(0, MAX_EVENTS)) {
+		// Tri par date décroissante avant le slice : sinon le même préfixe du
+		// manifeste est relu à chaque cycle. Deadline globale (borne aval 20 s
+		// des fetchs) vérifiée entre chaque fetch : à échéance, le lot s'arrête
+		// proprement avec les événements déjà obtenus.
+		const deadline = ctx.now().getTime() + 20_000;
+		// Tri par date décroissante, UUID en départage : des dates égales ou
+		// illisibles gardent un ordre stable d'un cycle à l'autre.
+		const triees = [...entrees].sort((a, b) =>
+			a.date < b.date ? 1 : a.date > b.date ? -1 : a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0);
+		for (const entree of triees.slice(0, MAX_EVENTS)) {
+			if (ctx.now().getTime() >= deadline) break;
 			try {
 				bodies[entree.uuid] = await ctx.fetchJson<unknown>(urlEvenementMisp(entree.uuid));
 			} catch (error) {
@@ -465,7 +475,13 @@ export const collector: Collector = {
 				ctx.log(`certfr_misp : événement ${entree.uuid} illisible — ${String(error)}`);
 			}
 		}
-		const corpus = corpusDepuisFluxMisp(manifeste, bodies);
+		// Seuls les UUID réellement fetchés entrent dans le corpus : une entrée
+		// sans corps (deadline, illisible) serait enregistrée vide et l'upsert
+		// ON CONFLICT écraserait l'enregistrement complet d'un cycle précédent.
+		const corpus = corpusDepuisFluxMisp(
+			{ Event: parserManifeste(manifeste).filter((e) => Object.hasOwn(bodies, e.uuid)) },
+			bodies,
+		);
 		if (corpus.length === 0) throw new Error("aucun événement TLP:CLEAR exploitable dans le flux MISP CERT-FR");
 		const ecrit = await enregistrerCorpusMisp(corpus);
 		return {

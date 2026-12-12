@@ -8,7 +8,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { query, withTransaction } from "../db.js";
-import { badRequest, notFound } from "../errors.js";
+import { badRequest, notFound, unauthorized } from "../errors.js";
 import { parseBody, invalidBody } from "./body-validation.js";
 
 const ListeQuery = z.strictObject({
@@ -131,8 +131,11 @@ export default async function attributionsRoute(app: FastifyInstance): Promise<v
     if (existe.rows[0]?.n !== 1) throw notFound(`attribution inconnue pour ${claimId}`);
 
     // `req.user.role` est un rôle applicatif, jamais un courriel ni un identifiant
-    // de compte : l'audit reste sans donnée personnelle.
-    const auteur = req.user?.role ?? "analyste";
+    // de compte : l'audit reste sans donnée personnelle. Un anonyme n'écrit pas
+    // l'audit sous un rôle forgé « analyste ».
+    const role = req.user?.role;
+    if (!role) throw unauthorized("contestation réservée à un analyste authentifié");
+    const auteur = role;
     await withTransaction(async (client) => {
       await client.query(
         "SELECT contester_attribution($1, $2, $3, $4, $5)",

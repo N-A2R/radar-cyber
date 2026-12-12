@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import { query } from "../db.js";
-import { normalizeTrustTags } from "./trust-tags.js";
+import { normalizeTrustTags, UnknownTrustTagError, type TrustTags } from "./trust-tags.js";
 
 export type SqlQuery = <T = unknown>(
 	text: string,
@@ -84,7 +84,7 @@ export async function exportStixBundle(
 	};
 }
 
-function trustOf(object: StixObject) {
+function trustOf(object: StixObject): TrustTags {
 	const extensions = object.extensions;
 	const custom = extensions !== null && typeof extensions === "object" && !Array.isArray(extensions)
 		? (extensions as Record<string, unknown>)["x-radar-trust"]
@@ -178,7 +178,16 @@ export async function importStixBundle(
 			skipped++;
 			continue;
 		}
-		const tags = trustOf(object);
+		let tags: TrustTags;
+		try {
+			tags = trustOf(object);
+		} catch (error) {
+			// Un tag de confiance inconnu (ex. TLP:ORANGE) n'avorte pas tout
+			// l'import : l'objet est ignoré et compté, comme dans stix.ts.
+			if (!(error instanceof UnknownTrustTagError)) throw error;
+			skipped++;
+			continue;
+		}
 		// Périmètre public hermétique : un bundle externe ne peut introduire
 		// que des objets TLP:WHITE (PAP non RED). AMBER/GREEN/RED sont ignorés.
 		if (tags.tlp !== "WHITE" || tags.pap === "RED") {

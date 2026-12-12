@@ -45,7 +45,13 @@ beforeAll(async () => {
   secretFile = resolve(dist, "..", `${dist.split("/").pop()}-secret.txt`);
   await mkdir(join(dist, "assets"), { recursive: true });
   await writeFile(join(dist, "index.html"), "<html>shell</html>");
+  await writeFile(join(dist, ".env"), "DOTFILE_SECRET_SENTINEL=1");
+  await mkdir(join(dist, ".git"), { recursive: true });
+  await writeFile(join(dist, ".git", "config"), "DOTFILE_SECRET_SENTINEL=2");
   await writeFile(join(dist, "assets", "app.js"), "export const app = 1;");
+  await writeFile(join(dist, ".env"), "DOTFILE_SECRET_SENTINEL=env-secret");
+  await mkdir(join(dist, ".git"), { recursive: true });
+  await writeFile(join(dist, ".git", "config"), "DOTFILE_SECRET_SENTINEL=git-secret");
   await writeFile(secretFile, "secret");
   api = createServer((req, res) => {
     apiPath = req.url ?? "";
@@ -85,11 +91,17 @@ describe("serveur statique de production", () => {
     expect(await index.text()).toBe("<html>shell</html>");
     expect(index.headers.get("cache-control")).toBe("no-store");
     expect(index.headers.get("x-content-type-options")).toBe("nosniff");
+    const csp = index.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("worker-src 'self' blob:");
+    expect(csp).toContain("frame-ancestors 'none'");
 
     const asset = await fetch(url("/assets/app.js"));
     expect(asset.status).toBe(200);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
     expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    // La CSP ne concerne que le HTML : un asset n'en reçoit pas.
+    expect(asset.headers.get("content-security-policy")).toBeNull();
   });
 
   it("repli SPA sans hash uniquement pour les routes sans extension", async () => {
@@ -97,9 +109,25 @@ describe("serveur statique de production", () => {
     expect(route.status).toBe(200);
     expect(await route.text()).toBe("<html>shell</html>");
     expect(route.headers.get("cache-control")).toBe("no-store");
+    expect(route.headers.get("content-security-policy")).toContain("default-src 'self'");
     const manquant = await fetch(url("/assets/absent.js"));
     expect(manquant.status).toBe(404);
     expect(manquant.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("rejette les dotfiles (/.env, /.git/config, /%2eenv) sans divulguer leur contenu", async () => {
+    for (const chemin of ["/.env", "/.git/config", "/%2eenv"]) {
+      const reponse = await brute(chemin);
+      expect(reponse.statut, chemin).toBe(404);
+      expect(reponse.corps, chemin).not.toContain("DOTFILE_SECRET_SENTINEL");
+    }
+    expect((await brute("/index.html")).statut).toBe(200);
+  });
+
+  it("HEAD reste servi sans corps quand la fermeture du fichier est banale", async () => {
+    const t = await brute("/index.html", "HEAD");
+    expect(t.statut).toBe(200);
+    expect(t.corps).toBe("");
   });
 
   it("refuse les traversées de chemin encodées et ne divulgue pas le disque", async () => {
@@ -109,6 +137,18 @@ describe("serveur statique de production", () => {
     const traverse = await brute("/assets/%2e%2e%2f%2e%2e%2fsecret.txt");
     expect(traverse.statut).toBe(400);
     expect(traverse.corps).not.toContain("secret");
+  });
+
+  it("rejette les dotfiles (/.env, /.git/config, /%2eenv) sans divulguer leur contenu", async () => {
+    for (const p of ["/.env", "/.git/config", "/%2eenv"]) {
+      const r = await brute(p);
+      expect(r.statut, p).toBe(404);
+      expect(r.corps, p).not.toContain("DOTFILE_SECRET_SENTINEL");
+      expect(r.corps, p).not.toContain("shell");
+    }
+    const temoin = await fetch(url("/index.html"));
+    expect(temoin.status).toBe(200);
+    expect(await temoin.text()).toBe("<html>shell</html>");
   });
 
   it("n'autorise que GET/HEAD sur les fichiers", async () => {
@@ -124,6 +164,8 @@ describe("serveur statique de production", () => {
     expect(reponse.status).toBe(200);
     expect(await reponse.json()).toEqual({ ok: true, path: "/api/stats?jours=7" });
     expect(apiPath).toBe("/api/stats?jours=7");
+    // La réponse d'API garde ses propres en-têtes : pas de CSP du shell.
+    expect(reponse.headers.get("content-security-policy")).toBeNull();
   });
 
   it("ne renvoie jamais le shell pour une API non configurée", async () => {

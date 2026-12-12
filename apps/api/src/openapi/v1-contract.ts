@@ -5,14 +5,14 @@
 import type { FrozenContract } from "./contract.js";
 
 export const V1_CONTRACT: FrozenContract = {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "frozenAt": "2026-11-23",
-  "digest": "308933e5939b477710a50231aa8727ff8cd5346be01d3c7d99ff46f9714bd226",
+  "digest": "072e42016439f2fccc88ad029495921fd5e32582760032aa912f7c9c3cece91f",
   "operations": [
     {
       "method": "delete",
       "path": "/keys/:id",
-      "signature": "33a8fca92bd22680"
+      "signature": "d35fc2411f8f8dab"
     },
     {
       "method": "get",
@@ -257,7 +257,7 @@ export const V1_CONTRACT: FrozenContract = {
     {
       "method": "post",
       "path": "/keys",
-      "signature": "e1cffd49f7f889f6"
+      "signature": "dfc6dfc03bf193f8"
     },
     {
       "method": "post",

@@ -2,6 +2,9 @@ import type { OfficialStatement } from "./model.js";
 
 /** ISO week label, e.g. 2026-W48. Monday is the first day of the week. */
 export function isoWeek(value: Date): string {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime())) {
+    throw new RangeError("isoWeek: date invalide");
+  }
   const date = new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
   const day = date.getUTCDay() || 7;
   date.setUTCDate(date.getUTCDate() + 4 - day);

@@ -63,9 +63,12 @@ export function iso(value: unknown): string | null {
 }
 
 function proofKeys(payload: Record<string, unknown>): string[] {
+  if (payload === null || typeof payload !== "object") return [];
+  // `reconstructed: true` (backfill) est une preuve : filled() n'accepte que
+  // des chaînes, un drapeau booléen doit compter explicitement.
   return PROOF_KEYS.filter((key) => {
     const value = payload[key];
-    return value !== null && value !== undefined && value !== "";
+    return value === true || filled(value as string | null | undefined);
   });
 }
 
@@ -96,20 +99,31 @@ export type CustodyChain = {
  */
 export function evaluateCustody(event: CustodyEvent, facts: CustodyFact[]): CustodyChain {
   const missing: string[] = [];
+  // Un sujet vide ne désigne aucun événement : la chaîne n'est pas complète.
+  if (!filled(event.dedupKey)) missing.push("subject-missing");
   if (!event.regional) missing.push("outside-nouvelle-aquitaine");
   if (!filled(event.sourceId)) missing.push("source-missing");
   if (!filled(event.sourceUrl)) missing.push("source-url-missing");
-  if (!filled(event.observedAt)) missing.push("observation-time-missing");
+  if (iso(event.observedAt) === null) missing.push("observation-time-missing");
 
   const ordered = [...facts].sort((a, b) =>
     (a.recordedAt ?? "").localeCompare(b.recordedAt ?? "") || a.kind.localeCompare(b.kind),
   );
   const admission = ordered.filter((fact) => ADMISSION_KINDS[fact.kind] === true);
   if (admission.length === 0) missing.push("admission-fact-missing");
+  // La complétude se juge sur UN même fait : acteur, horloge et preuve pris
+  // dans des faits différents ne prouvent aucune admission complète (même
+  // règle que le trigger d'écriture et le backfill).
   else {
-    if (!admission.some((fact) => filled(fact.actor))) missing.push("actor-missing");
-    if (!admission.some((fact) => filled(fact.recordedAt))) missing.push("recorded-at-missing");
-    if (!admission.some((fact) => proofKeys(fact.payload).length > 0)) missing.push("proof-missing");
+    const complet = admission.some((fact) =>
+      filled(fact.actor) && iso(fact.recordedAt) !== null && proofKeys(fact.payload).length > 0);
+    if (!complet) {
+      const manques = missing.length;
+      if (!admission.some((fact) => filled(fact.actor))) missing.push("actor-missing");
+      if (!admission.some((fact) => iso(fact.recordedAt) !== null)) missing.push("recorded-at-missing");
+      if (!admission.some((fact) => proofKeys(fact.payload).length > 0)) missing.push("proof-missing");
+      if (missing.length === manques) missing.push("admission-fact-incomplete");
+    }
   }
 
   const links = ordered.map((fact) => ({

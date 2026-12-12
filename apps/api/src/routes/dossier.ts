@@ -10,18 +10,19 @@ import { detecterRupturesDepuisBase } from "../analyse/rupture.js";
  */
 export default async function (app: FastifyInstance) {
 	app.get("/dossier", async () => {
-		const get = async (sql: string): Promise<number> => {
+		// null = non mesuré : une requête en échec ne doit pas s'afficher « 0 ».
+		const get = async (sql: string): Promise<number | null> => {
 			try {
 				const r = await query<{ n: number }>(sql);
-				return r.rows[0]?.n ?? 0;
+				return r.rows[0]?.n ?? null;
 			} catch {
-				return 0;
+				return null;
 			}
 		};
 		const organisations = await get("SELECT count(*)::int AS n FROM org");
 		const sources = await get("SELECT count(*)::int AS n FROM source");
 		const sourcesActives = await get("SELECT count(*)::int AS n FROM source WHERE enabled IS NOT DISTINCT FROM true");
-		let sourcesMuettes = 0;
+		let sourcesMuettes: number | null = null;
 		try {
 			const r = await query<{ n: number }>(
 				`SELECT count(*)::int AS n FROM source s
@@ -29,7 +30,10 @@ export default async function (app: FastifyInstance) {
 				   AND s.enabled IS NOT DISTINCT FROM true`,
 			);
 			sourcesMuettes = r.rows[0]?.n ?? 0;
-		} catch {}
+		} catch {
+			// Requête sources muettes en échec : non mesuré (null), pas 0.
+			sourcesMuettes = null;
+		}
 		const evenements = await get("SELECT count(*)::int AS n FROM event");
 		const evenements30j = await get("SELECT count(*)::int AS n FROM event WHERE created_at >= now() - interval '30 days'");
 		const indicateurs = await get("SELECT count(*)::int AS n FROM indicator");
@@ -37,7 +41,7 @@ export default async function (app: FastifyInstance) {
 		const journalEvenements = await get("SELECT count(*)::int AS n FROM journal");
 		const archives = await get("SELECT count(*)::int AS n FROM event_archive");
 		const regles = await get("SELECT count(*)::int AS n FROM detection_rule");
-		let migrations = 0;
+		let migrations: number | null = null;
 		let derniereMigration: string | null = null;
 		try {
 			const r = await query<{ n: number; derniere: string | null }>(
@@ -46,7 +50,11 @@ export default async function (app: FastifyInstance) {
 			);
 			migrations = r.rows[0]?.n ?? 0;
 			derniereMigration = r.rows[0]?.derniere ?? null;
-		} catch {}
+		} catch {
+			// Requête schema_migrations en échec : non mesuré (null), pas 0.
+			migrations = null;
+			derniereMigration = null;
+		}
 		const domainesConnus = await get("SELECT count(*)::int AS n FROM org WHERE domain IS NOT NULL");
 		const etat: EtatSysteme = {
 			organisations,
@@ -66,8 +74,22 @@ export default async function (app: FastifyInstance) {
 		};
 		// Les ruptures sont détectées avant de composer le dossier : une
 		// détection qui échoue ne doit pas priver l'utilisateur du reste.
-		const ruptures = await detecterRupturesDepuisBase().catch(() => []);
-		const dossier = construireDossier(etat, new Date().toISOString(), ruptures);
+		// Détection en échec : on le dit, au lieu de laisser croire que les
+		// trois détecteurs ont regardé.
+		let ruptures: Awaited<ReturnType<typeof detecterRupturesDepuisBase>> | null = null;
+		try {
+			ruptures = await detecterRupturesDepuisBase();
+		} catch {
+			ruptures = null;
+		}
+		const dossier = construireDossier(etat, new Date().toISOString(), ruptures ?? []);
+		if (ruptures === null) {
+			dossier.sections.push({
+				cle: "ruptures-indisponibles",
+				titre: "Ruptures non mesurées",
+				points: ["la détection des ruptures a échoué : aucune conclusion sur la semaine, ce n'est pas « aucune rupture »."],
+			});
+		}
 		return { etat, dossier };
 	});
 }

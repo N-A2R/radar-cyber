@@ -77,10 +77,17 @@ export async function ingestQuery<T = any>(text: string, params?: unknown[]): Pr
 
 export async function withClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
 	const client = await pool.connect();
+	// Rendre le client avec l'erreur le fait détruire par pg-pool : un client
+	// laissé en transaction ouverte (BEGIN manuel de l'appelant) ne repart
+	// jamais dans le pool avec une transaction en cours.
+	let releaseArg: Error | boolean | undefined;
 	try {
 		return await fn(client);
+	} catch (error) {
+		releaseArg = error instanceof Error ? error : true;
+		throw error;
 	} finally {
-		client.release();
+		client.release(releaseArg);
 	}
 }
 
@@ -94,16 +101,23 @@ export async function withClient<T>(fn: (client: PoolClient) => Promise<T>): Pro
  */
 async function transactionOn<T>(target: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
 	const client = await target.connect();
+	// Un ROLLBACK en échec laisse le client en transaction ouverte : le rendre
+	// avec cette erreur le fait détruire par pg-pool au lieu de le repartir idle.
+	let releaseArg: Error | boolean | undefined;
 	try {
 		await client.query("BEGIN");
 		const result = await fn(client);
 		await client.query("COMMIT");
 		return result;
 	} catch (error) {
-		await client.query("ROLLBACK").catch(() => {});
+		try {
+			await client.query("ROLLBACK");
+		} catch (rollbackError) {
+			releaseArg = rollbackError instanceof Error ? rollbackError : true;
+		}
 		throw error;
 	} finally {
-		client.release();
+		client.release(releaseArg);
 	}
 }
 

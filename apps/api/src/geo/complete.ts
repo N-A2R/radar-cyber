@@ -124,7 +124,12 @@ export function buildGeoLookup(
   const byDept = new Map<string, { normalized: string; match: GeoMatch }[]>();
   const sums = new Map<string, { lat: number; lon: number; n: number; code: string }>();
 
+  // Une commune peut apparaître plusieurs fois : la compter une seule fois
+  // évite de fausser le centre départemental et les candidats par département.
+  const seenCodes = new Set<string>();
   for (const commune of communes) {
+    if (seenCodes.has(commune.code)) continue;
+    seenCodes.add(commune.code);
     const dept = naDepartmentCode(commune.departement);
     if (!dept) continue;
     const centre = centreOf(commune);
@@ -383,8 +388,12 @@ export async function backfillRemainingGeo(
       if (updated < remaining) break;
     }
   } finally {
-    await client.query("DROP TABLE IF EXISTS pg_temp.geo_complete_pairs");
-    client.release();
+    // Le client doit toujours être rendu, même si le DROP échoue.
+    try {
+      await client.query("DROP TABLE IF EXISTS pg_temp.geo_complete_pairs");
+    } finally {
+      client.release();
+    }
   }
 
   log(`backfill done: ${summary.updated} organisations geocoded from local references`);

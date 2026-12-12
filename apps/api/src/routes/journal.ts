@@ -22,6 +22,7 @@ import type { FastifyInstance } from "fastify";
 import { Query } from "pg";
 import { z } from "zod";
 import { badRequest } from "../errors.js";
+import { celluleCsv } from "../security/csv.js";
 import { pool, query } from "../db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 
@@ -38,9 +39,15 @@ export const JournalQuery = z.object({
   kind: z.string().trim().max(64).optional(),
   acteur: z.string().trim().max(200).optional(),
   q: z.string().trim().max(200).optional(),
-  du: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").optional(),
-  au: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").optional(),
+  du: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").refine(estDateCalendaire, "expected a real calendar date").optional(),
+  au: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").refine(estDateCalendaire, "expected a real calendar date").optional(),
 });
+
+/** `2026-02-31` passe la regex mais n'existe pas : rejeté ici, pas en 500 par PG. */
+function estDateCalendaire(valeur: string): boolean {
+  const date = new Date(`${valeur}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === valeur;
+}
 
 type Params = z.infer<typeof JournalQuery>;
 
@@ -64,7 +71,8 @@ function parseFilters(raw: Params): Filters {
   let kinds: readonly string[] | null = null;
   const kind = raw.kind?.toLowerCase();
   if (kind && kind !== "all") {
-    if (kind in CATEGORY_KINDS) {
+    // in hérite d'Object.prototype : `constructor` ferait un 500.
+    if (Object.hasOwn(CATEGORY_KINDS, kind)) {
       kinds = CATEGORY_KINDS[kind];
     } else if (/^[a-z][a-z0-9_.]*$/.test(kind)) {
       kinds = [kind];
@@ -205,11 +213,6 @@ function exportSql(where: string): string {
   ORDER BY j.id ASC`;
 }
 
-function celluleCsv(valeur: string | null | undefined): string {
-  if (valeur === null || valeur === undefined) return "";
-  const texte = String(valeur);
-  return /[",\r\n]/.test(texte) ? `"${texte.replaceAll('"', '""')}"` : texte;
-}
 
 /** Signal woken by every row, error or end of cursor. */
 type SignalFlux = { promise: Promise<void>; resolve: () => void };

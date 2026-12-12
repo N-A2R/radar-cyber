@@ -39,22 +39,31 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+const DATE_INCIDENT = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
+
 function asIncident(raw: Record<string, unknown>): FrozenIncident | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const departmentCode = naDepartmentCode(text(raw.departement));
   const date = text(raw.date_incident) || text(raw.date_publication);
   const organisation = text(raw.organisation);
   const title = text(raw.titre);
-  if (!departmentCode || !date || !organisation || !title) return null;
+  const id = text(raw.id);
+  const source = text(raw.source);
+  const url = text(raw.url);
+  // Une entrée sans identité ni source, à la date libre ou au lien arbitraire,
+  // serait présentée comme un incident sourcé : elle est écartée.
+  if (!departmentCode || !DATE_INCIDENT.test(date) || !organisation || !title || !id || !source) return null;
+  if (url && !/^https?:\/\//i.test(url)) return null;
   return {
-    id: text(raw.id),
+    id,
     date,
     organisation,
     department: text(raw.departement),
     departmentCode,
     type: text(raw.type).toLowerCase(),
-    source: text(raw.source),
+    source,
     title,
-    url: text(raw.url) || null,
+    url: url || null,
   };
 }
 
@@ -78,7 +87,8 @@ export function loadFrozenIncidents(): FrozenIncident[] {
       }
     }
   }
-  cached = incidents;
+  // Gelé : aucun appelant ne doit polluer le cache partagé.
+  cached = Object.freeze(incidents.map((incident) => Object.freeze(incident))) as unknown as FrozenIncident[];
   return cached;
 }
 

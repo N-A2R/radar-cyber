@@ -63,29 +63,37 @@ function unitOf(token: string): string {
   return t.replace(/s$/, "");
 }
 
-/** Soustrait une durée en UTC : le fuseau de la machine ne change jamais le résultat. */
-function shift(now: Date, n: number, unit: string): Date {
-  switch (unit) {
-    case "second": return new Date(now.getTime() - n * 1_000);
-    case "minute": return new Date(now.getTime() - n * 60_000);
-    case "hour": return new Date(now.getTime() - n * 3_600_000);
-    case "day": return new Date(now.getTime() - n * 86_400_000);
-    case "week": return new Date(now.getTime() - n * 604_800_000);
-    case "month": {
-      const at = new Date(now.getTime());
-      at.setUTCMonth(at.getUTCMonth() - n);
-      return at;
-    }
-    case "year": {
-      const at = new Date(now.getTime());
-      at.setUTCFullYear(at.getUTCFullYear() - n);
-      return at;
-    }
-    default: return new Date(now.getTime());
+const MAX_RELATIVE_MS = 3660 * 86_400_000;
+const MAX_RELATIVE_MONTHS = 120;
+
+/** Soustrait une durée en UTC : le fuseau de la machine ne change jamais le résultat. Borne les relatives farfelues et clampe le jour sur le mois cible (31 mars - 1 mois -> 28/29 fév). */
+function shift(now: Date, n: number, unit: string): Date | null {
+  if (!Number.isFinite(n) || n < 0) return null;
+  const fixedMs = unit === "second" ? 1_000
+    : unit === "minute" ? 60_000
+    : unit === "hour" ? 3_600_000
+    : unit === "day" ? 86_400_000
+    : unit === "week" ? 604_800_000
+    : null;
+  if (fixedMs !== null) {
+    const ms = n * fixedMs;
+    return ms > MAX_RELATIVE_MS ? null : new Date(now.getTime() - ms);
   }
+  const months = unit === "month" ? n : unit === "year" ? n * 12 : null;
+  if (months !== null) {
+    if (months > MAX_RELATIVE_MONTHS) return null;
+    const total = now.getUTCFullYear() * 12 + now.getUTCMonth() - months;
+    const ty = Math.floor(total / 12);
+    const tm = total - ty * 12;
+    const daysInMonth = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+    const at = new Date(now.getTime());
+    at.setUTCFullYear(ty, tm, Math.min(now.getUTCDate(), daysInMonth));
+    return at;
+  }
+  return new Date(now.getTime());
 }
 
-function parseDetailed(raw: string | undefined, now: Date): DetailedDate {
+function parseDetailedRaw(raw: string | undefined, now: Date): DetailedDate {
   const s = (raw ?? "").trim();
   const none: DetailedDate = { at: null, kind: "unknown" };
   if (!s) return none;
@@ -146,19 +154,31 @@ function parseDetailed(raw: string | undefined, now: Date): DetailedDate {
   }
 
   const low = s.toLowerCase();
-  if (/^(hier|yesterday)$/.test(low)) return { at: shift(now, 1, "day"), kind: "relative" };
+  if (/^(hier|yesterday)$/.test(low)) {
+    const at = shift(now, 1, "day");
+    return at ? { at, kind: "relative" } : none;
+  }
   if (/^(aujourd'hui|aujourd’hui|today)$/.test(low)) return { at: new Date(now.getTime()), kind: "relative" };
   const relFr = s.match(REL_FR_RE);
   const relEn = relFr ? null : s.match(REL_EN_RE);
   if (relFr || relEn) {
     const n = Number(relFr ? relFr[1] : relEn![1]);
     const unit = unitOf(relFr ? relFr[2] : relEn![2]);
-    return { at: shift(now, n, unit), kind: "relative" };
+    const at = shift(now, n, unit);
+    return at ? { at, kind: "relative" } : none;
   }
 
   // Chaîne non reconnue : jamais Date.parse en fourre-tout (il interprète le
   // texte anglais et les dates sans fuseau dans le fuseau local de la machine).
   return none;
+}
+
+/** Garde-fou futur centralisé : aucune date > now + 1 jour n'est promue. */
+function parseDetailed(raw: string | undefined, now: Date): DetailedDate {
+  const detailed = parseDetailedRaw(raw, now);
+  const { at, kind } = detailed;
+  if (!at || Number.isNaN(at.getTime())) return at ? { at: null, kind } : detailed;
+  return at.getTime() > now.getTime() + 86_400_000 ? { at: null, kind } : detailed;
 }
 
 /**
@@ -175,7 +195,7 @@ export function parseDate(raw: string | undefined, opts: { now?: Date } = {}): D
  */
 export function parseObservedAt(raw: string | undefined, opts: { fetchedAt: Date }): ParsedDate {
   const { at, kind } = parseDetailed(raw, opts.fetchedAt);
-  if (at) {
+  if (at && !Number.isNaN(at.getTime())) {
     if (kind === "epoch" || kind === "iso" || kind === "rfc822") return { at, source: "feed", confidence: "high" };
     return { at, source: "inferred", confidence: "medium" };
   }

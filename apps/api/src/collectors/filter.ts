@@ -113,12 +113,48 @@ function canonicalIpv4(raw: string): string | null {
 	return octets.join(".");
 }
 
-/** IP normalisée (IPv4 canonique, IPv6 minuscule), sinon null. */
+/** IPv6 canonique par octets (groupes dézippés, zéros compressés), sinon null. Les IPv4-mapped reviennent en IPv4. */
+export function canonicalIpv6(raw: string): string | null {
+	let v = raw.trim().replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
+	if (isIP(v) !== 6) return null;
+	// IPv4 embarquée en queue (::ffff:192.0.2.1) : deux groupes de 16 bits.
+	const embedded = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(v);
+	if (embedded) {
+		const v4 = canonicalIpv4(embedded[1]);
+		if (!v4) return null;
+		const [a, b, c, d] = v4.split(".").map(Number);
+		v = `${v.slice(0, embedded.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+	}
+	const halves = v.split("::");
+	if (halves.length > 2) return null;
+	const parse = (s: string): number[] | null => s === "" ? [] : s.split(":").map((g) => /^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : -1);
+	const head = parse(halves[0]);
+	const tail = halves.length === 2 ? parse(halves[1]) : [];
+	if (!head || !tail || head.includes(-1) || tail.includes(-1)) return null;
+	const missing = 8 - head.length - tail.length;
+	if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+	const groups = [...head, ...Array(missing).fill(0), ...tail];
+	// IPv4-mapped ::ffff:a.b.c.d ≡ a.b.c.d
+	if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+		return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
+	}
+	// Compression de la plus longue suite de zéros (>= 2), première en cas d'égalité.
+	let bestStart = -1, bestLen = 0, curStart = -1, curLen = 0;
+	groups.forEach((g, i) => {
+		if (g === 0) { if (curStart < 0) { curStart = i; curLen = 1; } else curLen++; if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; } }
+		else { curStart = -1; curLen = 0; }
+	});
+	const hex = groups.map((g) => g.toString(16));
+	if (bestLen < 2) return hex.join(":");
+	return `${hex.slice(0, bestStart).join(":")}::${hex.slice(bestStart + bestLen).join(":")}`;
+}
+
+/** IP normalisée (IPv4 canonique, IPv6 canonique par octets), sinon null. */
 function canonicalIp(raw: string): string | null {
 	const v = raw.trim().replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
 	const v4 = canonicalIpv4(v);
 	if (v4) return v4;
-	return isIP(v) === 6 ? v : null;
+	return canonicalIpv6(v);
 }
 
 function isPublicSuffix(host: string, suffixes: Set<string>): boolean {

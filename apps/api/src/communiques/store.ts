@@ -37,6 +37,20 @@ export type StoreReport = { inserted: number; duplicates: number };
  * rerunning the collector can never double-count a statement.
  */
 export async function storeStatements(items: OfficialStatement[]): Promise<StoreReport> {
+  // Le lot entier est validé avant tout run et toute insertion : sinon un item
+  // invalide avortait au milieu et laissait des commits partiels.
+  items.forEach((item, index) => {
+    const invalide = (raison: string): never => {
+      throw new TypeError(`communiqué ${index} invalide : ${raison}`);
+    };
+    if (!item || typeof item.sourceId !== "string" || item.sourceId.trim() === "") invalide("sourceId vide");
+    if (typeof item.title !== "string" || item.title.trim() === "") invalide("titre vide");
+    if (typeof item.url !== "string" || item.url.trim() === "") invalide("url vide");
+    try { canonicalUrl(item.url); } catch { invalide("url illisible"); }
+    if (!(item.publishedAt instanceof Date) || !Number.isFinite(item.publishedAt.getTime())) {
+      invalide("publishedAt invalide");
+    }
+  });
   let inserted = 0;
   let duplicates = 0;
   // Un run par source citée : il est ouvert avant le premier événement et clos
@@ -53,12 +67,19 @@ export async function storeStatements(items: OfficialStatement[]): Promise<Store
   };
   const closeAll = async (status: "ok" | "error", error?: string) => {
     for (const run of runs.values()) {
+      // Une clôture en échec laisse un run « running » : on la tente mais on
+      // consigne l'échec au lieu de le taire.
       await closeRun(run.id, {
         status,
         itemsIn: run.itemsIn,
         itemsNew: run.itemsNew,
         ...(error ? { error } : {}),
-      }).catch(() => {});
+      }).catch((closeError) => {
+        console.warn(JSON.stringify({
+          communiques: "close_run_failed", runId: run.id,
+          error: String((closeError as Error)?.message ?? closeError).slice(0, 200),
+        }));
+      });
     }
   };
   try {

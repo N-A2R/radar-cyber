@@ -268,6 +268,8 @@ function clustersAt(similarity: Float64Array, n: number, threshold: number): num
 
 /** Distance-based silhouette expressed on the cosine similarity matrix. */
 export function silhouetteScore(similarity: Float64Array, n: number, labels: readonly number[]): number {
+  if (n === 0) return 0;
+  if (labels.length !== n || similarity.length !== n * n) return 0;
   const groups = new Map<number, number[]>();
   labels.forEach((label, index) => {
     const group = groups.get(label) ?? [];
@@ -317,7 +319,7 @@ export function normalisedMutualInformation(
     const b = right[i]!;
     countLeft.set(a, (countLeft.get(a) ?? 0) + 1);
     countRight.set(b, (countRight.get(b) ?? 0) + 1);
-    const key = `${a}\u0000${b}`;
+    const key = JSON.stringify([a, b]);
     countJoint.set(key, (countJoint.get(key) ?? 0) + 1);
   }
   const entropy = (counts: Map<string, number>): number => {
@@ -330,7 +332,7 @@ export function normalisedMutualInformation(
   };
   let mutual = 0;
   for (const [key, count] of countJoint) {
-    const [a, b] = key.split("\u0000");
+    const [a, b] = JSON.parse(key) as [string, string];
     const p = count / n;
     mutual += p * Math.log((count * n) / (countLeft.get(a!)! * countRight.get(b!)!));
   }
@@ -348,6 +350,12 @@ export function clusterIncidents(
   const vectors = vectorise(incidents.map((incident) => incident.description));
   const similarity = similarityMatrix(vectors);
   let threshold = options.threshold;
+  if (
+    threshold !== undefined &&
+    (!Number.isFinite(threshold) || threshold < 0 || threshold > 1)
+  ) {
+    throw new Error("clustering threshold must be a finite number in [0, 1]");
+  }
   let labels = clustersAt(similarity, n, threshold ?? 0.2);
   if (threshold === undefined) {
     // Unsupervised model selection: keep the split with the best silhouette.

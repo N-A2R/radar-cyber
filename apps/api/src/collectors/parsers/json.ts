@@ -57,9 +57,22 @@ export function findObjectArray(node: unknown, depth = 0): Record<string, unknow
   return [];
 }
 
-export function parseJsonItems(body: string, itemsPath?: string): Record<string, unknown>[] {
+/** Cause d'erreur bornée pour les logs : une ligne, 200 caractères. */
+function causeTronquee(error: unknown): string {
+  return String(error instanceof Error ? error.message : error).replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
+/** Un journal en panne ne doit jamais transformer un repli silencieux en échec d'ingestion. */
+function signalerErreur(onParseError: ((message: string) => void) | undefined, message: string): void {
+  try { onParseError?.(message); } catch { /* repli inchangé */ }
+}
+
+export function parseJsonItems(body: string, itemsPath?: string, onParseError?: (message: string) => void): Record<string, unknown>[] {
   let data: unknown;
-  try { data = JSON.parse(body); } catch { return []; }
+  try { data = JSON.parse(body); } catch (error) {
+    signalerErreur(onParseError, `JSON illisible (${body.length} o) — ${causeTronquee(error)}`);
+    return [];
+  }
   if (itemsPath) {
     const node = pickPath(data, itemsPath);
     if (Array.isArray(node)) return node.filter(isObject);
@@ -79,6 +92,7 @@ export async function fetchJsonWithPagination(
   initialBody: string,
   fetchText: (url: string) => Promise<string>,
   maxPages = 5,
+  onParseError?: (message: string) => void,
 ): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
   const seenUrls = new Set<string>([initialUrl]);
@@ -86,7 +100,10 @@ export async function fetchJsonWithPagination(
   let body = initialBody;
   for (let page = 0; page < maxPages; page++) {
     let data: unknown;
-    try { data = JSON.parse(body); } catch { break; }
+    try { data = JSON.parse(body); } catch (error) {
+      signalerErreur(onParseError, `pagination JSON : page ${page} (${url}) illisible, partiel conservé — ${causeTronquee(error)}`);
+      break;
+    }
     const found = Array.isArray(data) ? data.filter(isObject) : (findObjectArray(data, 0) ?? []);
     const items = found;
     // try itemsPath-like common fields on root
@@ -104,7 +121,11 @@ export async function fetchJsonWithPagination(
     if (!next || seenUrls.has(next) || !sameOrigin(initialUrl, next)) break;
     seenUrls.add(next);
     url = next;
-    try { body = await fetchText(url); } catch { break; }
+    try { body = await fetchText(url); } catch (error) {
+      signalerErreur(onParseError, `pagination JSON : page ${page + 1} (${url}) en échec, partiel conservé — ${causeTronquee(error)}`);
+      break;
+    }
+
   }
   // dedupe by JSON string of identifying fields
   const seen = new Set<string>();

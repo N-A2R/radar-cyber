@@ -57,3 +57,30 @@ test("un texte anglais ne rattache aucune organisation régionale", async () => 
 	// Contrôle inverse : un vrai texte régional reste rattachable.
 	assert.equal(estTexteFrancais("Cyberattaque contre la mairie de Tarnos : les données dérobées"), true);
 });
+
+test("un domaine partagé par deux organisations ne désigne personne", () => {
+	const index = buildOrgIndex(
+		[
+			{ id: 1, name: "Alpha", slug: "alpha", domain: "partage.test", city: null, lat: null, lon: null },
+			{ id: 2, name: "Beta", slug: "beta", domain: "partage.test", city: null, lat: null, lon: null },
+		],
+		[],
+	);
+	const ev = {
+		id: "1", title: "Incident sur partage.test", summary: "",
+		source_url: "https://partage.test/avis",
+	};
+	assert.equal(resolveOrg(ev, index), null, "aucune des deux orgs ne doit gagner");
+});
+
+test("un domaine .co.uk ne rattache pas tout le .uk à la première organisation", () => {
+	const index = buildOrgIndex(
+		[{ id: 1, name: "Alpha", slug: "alpha", domain: "alpha.co.uk", city: null, lat: null, lon: null }],
+		[],
+	);
+	const ev = {
+		id: "1", title: "Incident chez beta", summary: "",
+		source_url: "https://beta.co.uk/avis",
+	};
+	assert.equal(resolveOrg(ev, index), null, "beta.co.uk n'est pas alpha.co.uk");
+});

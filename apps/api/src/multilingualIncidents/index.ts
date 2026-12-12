@@ -136,6 +136,11 @@ export function detectIncidentLanguage(text: string | null | undefined): Languag
   };
 }
 
+/** A detection is usable only when a language won with enough confidence. */
+function hasReliableLanguage(detection: LanguageDetection): boolean {
+  return detection.language !== "und" && detection.confidence >= MIN_CONFIDENCE;
+}
+
 /** True only for the two assertion types the product calls incidents. */
 export function isIncident(assertionType: string | null | undefined): boolean {
   return typeof assertionType === "string" && INCIDENT_ASSERTIONS.includes(assertionType);
@@ -145,9 +150,10 @@ export function isIncident(assertionType: string | null | undefined): boolean {
 export function isInNouvelleAquitaine(event: {
   regional?: boolean | null;
   department?: string | null;
-}): boolean {
-  if (event.regional === true) return true;
-  return typeof event.department === "string" && Object.hasOwn(NA_DEPARTMENTS, event.department.trim());
+} | null | undefined): boolean {
+  if (event?.regional === true) return true;
+  const department = event?.department;
+  return typeof department === "string" && Object.hasOwn(NA_DEPARTMENTS, department.trim());
 }
 
 export interface IncidentRecord {
@@ -167,22 +173,22 @@ export interface IncidentAnalysis {
 }
 
 /** Counts in-scope incidents detected in a language other than French. */
-export function analyseIncidents(records: Iterable<IncidentRecord>): IncidentAnalysis {
+export function analyseIncidents(records: Iterable<IncidentRecord> | null | undefined): IncidentAnalysis {
   const byLanguage: Record<string, number> = {};
   const nonFrenchIds: Array<number | string> = [];
   let inScopeIncidents = 0;
-  for (const record of records) {
-    if (!isIncident(record.assertion_type) || !isInNouvelleAquitaine(record)) continue;
+  for (const record of records ?? []) {
+    if (!isIncident(record?.assertion_type) || !isInNouvelleAquitaine(record)) continue;
     inScopeIncidents++;
     const fromTitle = detectIncidentLanguage(record.title);
     // Claim headlines carry the incident language; lean on the summary only
     // when the title has no reliable signal. Leak feeds attach English company
     // descriptions to French "revendiqué par" headlines.
-    const detection = fromTitle.language !== "und" && fromTitle.confidence >= MIN_CONFIDENCE
+    const detection = hasReliableLanguage(fromTitle)
       ? fromTitle
       : detectIncidentLanguage(`${record.title ?? ""} ${record.summary ?? ""}`);
     byLanguage[detection.language] = (byLanguage[detection.language] ?? 0) + 1;
-    if (detection.language !== "und" && detection.language !== "fr" && detection.confidence >= MIN_CONFIDENCE) {
+    if (hasReliableLanguage(detection) && detection.language !== "fr") {
       nonFrenchIds.push(record.id);
     }
   }
@@ -215,18 +221,18 @@ export interface AdmissionVerdict {
 export function incidentAdmissionVerdict(
   title: string | null | undefined,
   summary: string | null | undefined,
-  allowed: ReadonlySet<string>,
+  allowed: ReadonlySet<string> | null | undefined,
 ): AdmissionVerdict {
   const fromTitle = detectIncidentLanguage(title);
-  const detection = fromTitle.language !== "und"
+  const detection = hasReliableLanguage(fromTitle)
     ? fromTitle
     : detectIncidentLanguage(`${title ?? ""} ${summary ?? ""}`);
   const language = detection.language === "fr" ? "fr" : "en";
   return {
     language,
     detected: detection.language,
-    keep: allowed.has(language),
+    keep: allowed?.has(language) ?? false,
     confidence: detection.confidence,
-    basis: fromTitle.language === "und" ? "title+summary" : "title",
+    basis: hasReliableLanguage(fromTitle) ? "title" : "title+summary",
   };
 }

@@ -218,7 +218,8 @@ const GENERIQUES_PORTE = new Set<string>([...MOTS_GENERIQUES, ...MOTS_GENERIQUES
  */
 export function nomPropre(nomNormalise: string): boolean {
 	return nomNormalise
-		.split(" ")
+		// Tout séparateur, pas l'espace seul : « Ecole-primaire » est une catégorie aussi.
+		.split(/[^a-z0-9]+/)
 		.some((jeton) => jeton.length > 2 && !GENERIQUES_PORTE.has(jeton) && !/^\d+$/.test(jeton));
 }
 
@@ -363,7 +364,8 @@ const ADMIN_CUE_RE =
  * sinon « à » et « en », omniprésents en français, valideraient n'importe quel
  * homonyme et la règle redeviendrait inerte.
  */
-const LOCATIVE_CUE_RE = /\b(?:en|au|aux|a|dans|sur|vers|depuis|pres de|autour de)\s+$/;
+// Article facultatif après la préposition : « dans la Vienne », « dans les Landes ».
+const LOCATIVE_CUE_RE = /\b(?:en|au|aux|a|dans|sur|vers|depuis|pres de|autour de)(?:\s+(?:le|la|les|l'))?\s+$/;
 
 /** Occurrences d'URL : elles ne disent rien du sujet de l'article. */
 const URL_OCCURRENCE_RE = /\b(?:https?:\/\/|www\.)\S+/gi;

@@ -52,6 +52,9 @@ export function verifyWebhookSignature(options: VerifyWebhookOptions): boolean {
   const timestamp = Number(timestampRaw);
   const nowSeconds = Math.floor((options.now ?? new Date()).getTime() / 1000);
   const tolerance = options.toleranceSeconds ?? DEFAULT_TOLERANCE_SECONDS;
+  // Une tolérance non finie (NaN, Infinity) ou négative rendrait la comparaison
+  // toujours fausse : elle désactiverait le contrôle anti-rejeu.
+  if (!Number.isFinite(tolerance) || tolerance < 0) return false;
   if (!Number.isSafeInteger(timestamp) || Math.abs(nowSeconds - timestamp) > tolerance) return false;
 
   const expected = signWebhookBody(options.secret, options.rawBody, timestamp);

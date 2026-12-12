@@ -25,7 +25,7 @@ import {
 	preparerGazetteer,
 	type RelevanceOrg,
 } from "./relevance.js";
-import { evaluatePertinence, loadRelevanceConfig, type RelevanceConfig } from "./pertinence.js";
+import { evaluatePertinence, invalidateRelevanceConfig, loadRelevanceConfig, type RelevanceConfig } from "./pertinence.js";
 import { estTexteFrancais, porteeRegionale } from "../match/territorial.js";
 import { configuredLanguages, isActionableIndicator, languageVerdict, loadActiveIndex, type ActiveIndex } from "./filter.js";
 import { filterIndicators } from "./warninglist.js";
@@ -46,6 +46,7 @@ import { parseMalformedOnion } from "./parsers/malformed.js";
 import { hasEncodingDefect, repairItems } from "./parsers/auto-repair.js";
 import { constaterTransition } from "./reveil.js";
 import { libelleMotif, versEvidence, type ExplicationRattachement } from "../journal/rattachement.js";
+import { COLLECTEURS_DEDIES_IDS } from "./index.js";
 
 type SourceRow = {
   id: string;
@@ -76,11 +77,22 @@ type SourceRow = {
  * source cassée — et le chantier 15 n'a rien à se mettre sous la dent.
  */
 type IngestResult = {
+  /** Items réellement traités (après cap) : `added + skipped = items`. */
   items: number;
   added: number;
   skipped: number;
+  /** Items écartés par le cap avant traitement ; total du flux = items + tronques. */
+  tronques?: number;
   rejected?: Record<string, number>;
 };
+
+/** Plafond d'items narratifs traités par collecte (flux massivement gonflés). */
+export const MAX_NARRATIVE_ITEMS = 5000;
+
+/** Pur : borne `items` au cap et compte les tronqués, pour un retour réconciliable. */
+export function bornerItemsNarratifs<T>(items: readonly T[], cap: number = MAX_NARRATIVE_ITEMS): { traites: T[]; tronques: number } {
+  return { traites: items.slice(0, cap), tronques: Math.max(0, items.length - cap) };
+}
 
 /** Fusionne deux tableaux de motifs sans écraser les compteurs. */
 function fusionnerMotifs(a: Record<string, number> | undefined, b: Record<string, number> | undefined): Record<string, number> | undefined {
@@ -579,9 +591,13 @@ function indicatorLines(items: Record<string, unknown>[]): string[] {
   return lines;
 }
 
-function parseJsonItems(body: string, parser: Record<string, unknown>): Record<string, unknown>[] {
+function parseJsonItems(body: string, parser: Record<string, unknown>, onParseError?: (message: string) => void): Record<string, unknown>[] {
   let data: unknown;
-  try { data = JSON.parse(body); } catch { return []; }
+  try { data = JSON.parse(body); } catch (error) {
+    // Un journal en panne ne doit pas transformer le repli [] en échec.
+    try { onParseError?.(`corps JSON illisible (${body.length} o) — ${String(error).replace(/\s+/g, " ").slice(0, 120)}`); } catch { /* repli inchangé */ }
+    return [];
+  }
   const path = String(parser.itemsPath ?? "");
   if (path) {
     let node: unknown = data;
@@ -738,6 +754,7 @@ export function parseDeclaredFeed(body: string, parser: Record<string, unknown>,
 }
 
 function legacyNarrativeItems(body: string, parser: Record<string, unknown>, declaredFormat: string): Record<string, unknown>[] {
+  const onParseError = (message: string) => runLog?.(`[collect] parse JSON legacy — ${message}`);
   const trimmed = body.trimStart();
   const looksFeed = /^<\?xml|^<(?:rss|feed|rdf:RDF)\b|^<rdf:RDF\b/i.test(trimmed) || /<(?:[\w.-]+:)?(?:item|entry)[\s>]/i.test(trimmed.slice(0, 20000));
   const looksJson = trimmed.startsWith("{") || trimmed.startsWith("[");
@@ -749,7 +766,7 @@ function legacyNarrativeItems(body: string, parser: Record<string, unknown>, dec
     if (items.length > 0) return items;
   }
   if (looksJson) {
-    const items = parseJsonItems(body, parser);
+    const items = parseJsonItems(body, parser, onParseError);
     if (items.length > 0) return items;
   }
 
@@ -759,7 +776,7 @@ function legacyNarrativeItems(body: string, parser: Record<string, unknown>, dec
       const items = parseRss(body, parser);
       if (items.length > 0) return items;
     } else {
-      const items = parseJsonItems(body, parser);
+      const items = parseJsonItems(body, parser, onParseError);
       if (items.length > 0) return items;
     }
   }
@@ -880,10 +897,16 @@ async function ingestNarrative(
   // écrits en une requête : le journal ne doit pas doubler le coût de collecte.
   const faits: JournalEntry[] = [];
 
-  for (const item of items) {
+  // Plafond aligné sur les autres parseurs bornés (parsers/formats.ts) :
+  // sans lui, un flux massivement gonflé impose un INSERT séquentiel par item.
+  const { traites, tronques } = bornerItemsNarratifs(items);
+  if (tronques > 0) {
+    runLog?.(`[collect] ${source.id} : ${items.length} item(s) reçu(s), tronqués à ${MAX_NARRATIVE_ITEMS} (-${tronques})`);
+  }
+  for (const item of traites) {
     const title = decodeEntities(explicitOr(item, parser.titleField, TITLE_FIELDS)).slice(0, 400);
     const summary = decodeEntities(explicitOr(item, parser.summaryField, SUMMARY_FIELDS)).slice(0, 2000);
-    if (!title) continue;
+    if (!title) { skipped++; continue; }
     const langue = languageVerdict(title, summary, allowedLanguages);
     if (!langue.keep) {
       const motif = `langue_${langue.language}`;
@@ -983,7 +1006,12 @@ async function ingestNarrative(
     // titre+source. Le jour d'un flux sans date vient de `fetchedAt` : il ne
     // doit donc jamais entrer dans l'empreinte, sinon le même article change
     // de clé à chaque collecte. Il reste dans `observed_at`/`date_source`.
-    const identite = explicitOr(item, parser.idField, ["guid", "id", "uuid", "link", "url", "reference", "href", "permalink", "source_url"]) || link;
+    // L'identité doit être reconstruisable depuis `event.source_url` après la
+    // migration 251 : c'est exactement `link`, résolu avec le `linkField` de
+    // la source. Un guid sans lien retombait sur `titre:hash` en base mais
+    // `id:hash` à la prochaine collecte ; choisir `url` plutôt que `html_url`
+    // produisait la même divergence sur les gists.
+    const identite = link;
     const fingerprint = fingerprintOf(title, source.id, { identity: identite, at: parsed.at, dateSource: parsed.source });
     const dedupKey = `feed:${hashKey(fingerprint)}`;
     // Porte cyber : le texte décide. Une dépêche régionale publiée par une
@@ -1061,7 +1089,7 @@ async function ingestNarrative(
         event.observedAt ?? fetchedAt.toISOString(), fetchedAt.toISOString(), langue.language,
         pertinence.score, pertinence.rule, localPress ? source.department : null]
     );
-    if (r.rows[0]?.inserted) added++;
+    if (r.rows[0]?.inserted) added++; else skipped++;
     faits.push({
       kind: orgId !== null ? "event.rattachement" : "match.decided",
       subject: dedupKey,
@@ -1104,7 +1132,7 @@ async function ingestNarrative(
     Object.keys(rejectedBy).length > 0 ? rejectedBy : undefined,
     Object.keys(menuRejected).length > 0 ? menuRejected : undefined,
   );
-  return { items: items.length, added, skipped, ...(motifs !== undefined ? { rejected: motifs } : {}) };
+  return { items: traites.length, tronques, added, skipped, ...(motifs !== undefined ? { rejected: motifs } : {}) };
 }
 
 /**
@@ -1160,11 +1188,16 @@ async function processSource(source: SourceRow, orgIndex: RelevanceOrg[], covera
   // DB-M8 : une source explicitement non prête n'est pas une source en échec.
   // Elle est écartée avant tout appel réseau, y compris sur relance forcée.
   if (source.pret_a_collecter === false) return;
-  // Une source qui n'a jamais réussi (last_ok_at NULL) ne doit pas être
-  // retentée à chaque tick : le dernier échec sert de référence.
+  // Une source ne doit pas être retentée à chaque tick : la référence est
+  // la plus récente des deux dates (succès ou échec), sinon un échec
+  // postérieur au dernier succès serait ignoré jusqu'au prochain succès.
   const lastOk = source.last_ok_at ? Date.parse(source.last_ok_at) : NaN;
   const lastAttempt = source.last_error_at ? Date.parse(source.last_error_at) : NaN;
-  const reference = Number.isNaN(lastOk) ? lastAttempt : lastOk;
+  const reference = Number.isNaN(lastOk)
+    ? lastAttempt
+    : Number.isNaN(lastAttempt)
+      ? lastOk
+      : Math.max(lastOk, lastAttempt);
   const minInterval = (intervalles[source.id] ?? source.interval_sec ?? 3600) * 1000 * 0.8;
   if (!force && !Number.isNaN(reference) && Date.now() - reference < minInterval) return;
 
@@ -1233,21 +1266,31 @@ async function processSource(source: SourceRow, orgIndex: RelevanceOrg[], covera
     await constaterTransition(source.id, "ok", result.added);
   } catch (e) {
     const err = String((e as Error)?.message ?? e);
-    await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, source.id]).catch(() => {});
+    await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, source.id]).catch((e) => runLog?.(`[collect] ${source.id} : écriture last_error impossible — ${String((e as Error)?.message ?? e).slice(0, 120)}`));
     const motifErr = classerMotifEchec({ erreur: err }) ?? "reseau";
     if (runId !== null) {
-      await closeRun(runId, { status: "error", error: err, itemsRejected: { motif: motifErr } }).catch(() => {});
+      await closeRun(runId, { status: "error", error: err, itemsRejected: { motif: motifErr } }).catch((e) => runLog?.(`[collect] ${source.id} : clôture collector_run (error) impossible — ${String((e as Error)?.message ?? e).slice(0, 120)}`));
     } else {
       // L'ouverture du run elle-même a échoué : on garde la trace d'échec
       // historique, sans prétendre citer un run inexistant.
       await ingestQuery(
         "INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, items_rejected, error) VALUES ($1, now(), 'error', 0, 0, $2, $3)",
         [source.id, JSON.stringify({ motif: motifErr }), err]
-      ).catch(() => {});
+      ).catch((e) => runLog?.(`[collect] ${source.id} : trace collector_run d'échec (sans run) impossible — ${String((e as Error)?.message ?? e).slice(0, 120)}`));
     }
     await constaterTransition(source.id, "error", 0, err);
   }
 }
+
+/**
+ * Verrou par source du moteur générique : même registre de clés que
+ * `server.ts` (`collecte:<id>`), mais local au module — `server.ts` importe
+ * ce fichier, l'inverse serait circulaire. Sans lui, un cycle planifié et
+ * une relance manuelle (ou deux cycles chevauchants) collectaient la même
+ * source en parallèle et s'écrasaient mutuellement le curseur. L'acquisition
+ * conditionne le lancement de `processSource`, jamais l'inverse.
+ */
+const sourcesEnCours = new Set<string>();
 
 export async function runGenericSources(
 	log: (msg: string) => void,
@@ -1255,21 +1298,43 @@ export async function runGenericSources(
 ): Promise<void> {
 	// Les sources ci-dessous ont un collecteur dédié (collectors/index.ts) :
 	// le moteur générique ne doit pas tenter de les parser comme des flux.
+	// La liste est dérivée de COLLECTEURS_DEDIES_IDS (source unique, index.ts) :
+	// une liste recopiée avait laissé passer `poc_github` et `fuites`, collectés
+	// alors deux fois en parallèle (curseurs écrasés). Référencée ici, dans la
+	// fonction, jamais en tête de module : aucun risque de TDZ via le cycle
+	// d'imports index → collecteurs → (éventuellement) ce module.
+	// `hermes_radar_cyber` s'ajoute : collecteur dédié hors registre
+	// (`runHermesCollector`, server.ts), même ajout que `sourcesJamaisCollectees`
+	// (index.ts) — l'omettre rouvrirait un double-collecte dédié+générique.
 	const params: unknown[] = [];
+	params.push([...COLLECTEURS_DEDIES_IDS, "hermes_radar_cyber"]);
 	// Un `false` est écarté côté SQL : même `sourceIds` + `force` ne le relancent pas.
 	let sql =
 		"SELECT id, name, family, url, kind, format, parser, interval_sec, last_ok_at, last_error_at, relevance, department, reader FROM source" +
 		" WHERE enabled AND kind <> 'quarantine' AND (pret_a_collecter IS NULL OR pret_a_collecter IS TRUE)" +
-		" AND id NOT IN ('cert_fr','cisa_kev','ransomlook','epss','hermes_radar_cyber','nvd_cve','ctlog','poc','certfr_misp')";
+		` AND id <> ALL($${params.length}::text[])`;
 	if (opts?.sourceIds?.length) {
 		params.push(opts.sourceIds);
 		sql += ` AND id = ANY($${params.length})`;
 	}
+	// Échéance en SQL, avant le LIMIT : appliquer le filtre « due » en JS
+	// après coup ferait consommer le LIMIT par des sources pas encore dues,
+	// dont les seules échues par un échec récent. Bypass explicite quand
+	// `force` ou `sourceIds` ciblent la collecte, et quand des intervalles
+	// JS par source sont fournis (le SQL ne connaît que `interval_sec`).
+	// Une source jamais tentée (deux horodatages NULL) est toujours due ;
+	// GREATEST ignore les NULL, donc un échec seul fait référence.
+	const echeanceSql =
+		"GREATEST(last_ok_at, last_error_at) + 0.8 * COALESCE(interval_sec, 3600) * INTERVAL '1 second'";
+	if (!opts?.force && !opts?.sourceIds?.length && !Object.keys(opts?.intervalles ?? {}).length) {
+		sql += ` AND (last_ok_at IS NULL AND last_error_at IS NULL OR ${echeanceSql} < now())`;
+	}
 	// Jamais collectées d'abord : avec une concurrence bornée, une source sans
-	// aucun run sinon restait au bout de la file à chaque cycle.
+	// aucun run sinon restait au bout de la file à chaque cycle. Ensuite, tri
+	// par échéance croissante (plus échue d'abord).
 	sql += ` ORDER BY CASE WHEN last_ok_at IS NULL AND NOT EXISTS
 	            (SELECT 1 FROM collector_run r WHERE r.source_id = source.id) THEN 0 ELSE 1 END,
-	            last_ok_at ASC NULLS FIRST, id`;
+	            ${echeanceSql} ASC NULLS FIRST, id`;
 	if (opts?.limit) {
 		params.push(opts.limit);
 		sql += ` LIMIT $${params.length}`;
@@ -1277,6 +1342,7 @@ export async function runGenericSources(
 	const { rows } = await ingestQuery<SourceRow>(sql, params);
   log(`ingestion générique : ${rows.length} sources candidat(es)`);
   runLog = log;
+  invalidateRelevanceConfig();
   const pertinenceConfig = loadRelevanceConfig();
   log(`pertinence : ${pertinenceConfig.keywords.length} terme(s), ${pertinenceConfig.exclusions.length} exclusion(s), seuil ${pertinenceConfig.minScore}`);
   for (const warning of pertinenceConfig.warnings) log(`[pertinence] ${warning}`);
@@ -1305,7 +1371,17 @@ export async function runGenericSources(
   const workers = Array.from({ length: CONCURRENCY }, async () => {
     while (index < rows.length) {
       const source = rows[index++];
-      await processSource(source, orgIndex, coverage, pertinenceConfig, opts?.force === true, opts?.intervalles, opts?.fetchTexte);
+      const cle = `collecte:${source.id}`;
+      if (sourcesEnCours.has(cle)) {
+        log(`ingestion générique : ${source.id} déjà en cours (${cle}), on saute cette source`);
+        continue;
+      }
+      sourcesEnCours.add(cle);
+      try {
+        await processSource(source, orgIndex, coverage, pertinenceConfig, opts?.force === true, opts?.intervalles, opts?.fetchTexte);
+      } finally {
+        sourcesEnCours.delete(cle);
+      }
     }
   });
   // Un worker rejeté ne doit pas libérer la garde pendant que les autres

@@ -58,6 +58,20 @@ export async function loadRuleThresholds(force = false): Promise<Map<string, num
   return cachedRuleThresholds;
 }
 
+export type DetectionConfig = { rules: Rule[]; ruleThresholds: Map<string, number> };
+
+/**
+ * Configuration d'une passe complète, rechargée une seule fois par passe
+ * (invalidation explicite) puis partagée par tous les éléments de la passe
+ * via `ctx` : ni `loadRules(true)` ni `loadRuleThresholds(true)` par
+ * événement. Hors passe préchargée, les loaders servent leur cache.
+ */
+export async function loadDetectionConfig(): Promise<DetectionConfig> {
+  const rules = await loadRules(true);
+  const ruleThresholds = await loadRuleThresholds(true);
+  return { rules, ruleThresholds };
+}
+
 function textOf(e: Record<string, unknown>): string {
   return `${String(e.title ?? "")} ${String(e.summary ?? "")}`.toLowerCase();
 }
@@ -173,9 +187,9 @@ export async function loadCorroborationContext(
 
 export async function evaluateEvent(
   eventId: number,
-  ctx?: { corroboration?: CorroborationContext; force?: boolean },
+  ctx?: { corroboration?: CorroborationContext; force?: boolean; rules?: readonly Rule[]; ruleThresholds?: Map<string, number> },
 ): Promise<number> {
-  const rules = await loadRules();
+  const rules = ctx?.rules ?? await loadRules();
   const er = await query<Record<string, unknown>>("SELECT * FROM event WHERE id=$1", [eventId]);
   const e = er.rows[0];
   if (!e) return 0;
@@ -267,7 +281,7 @@ export async function evaluateEvent(
     });
     return 0;
   }
-  const ruleThresholds = await loadRuleThresholds();
+  const ruleThresholds = ctx?.ruleThresholds ?? await loadRuleThresholds();
 
   let created = 0;
   for (const rule of matched) {
@@ -327,12 +341,12 @@ export async function evaluateEvent(
   return created;
 }
 
-export async function evaluateIndicator(indicatorId: number): Promise<number> {
+export async function evaluateIndicator(indicatorId: number, preloadedRules?: readonly Rule[]): Promise<number> {
   // Les indicateurs techniques n'ont ni rattachement d'organisation, ni
   // assertion, ni corroboration : leur note de confiance structurelle reste
   // sous le seuil de revue. Le seuil d'admission porte ici sur les événements
   // (revendications) ; on conserve la création d'alerte sur indicateur.
-  const rules = await loadRules();
+  const rules = preloadedRules ?? await loadRules();
   const ir = await query<Record<string, unknown>>("SELECT * FROM indicator WHERE id=$1", [indicatorId]);
   const ind = ir.rows[0];
   if (!ind) return 0;
@@ -355,8 +369,9 @@ export async function evaluateAll(): Promise<{ events: number; indicators: numbe
   const events = await query<{ id: number }>("SELECT id FROM event");
   const inds = await query<{ id: number }>("SELECT id FROM indicator");
   const corroboration = await loadCorroborationContext();
+  const detectionConfig = await loadDetectionConfig();
   let alerts = 0;
-  for (const e of events.rows) alerts += await evaluateEvent(e.id, { corroboration });
-  for (const i of inds.rows) alerts += await evaluateIndicator(i.id);
+  for (const e of events.rows) alerts += await evaluateEvent(e.id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
+  for (const i of inds.rows)       alerts += await evaluateIndicator(i.id, detectionConfig.rules);
   return { events: events.rows.length, indicators: inds.rows.length, alerts };
 }

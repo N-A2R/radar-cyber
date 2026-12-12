@@ -103,3 +103,18 @@ test("export bundle : identifiant stable et objets triés", async () => {
 	const ids = premier.objects.map((object) => String(object.id));
 	assert.deepEqual(ids, [...ids].sort());
 });
+
+test("import : un tag TLP inconnu n'avorte pas l'import, il est compté ignoré", async () => {
+	const resultat = await importStixBundle({
+		type: "bundle",
+		id: "bundle--00000000-0000-4000-8000-0000000000e2",
+		spec_version: "2.1",
+		objects: [{
+			type: "indicator",
+			id: "indicator--00000000-0000-4000-8000-0000000000e3",
+			extensions: { "x-radar-trust": { tlp: "ORANGE" } },
+		}],
+	} as never);
+	assert.equal(resultat.imported, 0);
+	assert.equal(resultat.skipped, 1, "l'objet mal tagué est ignoré, pas une erreur fatale");
+});

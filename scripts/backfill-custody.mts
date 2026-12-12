@@ -42,6 +42,8 @@ export type BackfillReport = {
   written: number;
   failed: number;
   subjects: string[];
+  /** Motif de chaque échec d'écriture, pour que le rapport le nomme. */
+  errors: string[];
 };
 async function candidates(): Promise<Candidate[]> {
   const params: unknown[] = [];
@@ -76,6 +78,7 @@ async function main(): Promise<void> {
     written: 0,
     failed: 0,
     subjects: [],
+    errors: [],
   };
 
   for (const row of rows) {
@@ -108,6 +111,8 @@ async function main(): Promise<void> {
       report.subjects.push(row.dedup_key);
     } else {
       report.failed += 1;
+      // Le motif n'était jamais lu : un échec restait anonyme dans le rapport.
+      report.errors.push(`${row.dedup_key}: ${result.error ?? "erreur inconnue"}`);
     }
   }
 

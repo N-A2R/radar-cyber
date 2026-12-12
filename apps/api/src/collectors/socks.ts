@@ -313,12 +313,14 @@ export async function socksFetch(
 
   return new Promise<SocksResponse>((resolve, reject) => {
     let settled = false;
+    let deadlineTimer: NodeJS.Timeout | undefined;
     const chunks: Buffer[] = [];
     let total = 0;
 
     function fail(err: Error): void {
       if (settled) return;
       settled = true;
+      clearTimeout(deadlineTimer);
       req.destroy();
       socket.destroy();
       reject(err);
@@ -327,6 +329,7 @@ export async function socksFetch(
     function succeed(res: SocksResponse): void {
       if (settled) return;
       settled = true;
+      clearTimeout(deadlineTimer);
       socket.destroy();
       resolve(res);
     }
@@ -375,6 +378,11 @@ export async function socksFetch(
       });
     });
 
+    // Délai total du transfert (en plus du timeout d'inactivité de `req`) :
+    // un serveur qui drip-feed indéfiniment ne doit pas dépasser `timeoutMs`.
+    deadlineTimer = setTimeout(() => {
+      fail(new SocksError(`Délai total dépassé via SOCKS (${timeoutMs} ms) pour ${url}`));
+    }, timeoutMs);
     req.end();
   });
 }

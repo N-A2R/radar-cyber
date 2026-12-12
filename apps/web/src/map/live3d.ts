@@ -193,6 +193,9 @@ export class LiveAttackLayer {
   private map: unknown = null;
 
   onAdd(_map: unknown, gl: WebGL2RenderingContext): void {
+    // Ré-ajout de la couche : libérer l'ancien renderer (programme GL et buffers)
+    // avant d'en créer un nouveau.
+    this.renderer?.dispose();
     this.renderer = new LiveAttackRenderer(gl);
     this.renderer.setAttacks(this.pending);
   }
@@ -256,17 +259,44 @@ export async function fetchLiveAttacks(url: string, signal?: AbortSignal): Promi
   return mergeAttacks([], body.attacks.map((a) => normalizeAttack(a as Record<string, unknown>)).filter((a): a is LiveAttack => a !== null));
 }
 
+/** Curseur du flux live : survit à une fermeture/réouverture (stop/start de la carte). */
+let maxAttackId: number | undefined;
+
 /** Retourne une fonction de fermeture, même si EventSource est absent (SSR). */
-export function connectAttackStream(url: string, onAttack: (attack: LiveAttack) => void): () => void {
+export function connectAttackStream(
+  url: string,
+  onAttack: (attack: LiveAttack) => void,
+  onStatus?: (etat: "open" | "error" | "closed") => void,
+): () => void {
   if (typeof EventSource === "undefined") return () => {};
-  const source = new EventSource(url);
+  let closed = false;
+  const streamUrl = maxAttackId === undefined
+    ? url
+    : `${url}${url.includes("?") ? "&" : "?"}sinceId=${encodeURIComponent(maxAttackId)}`;
+  const source = new EventSource(streamUrl);
+  source.onopen = () => {
+    if (!closed) onStatus?.("open");
+  };
+  source.onerror = () => {
+    if (closed) return;
+    onStatus?.(source.readyState === 2 ? "closed" : "error");
+  };
   source.addEventListener("attack", (raw) => {
+    if (closed) return;
     try {
       const attack = normalizeAttack(JSON.parse((raw as MessageEvent).data) as Record<string, unknown>);
-      if (attack) onAttack(attack);
+      if (attack) {
+        const id = Number(attack.id);
+        if (Number.isSafeInteger(id) && id > 0) maxAttackId = Math.max(maxAttackId ?? 0, id);
+        onAttack(attack);
+      }
     } catch {
       // Trame invalide : le flux continue, une attaque mal formée ne tue pas la carte.
     }
   });
-  return () => source.close();
+  return () => {
+    if (closed) return;
+    closed = true;
+    source.close();
+  };
 }

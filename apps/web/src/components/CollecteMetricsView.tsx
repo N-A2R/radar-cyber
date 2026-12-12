@@ -1,6 +1,7 @@
 import type { AlerteSupervision, CollecteMetrics, CycleCollecte } from "../api";
 import { formatDate, formatNumber, formatRelative } from "./SourcesView";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
 import { Table } from "@astryxdesign/core/Table";
 
 
@@ -39,19 +40,27 @@ export default function CollecteMetricsView({ metrics, loading = false, error = 
   }
 
   const { resume } = metrics;
+  // Sans cycle sur la fenêtre, l'API renvoie 0 pour les moyennes/maxima
+  // (COALESCE) : ce sont des non-mesures, pas des durées de 0 ms.
+  const aucunCycle = resume.cycles === 0;
   const chiffres: { label: string; value: string; note: string }[] = [
     { label: "cycles / 24 h", value: formatNumber(resume.cycles), note: `dont ${formatNumber(resume.cyclesEchoues)} échoué(s)` },
-    { label: "durée moyenne", value: duree(resume.dureeMoyenneMs), note: `max ${duree(resume.dureeMaxMs)}` },
+    { label: "durée moyenne", value: aucunCycle ? "—" : duree(resume.dureeMoyenneMs), note: aucunCycle ? "aucun cycle sur 24 h" : `max ${duree(resume.dureeMaxMs)}` },
     { label: "sources ok", value: formatNumber(resume.sourcesOk), note: "runs réussis cumulés" },
     { label: "sources en erreur", value: formatNumber(resume.sourcesError), note: "runs en échec cumulés" },
     { label: "éléments collectés", value: formatNumber(resume.itemsIn), note: `${formatNumber(resume.itemsNew)} nouveau(x)` },
-    { label: "mémoire max", value: megabytes(resume.memoireMaxOctets), note: "RSS du processus API" },
+    { label: "mémoire max", value: aucunCycle ? "—" : megabytes(resume.memoireMaxOctets), note: aucunCycle ? "aucun cycle sur 24 h" : "RSS du processus API" },
   ];
 
   return (
     <section className="health-detail" aria-label="supervision de la collecte">
       <header>
         <h2>supervision de la collecte</h2>
+        {error ? (
+          <p role="alert" className="health-detail__legend">
+            supervision périmée : {error} — chiffres conservés du dernier passage réussi
+          </p>
+        ) : null}
         <p>
           historique des cycles · {formatDate(metrics.generatedAt)} · fenêtre {metrics.fenetreHeures} h
         </p>
@@ -59,11 +68,11 @@ export default function CollecteMetricsView({ metrics, loading = false, error = 
 
       <dl className="health-detail__metrics">
         {chiffres.map((m) => (
-          <div className="health-detail__metric" key={m.label}>
+          <Card variant="transparent" padding={0} className="health-detail__metric" key={m.label}>
             <dt>{m.label}</dt>
             <dd>{m.value}</dd>
             <span>{m.note}</span>
-          </div>
+          </Card>
         ))}
       </dl>
 
@@ -71,7 +80,7 @@ export default function CollecteMetricsView({ metrics, loading = false, error = 
       {metrics.alertes.length === 0 ? (
         <p className="health-detail__legend">aucune alerte sur les cycles affichés.</p>
       ) : (
-        <div className="health-detail__scroll">
+        <Card variant="transparent" padding={0} className="health-detail__scroll">
           <Table className="data" density="compact" dividers="rows">
             <thead>
               <tr>
@@ -94,14 +103,14 @@ export default function CollecteMetricsView({ metrics, loading = false, error = 
               ))}
             </tbody>
           </Table>
-        </div>
+        </Card>
       )}
 
       <h3>derniers cycles</h3>
       {metrics.cycles.length === 0 ? (
         <p className="health-detail__legend">aucun cycle enregistré.</p>
       ) : (
-        <div className="health-detail__scroll">
+        <Card variant="transparent" padding={0} className="health-detail__scroll">
           <Table className="data" density="compact" dividers="rows">
             <thead>
               <tr>
@@ -135,7 +144,7 @@ export default function CollecteMetricsView({ metrics, loading = false, error = 
               })}
             </tbody>
           </Table>
-        </div>
+        </Card>
       )}
     </section>
   );

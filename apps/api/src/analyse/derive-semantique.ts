@@ -69,6 +69,16 @@ export const DEFAULT_DRIFT_OPTIONS: ResolvedOptions = {
 
 function resolve(options: SemanticDriftOptions = {}): ResolvedOptions {
   const merged = { ...DEFAULT_DRIFT_OPTIONS, ...options };
+  // NaN < 1 est faux : sans cette garde, un seuil NaN rendait
+  // `score < threshold` toujours faux et déclenchait de fausses alertes.
+  const jours = [merged.windowDays, merged.baselineDays, merged.warmupDays, merged.confirmDays, merged.rearmDays];
+  if (
+    jours.some((v) => !Number.isInteger(v)) ||
+    !Number.isFinite(merged.minScore) || merged.minScore < 0 || merged.minScore > 1 ||
+    !Number.isFinite(merged.sensitivity) || merged.sensitivity < 0
+  ) {
+    throw new Error("options de dérive invalides : jours entiers, minScore dans [0,1], sensitivity >= 0");
+  }
   if (merged.windowDays < 1 || merged.baselineDays < 1 || merged.confirmDays < 1 || merged.rearmDays < 1) {
     throw new Error("fenêtres, confirmation et réarmement doivent être >= 1");
   }

@@ -11,6 +11,7 @@ import {
 	decodeSitemapBody,
 	detectFeedFormat,
 	feedCandidatesFromUrls,
+	canonicalFeedUrl,
 	isSameSite,
 	normalizeHost,
 	parseRobotsSitemaps,
@@ -130,9 +131,11 @@ async function collectSitemapUrls(
 	const urls: string[] = [];
 	while (queue.length > 0 && visited.size < maxSitemaps && Date.now() < stage.deadline) {
 		const url = queue.shift()!;
+		// Marquée avant le fetch : un sitemap déclaré en échec ne doit pas être
+		// rejoué à chaque tour au-delà de la borne maxSitemaps.
+		visited.add(url);
 		const response = await probe(stage, url);
 		if (!response) continue;
-		visited.add(url);
 		stage.report.sitemapsFetched++;
 		const parsed = parseSitemap(decodeSitemapBody(response.buffer ?? response.text, 512_000), url);
 		for (const child of parsed.childSitemaps) {
@@ -233,14 +236,15 @@ export async function discoverFeeds(options: DiscoveryOptions): Promise<Discover
 				const candidates = feedCandidatesFromUrls(urls, seed.domain);
 				for (const url of candidates.slice(0, options.maxCandidatesPerSeed ?? 10)) {
 					if (Date.now() >= deadline) break;
-					if (feeds.has(url) || !isSameSite(url, seed.domain)) {
+					const canonique = canonicalFeedUrl(url);
+					if (feeds.has(canonique) || !isSameSite(url, seed.domain)) {
 						if (!isSameSite(url, seed.domain)) report.outsideNaSkipped++;
 						continue;
 					}
 					report.candidatesProbed++;
 					const format = await validateFeed(stage, url);
 					if (format) {
-						feeds.set(url, { url, seedDomain: seed.domain, orgId: seed.orgId, format });
+						feeds.set(canonique, { url, seedDomain: seed.domain, orgId: seed.orgId, format });
 						options.onLog?.(`feed discovered: ${url}`);
 					}
 				}

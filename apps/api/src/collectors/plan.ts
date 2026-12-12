@@ -142,13 +142,14 @@ function frequenceDe(source: SourcePourPlan, intervalles?: Readonly<Record<strin
 function santeDe(source: SourcePourPlan, historique: HistoriqueSource, jamais: boolean): SanteSource {
   if (source.statut === "morte") return "morte";
   if (source.enabled === false) return "desactivee";
-  if (jamais) return "jamais";
   const dernierOk = maxTemps(source.lastOkAt, historique.dernierOkRunAt);
   const derniereErreur = maxTemps(source.lastErrorAt, historique.dernierErreurRunAt);
   const degradee =
     (derniereErreur !== null && (dernierOk === null || derniereErreur > dernierOk)) ||
     historique.dernierStatut === "error";
-  return degradee ? "degradee" : "saine";
+  // Une source jamais collectée mais en échec est « dégradée », pas « jamais » :
+  // la santé doit refléter les erreurs observées.
+  return degradee ? "degradee" : jamais ? "jamais" : "saine";
 }
 
 function poidsSante(sante: SanteSource): number {
@@ -184,12 +185,21 @@ export function construirePlan(
 ): PlanCollecte {
   const brutMs = maintenant instanceof Date ? maintenant.getTime() : maintenant;
   const maintenantMs = Number.isFinite(brutMs) ? brutMs : Date.now();
-  const entrees: EntreePlan[] = sources.map((source) => {
+  // Une source peut apparaître deux fois (jointure) : une seule entrée par id.
+  const idsVus = new Set<string>();
+  const uniques = sources.filter((source) => {
+    if (idsVus.has(source.id)) return false;
+    idsVus.add(source.id);
+    return true;
+  });
+  const entrees: EntreePlan[] = uniques.map((source) => {
     const historique = source.historique ?? historiqueVide();
     const dernierOk = maxTemps(source.lastOkAt, historique.dernierOkRunAt);
     const dernierRun = maxTemps(source.lastErrorAt, historique.dernierRunAt);
     const jamaisCollectee = dernierOk === null;
-    const reference = jamaisCollectee ? dernierRun : dernierOk;
+    // Jamais tentée : son âge part de sa création, sinon elle serait classée
+    // derrière une source en échec récente alors qu'elle n'a jamais eu sa chance.
+    const reference = jamaisCollectee ? (dernierRun ?? millisecondes(source.createdAt)) : dernierOk;
     const sante = santeDe(source, historique, jamaisCollectee);
     const frequenceSec = frequenceDe(source, options?.intervalles);
     const ageSec = reference === null ? null : Math.max(0, Math.floor((maintenantMs - reference) / 1000));
@@ -251,12 +261,16 @@ export function sourcesDuCycle(
   options?: { forcer?: readonly string[]; limite?: number },
 ): string[] {
   const forcees = new Set(options?.forcer ?? []);
+  // Position dans le plan : elle départage les sources sans rang (en attente),
+  // au lieu de l'ordre alphabétique qui contredisait « dans l'ordre du plan ».
+  const position = new Map(plan.entrees.map((e, i) => [e.id, i] as const));
   const retenues = plan.entrees.filter(
     (e) => e.etat === "due" || (forcees.has(e.id) && e.etat !== "exclue"),
   );
   retenues.sort((a, b) => {
     if (a.etat !== b.etat) return a.etat === "due" ? -1 : 1;
-    return (a.rang ?? Number.MAX_SAFE_INTEGER) - (b.rang ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id);
+    return (a.rang ?? Number.MAX_SAFE_INTEGER) - (b.rang ?? Number.MAX_SAFE_INTEGER)
+      || (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0);
   });
   const limite = options?.limite;
   return (limite && limite > 0 ? retenues.slice(0, limite) : retenues).map((e) => e.id);
