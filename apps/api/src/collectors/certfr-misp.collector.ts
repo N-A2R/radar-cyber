@@ -457,13 +457,39 @@ export const collector: Collector = {
 		if (entrees.length === 0) throw new Error("manifeste MISP CERT-FR vide ou illisible");
 		const bodies: Record<string, unknown> = {};
 		const illisibles: string[] = [];
-		for (const entree of entrees.slice(0, MAX_EVENTS)) {
+		// Tri par date décroissante avant le slice, départage par UUID pour un
+		// ordre stable d'un cycle à l'autre. Deadline globale (borne aval 20 s
+		// des fetchs) vérifiée entre chaque fetch : à échéance, le lot s'arrête
+		// proprement avec les événements déjà obtenus.
+		const deadline = ctx.now().getTime() + 20_000;
+		const triees = [...entrees].sort((a, b) =>
+			a.date < b.date ? 1 : a.date > b.date ? -1 : a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0);
+		// Reprise après le dernier UUID traité au cycle précédent (persisté dans
+		// le curseur) : sans cela, la deadline coupe toujours le même préfixe du
+		// manifeste et sa queue n'est jamais atteinte. UUID introuvable (manifeste
+		// renouvelé) ou curseur hérité sans lastUuid → repart du début ; départ
+		// au-delà de la fin → rotation au début.
+		const curseur = (ctx.cursor ?? {}) as { lastUuid?: unknown };
+		const dernierUuidConnu = typeof curseur.lastUuid === "string" ? curseur.lastUuid : null;
+		const indexConnu = dernierUuidConnu === null ? -1 : triees.findIndex((e) => e.uuid === dernierUuidConnu);
+		let depart = indexConnu >= 0 ? indexConnu + 1 : 0;
+		if (depart >= triees.length) depart = 0;
+		let dernierUuidTraite = dernierUuidConnu;
+		let offset = depart;
+		for (const entree of triees.slice(depart, depart + MAX_EVENTS)) {
+			if (ctx.now().getTime() >= deadline) break;
 			try {
 				bodies[entree.uuid] = await ctx.fetchJson<unknown>(urlEvenementMisp(entree.uuid));
 			} catch (error) {
 				illisibles.push(entree.uuid);
 				ctx.log(`certfr_misp : événement ${entree.uuid} illisible — ${String(error)}`);
 			}
+			// Avancer après chaque tentative (succès ou échec) : un corps
+			// durablement illisible ne doit pas bloquer la queue du manifeste ;
+			// il sera revu à la rotation. Un item coupé par la deadline avant
+			// son fetch n'est pas compté et sera repris au cycle suivant.
+			dernierUuidTraite = entree.uuid;
+			offset = triees.indexOf(entree) + 1;
 		}
 		const corpus = corpusDepuisFluxMisp(manifeste, bodies);
 		if (corpus.length === 0) throw new Error("aucun événement TLP:CLEAR exploitable dans le flux MISP CERT-FR");
@@ -473,6 +499,8 @@ export const collector: Collector = {
 			cursor: {
 				lastRun: ctx.now().toISOString(),
 				manifestEntries: entrees.length,
+				lastUuid: dernierUuidTraite,
+				offset,
 				read: Object.keys(bodies).length,
 				admitted: corpus.length,
 				unreadable: illisibles.length,
