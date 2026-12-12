@@ -2,7 +2,7 @@ name: CI
 
 # CI à étages — qui tourne quand :
 #
-#   PR          : changes → contracts (typechecks) + api-smoke (tests affectés,
+#   PR          : changes → contracts + typecheck-api/web (parallèles) + api-smoke (tests affectés,
 #                 2 workers) → verify. C'est la porte de merge : rapide, ciblée.
 #   merge queue : TOUT (la matrix 8 shards, web, e2e, socle, supply-chain).
 #                 Un lot ne merge que vert. Règle active sur N-A2R avec
@@ -31,7 +31,9 @@ permissions:
 # lourdes, et son ref est refs/heads/main.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # PR seulement : un merge_group ou la nightly (schedule) ne doit jamais
+  # être annulé par un push concurrent — sa vérification est la porte.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Nombre de shards API : identique à la matrix `api-tests` et au plan vérifié
 # par `shard-files.ts --list --check`.
@@ -113,14 +115,19 @@ jobs:
           echo "schema=$schema" >> "$GITHUB_OUTPUT"
           echo "api=$api web=$web infra=$infra schema=$schema"
 
-  # Contrats, typechecks et migrations : aucune base nécessaire.
-  # Sur PR, c'est la moitié de la porte de merge (l'autre est api-smoke) ;
+  # Contrats, migrations et plan des shards : aucune base nécessaire.
+  # Sur PR, c'est une moitié de la porte de merge (l'autre est api-smoke) ;
   # sur les autres événements, il précède la suite complète.
+  # Les typechecks tournent en jobs parallèles séparés (typecheck-api,
+  # typecheck-web) plutôt qu'en steps séquentiels : le bloc install cache
+  # chaud (ci-setup) est court devant les tsc, et la porte PR rend au
+  # plus lent des trois au lieu de leur somme. Gardes `api`/`web`
+  # inchangées : une PR apps/api ne typecheck pas le web, et inversement.
   contracts:
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -132,24 +139,6 @@ jobs:
             apps/api/test/contract-admit.test.ts \
             apps/api/test/contract-families.test.ts
 
-      - name: Typecheck API et tests API
-        if: needs.changes.outputs.api == 'true'
-        run: |
-          pnpm -F @radar/api typecheck
-          apps/api/node_modules/.bin/tsc --noEmit -p apps/api/tsconfig.test.json
-
-      # Le web et le SDK ne sont typés que si leurs sources ont pu bouger :
-      # une PR qui ne touche que apps/api n'a rien à vérifier côté web.
-      - name: Typecheck web et tests web
-        if: needs.changes.outputs.web == 'true'
-        run: |
-          pnpm -F @radar/web typecheck
-          apps/api/node_modules/.bin/tsc --noEmit -p apps/web/tsconfig.test.json
-
-      - name: Typecheck SDK TypeScript
-        if: needs.changes.outputs.api == 'true'
-        run: pnpm typecheck:sdk
-
       - name: Tests migrations et outillage
         run: pnpm test:migrations
 
@@ -157,6 +146,41 @@ jobs:
         run: |
           ./apps/api/node_modules/.bin/tsx apps/api/test/shard-files.ts \
             --shards="$API_SHARDS" --list --check
+
+  typecheck-api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/ci-setup
+
+      - name: Typecheck API et tests API
+        run: |
+          pnpm -F @radar/api typecheck
+          apps/api/node_modules/.bin/tsc --noEmit -p apps/api/tsconfig.test.json
+
+      - name: Typecheck SDK TypeScript
+        run: pnpm typecheck:sdk
+
+  # Le web n'est typé que si ses sources ont pu bouger : une PR qui ne
+  # touche que apps/api n'a rien à vérifier côté web.
+  typecheck-web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/ci-setup
+
+      - name: Typecheck web et tests web
+        run: |
+          pnpm -F @radar/web typecheck
+          apps/api/node_modules/.bin/tsc --noEmit -p apps/web/tsconfig.test.json
 
   # Tests d'objectifs : nightly seulement. `test/run.ts` crée sa propre base
   # jetable depuis le schéma ; il lui faut juste une URL d'administration.
@@ -627,6 +651,8 @@ jobs:
     needs:
       - changes
       - contracts
+      - typecheck-api
+      - typecheck-web
       - api-smoke
       - objectives
       - api-tests
@@ -650,6 +676,8 @@ jobs:
             const skippableByEvent = {
               pull_request: [
                 "contracts",
+                "typecheck-api",
+                "typecheck-web",
                 "api-smoke",
                 "objectives",
                 "api-tests",
@@ -693,6 +721,8 @@ jobs:
     needs:
       - changes
       - contracts
+      - typecheck-api
+      - typecheck-web
       - objectives
       - api-tests
       - web-unit
