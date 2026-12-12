@@ -79,7 +79,7 @@
 
 .map-workspace__carte {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(22rem, 26rem);
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 20rem);
   gap: var(--space-3);
   min-height: 0;
 }

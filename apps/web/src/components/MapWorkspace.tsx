@@ -167,9 +167,7 @@ export default function MapWorkspace({
 }: MapWorkspaceProps) {
   const requestedPanel: MapWorkspacePanel = initialPanel && VALID_PANELS.includes(initialPanel) ? initialPanel : "carte";
   const [panel, setPanel] = useState<MapWorkspacePanel>(requestedPanel);
-  const [sideOpen, setSideOpen] = useState<boolean>(
-    requestedPanel === "regional" || requestedPanel === "couverture" || requestedPanel === "affected",
-  );
+  const [sideOpen, setSideOpen] = useState<boolean>(true);
   const tab: WorkspaceTab = panel === "graph" || panel === "attributions"
     ? "graphe"
     : panel === "directory" ? "organisations" : "carte";
