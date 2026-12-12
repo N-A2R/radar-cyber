@@ -1,0 +1,253 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 8,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 1,
+    "absent": 7,
+    "cannot_verify": 2
+  },
+  "resolutions": [
+    {
+      "nomLisible": "Moose, Martin, Haynes & Lundy",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Moose%2C%20Martin%2C%20Haynes%20%26%20Lundy&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "MORTON WILLIAMS Data Leak",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=MORTON%20WILLIAMS%20Data%20Leak&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "mpm.fr",
+      "domaine": "mpm.fr",
+      "verdict": "present",
+      "raison": "SIREN 951105261 au registre (état A, SETE 34), recoupé avec mpm.fr",
+      "site": {
+        "url": "https://mpm.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=mpm&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "MPM (MPM) (MPM)",
+            "siren": "951105261",
+            "commune": "SETE",
+            "dept": "34",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM",
+            "siren": "838555720",
+            "commune": "SALIES-DU-SALAT",
+            "dept": "31",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM",
+            "siren": "753390947",
+            "commune": "LANDAVILLE",
+            "dept": "88",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM (FENETRE DISCOUNT)",
+            "siren": "921546719",
+            "commune": "PLOUEDERN",
+            "dept": "29",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM",
+            "siren": "842368383",
+            "commune": "LA CHAPELLE D'ALAGNON",
+            "dept": "15",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "My Cloud Star",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=My%20Cloud%20Star&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Nexon Asia Pacific",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Nexon%20Asia%20Pacific&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Nicole Miller",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Nicole%20Miller&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "NICOLE MILLER",
+            "siren": "519856108",
+            "commune": "LAVAL",
+            "dept": "53",
+            "etat": "C"
+          },
+          {
+            "denomination": "NICOLE ENTREMONT (MILLER)",
+            "siren": "408968444",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "NICOLE CERVONE (MILLER)",
+            "siren": "842935272",
+            "commune": "NICE",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "NICOLE MILLER (SCHOUVER)",
+            "siren": "808408223",
+            "commune": "PUTTELANGE-AUX-LACS",
+            "dept": "57",
+            "etat": "A"
+          },
+          {
+            "denomination": "ASTRID MILLER (L'ATELIER DES SIS')",
+            "siren": "533575049",
+            "commune": "AUBENAS",
+            "dept": "07",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Orange County Pathology Medical Group",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Orange%20County%20Pathology%20Medical%20Group&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Orange Public School District",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Orange%20Public%20School%20District&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Paris High School",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Paris%20High%20School&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Paris Society",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Paris%20Society&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "KS SOCIETY PARIS (KS SOCIETY PARIS)",
+            "siren": "802489773",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "FOOD SOCIETY PARIS (FOOD SOCIETY PARIS (GAITE))",
+            "siren": "849569009",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "PARIS BLUES SOCIETY",
+            "siren": "132227349",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "UP SOCIETY PARIS",
+            "siren": "104270053",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "PARIS WINE SOCIETY",
+            "siren": "914354998",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          }
+        ]
+      }
+    }
+  ],
+  "arbitrages": [
+    {
+      "nomLisible": "mpm.fr",
+      "date": "2026-12-12",
+      "preuve": "registre 951105261 MPM (MPM) (MPM) (SETE 34) ; site illisible ; dénomination = racine du domaine",
+      "arbitrage": "égalité de racine seule, aucune confirmation croisée ; à revoir par un humain",
+      "verdict": "present"
+    }
+  ]
+}

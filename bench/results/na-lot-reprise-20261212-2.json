@@ -1,0 +1,306 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 2,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 3,
+    "absent": 3,
+    "cannot_verify": 4
+  },
+  "resolutions": [
+    {
+      "nomLisible": "artdis.fr",
+      "domaine": "artdis.fr",
+      "verdict": "present",
+      "raison": "SIREN 395293822 au registre (état A, SAINT-PIERRE-DE-CHANDIEU 69), recoupé avec artdis.fr",
+      "site": {
+        "url": "https://artdis.fr",
+        "http": 200,
+        "titre": "ARTDIS,Transport, frèt rhône alpes, express, affrètement,",
+        "metaDescription": "Transport Artdis Saint Pierre de Chandieu 22 ans exprérience. Spécialiste de l"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=artdis&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "ARTDIS",
+            "siren": "395293822",
+            "commune": "SAINT-PIERRE-DE-CHANDIEU",
+            "dept": "69",
+            "etat": "A"
+          },
+          {
+            "denomination": "ARTDIS (ARTDIS)",
+            "siren": "885213975",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "ARTDIS",
+            "siren": "424107712",
+            "commune": "JOUARRE",
+            "dept": "77",
+            "etat": "A"
+          },
+          {
+            "denomination": "ARTDIS",
+            "siren": "385103585",
+            "commune": "HENIN-BEAUMONT",
+            "dept": "62",
+            "etat": "C"
+          },
+          {
+            "denomination": "ARTDIS",
+            "siren": "350888236",
+            "commune": "LE POULIGUEN",
+            "dept": "44",
+            "etat": "C"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "avidoc.fr",
+      "domaine": "avidoc.fr",
+      "verdict": "present",
+      "raison": "SIREN 353439110 au registre (état A, VENDRES 34), recoupé avec avidoc.fr",
+      "site": {
+        "url": "https://avidoc.fr",
+        "http": 200,
+        "titre": "Page d&#39;accueil  | Avidoc",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=avidoc&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "AVIDOC",
+            "siren": "353439110",
+            "commune": "VENDRES",
+            "dept": "34",
+            "etat": "A"
+          },
+          {
+            "denomination": "AVIDOC",
+            "siren": "448232819",
+            "commune": "NARBONNE",
+            "dept": "11",
+            "etat": "C"
+          },
+          {
+            "denomination": "A.J.",
+            "siren": "824069694",
+            "commune": "REVENTIN-VAUGRIS",
+            "dept": "38",
+            "etat": "A"
+          },
+          {
+            "denomination": "SOC COOP AGRICOLE D'ELEVAGE AVIDOC",
+            "siren": "348238635",
+            "commune": "BRAM",
+            "dept": "11",
+            "etat": "C"
+          },
+          {
+            "denomination": "GPS UNISSON",
+            "siren": "381669118",
+            "commune": "CHANCELADE",
+            "dept": "24",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "baffetmateriaux.fr",
+      "domaine": "baffetmateriaux.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://baffetmateriaux.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=baffetmateriaux&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Baton Rouge General",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Baton%20Rouge%20General&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Belle Tire",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Belle%20Tire&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "TIRE A PART",
+            "siren": "539299693",
+            "commune": "MARSEILLE 1",
+            "dept": "13",
+            "etat": "C"
+          },
+          {
+            "denomination": "LE TIRE BOUCHON (LE TIRE BOUCHON) (SARL LTB)",
+            "siren": "830018636",
+            "commune": "NANTES",
+            "dept": "44",
+            "etat": "C"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "betsaisonparagot.fr",
+      "domaine": "betsaisonparagot.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://betsaisonparagot.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=betsaisonparagot&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "bg2i.fr",
+      "domaine": "bg2i.fr",
+      "verdict": "present",
+      "raison": "SIREN 499760494 au registre (état A, MONTAIGU-VENDEE 85), recoupé avec bg2i.fr",
+      "site": {
+        "url": "https://bg2i.fr",
+        "http": 200,
+        "titre": "BG2i Formations - Formation professionnelle en Pays de la Loire",
+        "metaDescription": "BG2i Formations - Formation professionnelle sur site de chefs d&#039;entreprises en Pays de la Loire. Organisme validé Data-Dock, certifié Qualiopi"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=bg2i&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "BG2I",
+            "siren": "499760494",
+            "commune": "MONTAIGU-VENDEE",
+            "dept": "85",
+            "etat": "A"
+          },
+          {
+            "denomination": "BOIS GUILLAUME INVEST IMMO (BG2I)",
+            "siren": "910581453",
+            "commune": "BOIS GUILLAUME",
+            "dept": "76",
+            "etat": "A"
+          },
+          {
+            "denomination": "BG2I",
+            "siren": "379691165",
+            "commune": "LYON 2EME",
+            "dept": "69",
+            "etat": "C"
+          },
+          {
+            "denomination": "BG INVESTISSEMENTS INTERNATIONAL BG2I (BG2I)",
+            "siren": "528651706",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "DATA TECH SECURE (DTS)",
+            "siren": "883712663",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "Bonneville Collections",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Bonneville%20Collections&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "MIL COLLECTION (MIL COLLECTION)",
+            "siren": "913917068",
+            "commune": "AYSE",
+            "dept": "74",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "bredinprat.fr",
+      "domaine": "bredinprat.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Bredin Prat | Cabinet d'avocats français indépendant à Paris et à Bruxelles »",
+      "site": {
+        "url": "https://bredinprat.fr",
+        "http": 200,
+        "titre": "Bredin Prat | Cabinet d'avocats français indépendant à Paris et à Bruxelles",
+        "metaDescription": "Bienvenue sur le site de Bredin Prat"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=bredinprat&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "bresselouhannaiseintercom.fr",
+      "domaine": "bresselouhannaiseintercom.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Bresse Louhannaise Intercom&#039; - site officiel »",
+      "site": {
+        "url": "https://bresselouhannaiseintercom.fr",
+        "http": 200,
+        "titre": "Bresse Louhannaise Intercom&#039; - site officiel",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=bresselouhannaiseintercom&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    }
+  ]
+}

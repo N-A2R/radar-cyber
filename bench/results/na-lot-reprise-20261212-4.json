@@ -1,0 +1,206 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 4,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 0,
+    "absent": 8,
+    "cannot_verify": 2
+  },
+  "resolutions": [
+    {
+      "nomLisible": "Change Healthcare - Optum - UnitedHealth",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Change%20Healthcare%20-%20Optum%20-%20UnitedHealth&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Change HealthCare - OPTUM Group - United HealthCare Group",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Change%20HealthCare%20-%20OPTUM%20Group%20-%20United%20HealthCare%20Group&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Change HealthCare - OPTUM Group - United HealthCare Group - FOR SALE",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Change%20HealthCare%20-%20OPTUM%20Group%20-%20United%20HealthCare%20Group%20-&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Change HealthCare - OPTUM Group - United HealthCare Group<Updated>",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Change%20HealthCare%20-%20OPTUM%20Group%20-%20United%20HealthCare%20Group&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "City of St. Cloud, Florida",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=City%20of%20St.%20Cloud%2C%20Florida&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Colmar Industrial Supplies",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Colmar%20Industrial%20Supplies&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Département de La Réunion",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=D%C3%A9partement%20de%20La%20R%C3%A9union&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "DEPARTEMENT DE LA REUNION",
+            "siren": "229740014",
+            "commune": "SAINT-DENIS",
+            "dept": "974",
+            "etat": "A"
+          },
+          {
+            "denomination": "SOCIETE IMMOBILIERE DEPARTEMENT REUNION (SIDR)",
+            "siren": "310863592",
+            "commune": "SAINT-DENIS",
+            "dept": "974",
+            "etat": "A"
+          },
+          {
+            "denomination": "SOCIETE D'EQUIPEMENT DU DEPARTEMENT DE LA REUNION (SEDRE)",
+            "siren": "310863378",
+            "commune": "SAINT-DENIS",
+            "dept": "974",
+            "etat": "A"
+          },
+          {
+            "denomination": "ASSOCIATION DEPARTEMENT DE LA REUNION",
+            "siren": "377750096",
+            "commune": "SAINT-DENIS",
+            "dept": "974",
+            "etat": "A"
+          },
+          {
+            "denomination": "COMITE DEPARTEMENT AEROMODELISME REUNION (CDAMR)",
+            "siren": "449011469",
+            "commune": "LE TAMPON",
+            "dept": "974",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "epr-groupe.fr",
+      "domaine": "epr-groupe.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec epr-groupe.fr — arbitrage humain",
+      "site": {
+        "url": "https://epr-groupe.fr",
+        "http": 200,
+        "titre": "EPR Groupe – Sûreté, protection et sécurité privée depuis 1994",
+        "metaDescription": "Groupe français de sûreté depuis 1994 : protection rapprochée, enquêtes privées, sécurité événementielle, surveillance armée, contre-mesures TSCM et formation."
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=epr-groupe&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "AZAC GROUP",
+            "siren": "108108002",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "ONYX GROUP LIMITED",
+            "siren": "979135472",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "UNIAN GROUP LIMITED",
+            "siren": "109565689",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "ASSET GROUP PLUS S.R.O",
+            "siren": "132213885",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "CHINA LESA GROUP CO LIMITED",
+            "siren": "104078605",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Erbilbil Bilgisayar (You have 72 hours)",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Erbilbil%20Bilgisayar%20(You%20have%2072%20hours)&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Establishment of the Agency for the Environmental Protection of the Marche Region",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Establishment%20of%20the%20Agency%20for%20the%20Environmental%20Protection&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    }
+  ]
+}

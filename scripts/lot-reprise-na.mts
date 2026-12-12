@@ -22,8 +22,13 @@ const argv = process.argv.slice(2);
 const LOT = Number(argv.find((a) => a.startsWith("--lot="))?.split("=")[1] ?? 1);
 const TAILLE = 10;
 
-const SOURCE_REF = "bench/results/manques-referentiel-2026-11-15.json";
-const SOURCE_TRAITES = "bench/results/manques-glm-vague2.json";
+// Surchargeables pour rejouer la reprise sur une mesure plus récente sans
+// écraser les preuves des vagues précédentes.
+const SOURCE_REF = argv.find((a) => a.startsWith("--source="))?.split("=")[1] ?? "bench/results/manques-referentiel-2026-11-15.json";
+const SOURCE_TRAITES =
+	argv.find((a) => a.startsWith("--traites="))?.split("=")[1] ??
+	(argv.some((a) => a.startsWith("--source=")) ? null : "bench/results/manques-glm-vague2.json");
+const PREFIXE = argv.find((a) => a.startsWith("--prefix="))?.split("=")[1] ?? "na-lot-reprise";
 const ENTITY_SOURCE = "lot-reprise-na";
 
 type Manque = { nomLisible: string; occurrences: number; premiereVue?: string; derniereVue?: string; familles?: string[] };
@@ -140,9 +145,8 @@ async function main(): Promise<void> {
 	const dateMesure = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
 
 	const ref = JSON.parse(readFileSync(SOURCE_REF, "utf8")) as { manques: Manque[] };
-	const traites = new Set(
-		(JSON.parse(readFileSync(SOURCE_TRAITES, "utf8")) as { manques: Manque[] }).manques.map((m) => m.nomLisible),
-	);
+	const lues = SOURCE_TRAITES === null ? null : (JSON.parse(readFileSync(SOURCE_TRAITES, "utf8")) as { manques: Manque[] });
+	const traites = new Set((lues?.manques ?? []).map((m) => m.nomLisible));
 	const restants = ref.manques.filter((m) => m.zone === "france" && !traites.has(m.nomLisible));
 	const lot = restants.slice((LOT - 1) * TAILLE, LOT * TAILLE);
 
@@ -244,14 +248,14 @@ async function main(): Promise<void> {
 
 	const sortie = {
 		dateMesure,
-		plan: "docs/plans/mission-nuit-na.md — Task 4 (reprise vague 2)",
+		plan: SOURCE_TRAITES === null ? "reprise des manques re-mesurés" : "docs/plans/mission-nuit-na.md — Task 4 (reprise vague 2)",
 		lot: LOT,
 		source: { ref: SOURCE_REF, traites: SOURCE_TRAITES, entiteSource: ENTITY_SOURCE },
 		method: "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
 		compte,
 		resolutions,
 	};
-	const fichier = `bench/results/na-lot-reprise-${LOT}.json`;
+	const fichier = `bench/results/${PREFIXE}-${LOT}.json`;
 	writeFileSync(fichier, `${JSON.stringify(sortie, null, 2)}\n`, "utf8");
 	console.log(`\nlot publié : ${fichier} — ${compte.present} chargée(s), ${compte.absent} absente(s), ${compte.cannot_verify} à arbitrer`);
 	await closePools();

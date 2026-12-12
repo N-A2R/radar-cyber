@@ -96,3 +96,24 @@ entité dont l'identité n'est pas établie reste sur la liste de courses.
 **Aucun SIREN n'est inventé.** Les SIREN déjà prouvés par les vagues
 précédentes ont été rattachés aux organisations existantes (62 organisations,
 voir la PR de contre-épreuves du référentiel).
+
+## Reprise du 12 décembre 2026 sur la cohorte française
+
+> `tsx scripts/lot-reprise-na.mts --source=bench/results/manques-referentiel-2026-12-12.json --prefix=na-lot-reprise-20261212 --lot=N` (12 lots de 10)
+> L'API `recherche-entreprises.api.gouv.fr` était de nouveau joignable pendant la reprise ; le site de chaque entité est lu quand elle porte un domaine.
+
+| Verdict | Nombre |
+|---|---|
+| `present` — identité du registre recoupée, chargée en base | 14 |
+| `absent` — aucune identité légale française au registre | 71 |
+| `cannot_verify` — homonymie ou site inaccessible, arbitrage humain | 35 |
+
+Revue des 14 `present` : **2 rejetés** après contre-épreuve (le club universitaire
+PSUC n'est pas l'université citée ; MARTIN n'est pas Martin Mechanical) et
+**4 chargements notés « à revoir »** (ch-cannes, mpm.fr deux fois, rmn.fr :
+égalité de racine de domaine seule, site illisible). Les corrections et
+arbitrages motivés sont consignés dans les lots JSON concernés.
+
+Les 71 `absent` incluent des homonymes étrangers que la règle de zone classe en
+France : le registre n'y trouve aucune identité française. Les 35 restants
+exigent un humain. **Aucun SIREN n'est inventé.**

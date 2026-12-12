@@ -1,0 +1,206 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 12,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 1,
+    "absent": 8,
+    "cannot_verify": 1
+  },
+  "resolutions": [
+    {
+      "nomLisible": "Unione dei Comuni Terre di Pianura",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Unione%20dei%20Comuni%20Terre%20di%20Pianura&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "University Institute of Technology of Paris",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=University%20Institute%20of%20Technology%20of%20Paris&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "vdbassocies.fr",
+      "domaine": "vdbassocies.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Accueil - VDB ASSOCIES cabinet d&#039;expertise comptable Amiens »",
+      "site": {
+        "url": "https://vdbassocies.fr",
+        "http": 200,
+        "titre": "Accueil - VDB ASSOCIES cabinet d&#039;expertise comptable Amiens",
+        "metaDescription": "Cabinet d&#039;Expertise Comptable et d&#039;Audit implanté sur Amiens. Accompagnement, conseil, assistance au dirigeant d&#039;entreprise"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=vdbassocies&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Vernon Milling",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Vernon%20Milling&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Virginia Defense Force",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Virginia%20Defense%20Force&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "wannago.cloud",
+      "domaine": "wannago.cloud",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://wannago.cloud",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=wannago&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Wendy Wu Tours",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Wendy%20Wu%20Tours&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "www.iph-bet.fr",
+      "domaine": "iph-bet.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « IPH Ingénierie &#8211; Bureau d&#039;études, maîtrise d&#039;oeuvre dans le doma »",
+      "site": {
+        "url": "https://iph-bet.fr",
+        "http": 200,
+        "titre": "IPH Ingénierie &#8211; Bureau d&#039;études, maîtrise d&#039;oeuvre dans le domaine du bâtiment",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=iph-bet&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "www.legilog.fr",
+      "domaine": "legilog.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Accueil - Legilog »",
+      "site": {
+        "url": "https://legilog.fr",
+        "http": 200,
+        "titre": "Accueil - Legilog",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=legilog&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "www.mpm.fr",
+      "domaine": "mpm.fr",
+      "verdict": "present",
+      "raison": "SIREN 951105261 au registre (état A, SETE 34), recoupé avec mpm.fr",
+      "site": {
+        "url": "https://mpm.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=mpm&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "MPM (MPM) (MPM)",
+            "siren": "951105261",
+            "commune": "SETE",
+            "dept": "34",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM",
+            "siren": "838555720",
+            "commune": "SALIES-DU-SALAT",
+            "dept": "31",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM",
+            "siren": "753390947",
+            "commune": "LANDAVILLE",
+            "dept": "88",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM (FENETRE DISCOUNT)",
+            "siren": "921546719",
+            "commune": "PLOUEDERN",
+            "dept": "29",
+            "etat": "A"
+          },
+          {
+            "denomination": "MPM",
+            "siren": "842368383",
+            "commune": "LA CHAPELLE D'ALAGNON",
+            "dept": "15",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    }
+  ],
+  "arbitrages": [
+    {
+      "nomLisible": "www.mpm.fr",
+      "date": "2026-12-12",
+      "preuve": "registre 951105261 MPM (MPM) (MPM) (SETE 34) ; site illisible ; dénomination = racine du domaine",
+      "arbitrage": "égalité de racine seule, aucune confirmation croisée ; à revoir par un humain",
+      "verdict": "present"
+    }
+  ]
+}

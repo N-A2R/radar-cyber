@@ -1,0 +1,260 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 9,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 1,
+    "absent": 5,
+    "cannot_verify": 4
+  },
+  "resolutions": [
+    {
+      "nomLisible": "Pharma Force",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Pharma%20Force&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "FORCE PHARMA",
+            "siren": "810328468",
+            "commune": "VANAULT-LES-DAMES",
+            "dept": "51",
+            "etat": "A"
+          },
+          {
+            "denomination": "FORCE ONE PHARMA",
+            "siren": "790580450",
+            "commune": "LAUZERVILLE",
+            "dept": "31",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "plravocats.fr",
+      "domaine": "plravocats.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « PLR Avocats - Cabinet d&#39;avocat à Paris »",
+      "site": {
+        "url": "https://plravocats.fr",
+        "http": 200,
+        "titre": "PLR Avocats - Cabinet d&#39;avocat à Paris",
+        "metaDescription": "Le cabinet PLR est spécialisé dans le droit des affaires, le pénal et le RGPD. Situation de faillite ? Cessation de paiements ? N&#39;hésitez pas à nous contacter !"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=plravocats&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "pradiergranulats.fr",
+      "domaine": "pradiergranulats.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Accueil - Pradiers Granulats »",
+      "site": {
+        "url": "https://pradiergranulats.fr",
+        "http": 200,
+        "titre": "Accueil - Pradiers Granulats",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=pradiergranulats&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "rmn.fr",
+      "domaine": "rmn.fr",
+      "verdict": "present",
+      "raison": "SIREN 910038751 au registre (état A, ELVEN 56), recoupé avec rmn.fr",
+      "site": {
+        "url": "https://rmn.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=rmn&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "RMN",
+            "siren": "910038751",
+            "commune": "ELVEN",
+            "dept": "56",
+            "etat": "A"
+          },
+          {
+            "denomination": "RMN",
+            "siren": "949223929",
+            "commune": "LES ANDELYS",
+            "dept": "27",
+            "etat": "A"
+          },
+          {
+            "denomination": "RMN",
+            "siren": "105441018",
+            "commune": "EVRY-COURCOURONNES",
+            "dept": "91",
+            "etat": "A"
+          },
+          {
+            "denomination": "RMN",
+            "siren": "935116335",
+            "commune": "BETHUNE",
+            "dept": "62",
+            "etat": "A"
+          },
+          {
+            "denomination": "RMN",
+            "siren": "131740581",
+            "commune": "GRENOBLE",
+            "dept": "38",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "Robins & Morton",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Robins%20%26%20Morton&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "CHARLENE ROBIN (L ATELIER DE C)",
+            "siren": "801797747",
+            "commune": "SAINT-MEARD-DE-GURCON",
+            "dept": "24",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Royal Brunei Airlines Sdn Bhd",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Brunei%20Airlines%20Sdn%20Bhd&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Royal Centre",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Centre&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "CENTRE DE PONT ROYAL (CPR)",
+            "siren": "409109568",
+            "commune": "MALLEMORT",
+            "dept": "13",
+            "etat": "A"
+          },
+          {
+            "denomination": "SCI ROYAL CENTRE",
+            "siren": "442625372",
+            "commune": "LE BROC",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "CENTRE PORT ROYAL SEMINAIRES",
+            "siren": "304514870",
+            "commune": "SAINT-LAMBERT",
+            "dept": "78",
+            "etat": "A"
+          },
+          {
+            "denomination": "ROYAL CENTRE DE BEAUTE INDIENNE",
+            "siren": "943581066",
+            "commune": "VENISSIEUX",
+            "dept": "69",
+            "etat": "A"
+          },
+          {
+            "denomination": "CENTRE PORT-ROYAL SAS",
+            "siren": "922095864",
+            "commune": "SAINT-LAMBERT",
+            "dept": "78",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Royal Chemical",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Chemical&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "INVEST AND CHEMICALS",
+            "siren": "484988605",
+            "commune": "CHATENOY-LE-ROYAL",
+            "dept": "71",
+            "etat": "C"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Royal College of Phy sicians and Surgeons of Glasgow",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20College%20of%20Phy%20sicians%20and%20Surgeons%20of%20Glasgow&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Royal Dirkzwager",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Dirkzwager&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    }
+  ],
+  "arbitrages": [
+    {
+      "nomLisible": "rmn.fr",
+      "date": "2026-12-12",
+      "preuve": "registre 910038751 RMN (ELVEN 56) ; site illisible ; dénomination = racine du domaine",
+      "arbitrage": "égalité de racine seule, aucune confirmation croisée ; à revoir par un humain",
+      "verdict": "present"
+    }
+  ]
+}

@@ -1,0 +1,351 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 1,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 2,
+    "absent": 3,
+    "cannot_verify": 5
+  },
+  "resolutions": [
+    {
+      "nomLisible": "Universite Paris Sud",
+      "domaine": null,
+      "verdict": "present",
+      "raison": "SIREN 378485379 au registre (état A, ORSAY 91), recoupé avec le nom cité : Universite Paris Sud",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Universite%20Paris%20Sud&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "PARIS SUD UNIVERSITE CLUB (PSUC)",
+            "siren": "378485379",
+            "commune": "ORSAY",
+            "dept": "91",
+            "etat": "A"
+          },
+          {
+            "denomination": "ASSOCIATION DES PENALISTES DE L'UNIVERSITE PARIS-SUD",
+            "siren": "893204255",
+            "commune": "SCEAUX",
+            "dept": "92",
+            "etat": "A"
+          },
+          {
+            "denomination": "ASSOCIATION DES GEOLOGUES DE L'UNIVERSITE DE PARIS SUD (A.G.U.P.S.)",
+            "siren": "801688672",
+            "commune": "ORSAY",
+            "dept": "91",
+            "etat": "A"
+          },
+          {
+            "denomination": "JARDIND PARTAGES UNIVERSITE PARIS SUD",
+            "siren": "789632429",
+            "commune": "ORSAY",
+            "dept": "91",
+            "etat": "A"
+          },
+          {
+            "denomination": "P-CUPS (PHOTO-CLUB DE L'UNIVERSITE PARIS SUD)",
+            "siren": "808102925",
+            "commune": "LA CELLE-SAINT-CLOUD",
+            "dept": "78",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "Gloria Cales",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Gloria%20Cales&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Royal Glass",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Glass&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "ROYAL GLASS",
+            "siren": "907685325",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "ROYAL GLASS PLUS",
+            "siren": "928726033",
+            "commune": "CHATENOY-LE-ROYAL",
+            "dept": "71",
+            "etat": "A"
+          },
+          {
+            "denomination": "ROYAL INVESTISSEMENTS",
+            "siren": "130191778",
+            "commune": "CHATENOY-LE-ROYAL",
+            "dept": "71",
+            "etat": "A"
+          },
+          {
+            "denomination": "CHALON AUTO GLASS",
+            "siren": "529545709",
+            "commune": "CHATENOY-LE-ROYAL",
+            "dept": "71",
+            "etat": "A"
+          },
+          {
+            "denomination": "GLASS SKIN HUB (GLASS SKIN HUB) (GSH)",
+            "siren": "943535484",
+            "commune": "VERSAILLES",
+            "dept": "78",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "www.normandydiesel.fr",
+      "domaine": "normandydiesel.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://normandydiesel.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=normandydiesel&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "lapostemobile.fr",
+      "domaine": "lapostemobile.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Forfaits mobiles/téléphones portables pas cher - La Poste Mobile »",
+      "site": {
+        "url": "https://lapostemobile.fr",
+        "http": 200,
+        "titre": "Forfaits mobiles/téléphones portables pas cher - La Poste Mobile",
+        "metaDescription": "Découvrez les offres La Poste Mobile, des forfaits à bas prix, des cartes prépayées avec ou sans téléphones portables pas chers !"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=lapostemobile&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Ministry of Energy and Mines (Cuba) \" STORMOUS + GhostSec \"",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Ministry%20of%20Energy%20and%20Mines%20(Cuba)%20%22%20STORMOUS%20%2B%20GhostSec%20%22&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "2cara.fr",
+      "domaine": "2cara.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec 2cara.fr — arbitrage humain",
+      "site": {
+        "url": "https://2cara.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=2cara&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "SA NADINE BOURREL",
+            "siren": "383284114",
+            "commune": "NARBONNE",
+            "dept": "11",
+            "etat": "A"
+          },
+          {
+            "denomination": "BOURREL SERVICES - LES ENERGIES RENOUVELABLES",
+            "siren": "518982202",
+            "commune": "HOMPS",
+            "dept": "11",
+            "etat": "A"
+          },
+          {
+            "denomination": "ETABLISSEMENTS S A P A",
+            "siren": "435880588",
+            "commune": "VALENCE",
+            "dept": "26",
+            "etat": "A"
+          },
+          {
+            "denomination": "LA PROFESSIONNELLE DU NETTOYAGE",
+            "siren": "950308783",
+            "commune": "PERONNAS",
+            "dept": "01",
+            "etat": "A"
+          },
+          {
+            "denomination": "OBOUSSIER TP",
+            "siren": "437080286",
+            "commune": "SAINT-MARCEL-LES-VALENCE",
+            "dept": "26",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "a2-pas.fr",
+      "domaine": "a2-pas.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec a2-pas.fr — arbitrage humain",
+      "site": {
+        "url": "https://a2-pas.fr",
+        "http": 200,
+        "titre": "a2•pas — Gîte et chambres au coeur de Lectoure",
+        "metaDescription": "Réservez un séjour à plusieurs dans des chambres toutes équipées situées en plein coeur de Lectoure, sur le chemin de Compostelle."
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=a2-pas&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "A2 FOOD",
+            "siren": "814010104",
+            "commune": "VILLEURBANNE",
+            "dept": "69",
+            "etat": "A"
+          },
+          {
+            "denomination": "ALVEUS (ALVEUS) (ALVEUS)",
+            "siren": "803885128",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "A2",
+            "siren": "887843530",
+            "commune": "SAINT-CHAMOND",
+            "dept": "42",
+            "etat": "A"
+          },
+          {
+            "denomination": "A2",
+            "siren": "508114741",
+            "commune": "VIGNY",
+            "dept": "95",
+            "etat": "A"
+          },
+          {
+            "denomination": "A2-GMP (A2-GMP)",
+            "siren": "943728980",
+            "commune": "POUGUES-LES-EAUX",
+            "dept": "58",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "abeyor.fr",
+      "domaine": "abeyor.fr",
+      "verdict": "present",
+      "raison": "SIREN 389517095 au registre (état A, RIVE-DE-GIER 42), recoupé avec abeyor.fr",
+      "site": {
+        "url": "https://abeyor.fr",
+        "http": 200,
+        "titre": "ABEYOR Concepteur de convoyeurs aériens et au sol",
+        "metaDescription": "Abeyor, spécialiste de la manutention conçoit, fabrique et installe, en France et à l"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=abeyor&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "ABEYOR",
+            "siren": "389517095",
+            "commune": "RIVE-DE-GIER",
+            "dept": "42",
+            "etat": "A"
+          },
+          {
+            "denomination": "ELOISE POTTIER (ELOISE POTTIER)",
+            "siren": "538447285",
+            "commune": "BIARRITZ",
+            "dept": "64",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "Ananda Temple",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Ananda%20Temple&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "ANANDA COUSYN (ANANDA CERAMIQUE)",
+            "siren": "822380234",
+            "commune": "GUILLAC",
+            "dept": "56",
+            "etat": "A"
+          }
+        ]
+      }
+    }
+  ],
+  "corrections": [
+    {
+      "nomLisible": "Universite Paris Sud",
+      "erreurOriginale": "SIREN 378485379 PARIS SUD UNIVERSITE CLUB (PSUC) (ORSAY 91) chargé sur inclusion de jetons",
+      "correction": "rejeté à la revue : le club universitaire n’est pas l’université citée ; aucun SIREN attribué à la revendication (org 2424149 du registre conservée)",
+      "preuve": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=378485379&per_page=1",
+        "http": 200,
+        "resultat": "378485379 | PARIS SUD UNIVERSITE CLUB (PSUC) | A | ORSAY 91"
+      }
+    },
+    {
+      "nomLisible": "Martin Mechanical (martin.local)",
+      "erreurOriginale": "SIREN 300967239 MARTIN (CURAN 12) chargé sur racine de domaine « martin »",
+      "correction": "rejeté à la revue : MARTIN n’est pas Martin Mechanical ; aucun SIREN attribué à la revendication (org 2424160 du registre conservée)",
+      "preuve": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=300967239&per_page=1",
+        "http": 200,
+        "resultat": "300967239 | MARTIN | A | CURAN 12"
+      }
+    }
+  ]
+}
