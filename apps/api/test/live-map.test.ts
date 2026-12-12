@@ -117,7 +117,7 @@ test("SSE payload carries the same whitelist and no free text", () => {
     orgId: 7, sourceId: GRAY_SOURCE, dept: "33",
   };
   const frame = formatAttackEvent(attack);
-  assert.match(frame, /^event: attack\ndata: /);
+  assert.match(frame, /^id: 42\nevent: attack\ndata: /);
   const data = JSON.parse(frame.slice(frame.indexOf("{"))) as Record<string, unknown>;
   assert.deepEqual(Object.keys(data).sort(), ALLOWED_KEYS);
   assert.ok(!frame.includes("Jean Dupont"));

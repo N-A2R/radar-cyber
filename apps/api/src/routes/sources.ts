@@ -26,14 +26,38 @@ export function installRelanceSource(app: FastifyInstance): void {
     "/sources/:id/collecte",
     { preHandler: requireRole("admin") },
     async (req, reply) => {
+      const parsed = parseBody(EmptyBody, req.body);
+      if (!parsed.success) return invalidBody(reply, parsed.error);
       const id = req.params.id;
+      // Les ids de sources sont textuels : numériques pour le registre
+      // générique, mais aussi `cert_fr`, `cisa_kev`, `hermes_radar_cyber`…
+      // pour les collecteurs dédiés (cf. server.ts, lanceurCollecte).
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) throw badRequest("identifiant invalide");
+      const acteur = `humain:${req.user?.email ?? "admin"}`;
       const { rows } = await query<SourceRelance>("SELECT id, enabled, kind, pret_a_collecter FROM source WHERE id=$1", [id]);
       const source = rows[0];
       if (!source) throw notFound("source introuvable");
       if (!source.enabled) throw conflict("source désactivée");
       if (source.pret_a_collecter === false) throw conflict("source en attente de branchement");
-      if (!app.lanceurCollecte) throw serviceUnavailable("collecte indisponible dans cette composition");
-      if (!app.lanceurCollecte(id, source)) throw conflict("collecte déjà en cours");
+      const lanceur = app.lanceurCollecte;
+      if (!lanceur) throw serviceUnavailable("collecte indisponible dans cette composition");
+      // Journal d'abord, dans la transaction, puis le lancement : un refus du
+      // journal ne lance jamais de collecte, et un refus du lanceur annule la
+      // trace. Même patron que morte/reactiver.
+      await withTransaction(async (client) => {
+        const trace = await consignerAvec(
+          (sql, params) => client.query(sql, params as unknown[]),
+          {
+            kind: "source.changed",
+            subject: id,
+            summary: `source ${id} relancée manuellement`,
+            actor: acteur,
+            payload: { transition: "relance", kind: source.kind },
+          },
+        );
+        if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
+        if (!lanceur(id, source)) throw conflict("collecte déjà en cours");
+      });
       return reply.code(202).send({ id, lancee: true });
     },
   );
@@ -82,13 +106,42 @@ type SourceRow = {
   last_event_at: string | null;
   dernier_run: string | null;
   dernier_run_statut: string | null;
-  /** Motifs de rejet agrégés du dernier run mesuré. */
-  motifs: Record<string, number> | null;
+  /** Motifs de rejet agrégés du dernier run mesuré. `jsonb` libre : la forme
+   * tronquée de `runs.ts` (`{ tronque: true, apercu }`) peut y figurer. */
+  motifs: Record<string, unknown> | null;
 };
 
 /** État opérationnel exposé par GET /api/sources, distinct de `enabled`. */
 export type StatutCollecteSource =
   | "en-attente-branchement" | "en-erreur" | "ok" | "jamais-collectee" | "desactivee";
+
+/**
+ * Normalise les motifs relus depuis `items_rejected` (jsonb libre).
+ * Quand le run dépasse 8 Kio, `collecte/runs.ts` stocke
+ * `{ tronque: true, apercu: string }` : ce n'est pas un dictionnaire de
+ * compteurs — l'aperçu est un préfixe JSON coupé, dont aucun compteur
+ * fiable ne peut être extrait. On l'ignore donc plutôt que de l'exposer
+ * comme motifs (« tronque »/« apercu » affichés, dominant en `NaN`).
+ * Idem pour toute valeur non numérique ou non finie (anciennes lignes).
+ * Aucun motif sain ⇒ `null`, comme « non mesuré ».
+ */
+export function normaliserMotifsRejet(raw: unknown): {
+  motifs: Record<string, number> | null;
+  motifDominant: string | null;
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { motifs: null, motifDominant: null };
+  if ("tronque" in raw && raw.tronque === true) return { motifs: null, motifDominant: null };
+  const motifs: Record<string, number> = {};
+  let motifDominant: string | null = null;
+  for (const [motif, valeur] of Object.entries(raw)) {
+    if (typeof valeur !== "number" || !Number.isFinite(valeur)) continue;
+    motifs[motif] = valeur;
+    if (motifDominant === null || valeur > motifs[motifDominant]) motifDominant = motif;
+  }
+  return Object.keys(motifs).length > 0
+    ? { motifs, motifDominant }
+    : { motifs: null, motifDominant: null };
+}
 
 /**
  * `false` gagne sur tout le reste : une source en attente de branchement n'est
@@ -184,9 +237,12 @@ export default async function (app: FastifyInstance) {
       )) {
         valeur.set(v.sourceId, v);
       }
-    } catch {
+    } catch (e) {
       // Une base sans événements ne doit pas faire tomber l'écran Sources : la
       // valeur reste inconnue, ce qui est exact, plutôt que l'écran vide.
+      // L'erreur est consignée : sinon une panne durable de cette requête est
+      // indiscernable d'une source sans valeur.
+      app.log.error(e, "valeur des sources indisponible : champs de valeur omis");
     }
 
     return r.rows.map((s) => {
@@ -223,13 +279,9 @@ export default async function (app: FastifyInstance) {
         evenementsTotal: Number(s.evenements_total),
         dernierRun: s.dernier_run,
         dernierRunStatut: s.dernier_run_statut,
-        motifs: s.motifs && typeof s.motifs === "object" ? s.motifs : null,
-        // Le motif dominant est celui qui coûte le plus d'entrées : c'est lui
-        // qui explique le silence, pas la liste complète.
-        motifDominant:
-          s.motifs && typeof s.motifs === "object"
-            ? (Object.entries(s.motifs).sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[0] ?? null)
-            : null,
+        // Forme tronquée (> 8 Kio au stockage) ignorée, valeurs non
+        // numériques filtrées : `motifs` reste un `Record<string, number>`.
+        ...normaliserMotifsRejet(s.motifs),
         rendement: rendement === null ? null : Math.round(rendement * 1000) / 1000,
         ...(valeur.get(s.id) ?? {}),
       };
@@ -240,11 +292,13 @@ export default async function (app: FastifyInstance) {
   // (quelques centaines de ms) et on sert un court cache pour absorber les
   // chargements concurrents de l'UI.
   let statsCache: { at: number; body: unknown } | null = null
+  // Calcul en cours partagé : sans lui, des requêtes concurrentes à cache
+  // froid/expiré lançaient chacune les six comptages (le cache ne les absorbe
+  // qu'une fois le premier calcul terminé).
+  let statsEnCours: Promise<unknown> | null = null
   const STATS_TTL_MS = 20_000
 
-  app.get("/stats", async () => {
-    if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return statsCache.body
-
+  const calculerStats = async () => {
     const orgs = await query<{ n: number }>("SELECT count(*)::int AS n FROM org")
     const events = await query<{ n: number }>("SELECT count(*)::int AS n FROM event")
     const indicators = await query<{ n: number }>("SELECT count(*)::int AS n FROM indicator")
@@ -273,6 +327,12 @@ export default async function (app: FastifyInstance) {
     }
     statsCache = { at: Date.now(), body }
     return body
+  }
+
+  app.get("/stats", async () => {
+    if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return statsCache.body
+    statsEnCours ??= calculerStats().finally(() => { statsEnCours = null })
+    return statsEnCours
   })
 
   /**

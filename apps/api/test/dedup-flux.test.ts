@@ -132,7 +132,10 @@ test("deux flux reprenant le même fait : une source corroborée, une seule aler
 		});
 		ids.events.push(first, second);
 
-		const context = await loadCorroborationContext([org]);
+		// Fenêtre ancrée au jour des événements, comme dans evaluateEvent :
+		// sans `at`, la fenêtre par défaut (now() - 30 j) finirait par exclure
+		// cette date fixe et le contexte serait vide.
+		const context = await loadCorroborationContext([org], new Date("2026-11-02T10:00:00Z"));
 		assert.equal(context.sourcesByOrg.get(org), 1, "deux flux d'un même fait = une source");
 		assert.deepEqual(
 			[...(context.groupByEvent.get(first) ?? [])].sort((a, b) => a - b),

@@ -14,6 +14,7 @@ import { loadRules, evaluateEvent, evaluateIndicator } from "../src/detect/engin
 import type { RuleMatch } from "../src/detect/engine.js";
 import alertsRoute from "../src/routes/alerts.js";
 import { hashSessionToken } from "../src/auth.js";
+import { evenementPublicSql } from "../src/security/tlp.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
 
 const TAG = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -124,6 +125,16 @@ async function createSession(role = "analyste"): Promise<{ token: string; userId
 
 async function countAlerts(where: string, params: unknown[]): Promise<number> {
   const r = await query<{ n: string }>(`SELECT COUNT(*)::text AS n FROM alert WHERE ${where}`, params);
+  return Number(r.rows[0].n);
+}
+
+/** Même prédicat que /api/alerts/stats : les alertes restreintes sont exclues. */
+async function countPublicAlerts(): Promise<number> {
+  const publique = `(a.event_id IS NULL AND coalesce(a.evidence->>'tlp', 'CLEAR') = 'CLEAR') OR ${evenementPublicSql("e")}`;
+  const r = await query<{ n: string }>(
+    `SELECT COUNT(*)::text AS n FROM alert a LEFT JOIN event e ON e.id = a.event_id WHERE ${publique}`,
+    [],
+  );
   return Number(r.rows[0].n);
 }
 
@@ -432,7 +443,7 @@ test("stats : comptes cohérents avec la table alert", async () => {
     assert.ok(rows.length > 0);
 
     const total = rows.reduce((sum, r) => sum + Number(r.count), 0);
-    assert.equal(total, await countAlerts("1=1", []));
+    assert.equal(total, await countPublicAlerts());
 
     for (const r of rows) {
       assert.ok(["open", "ack", "resolved"].includes(r.status), `statut inattendu ${r.status}`);
@@ -533,6 +544,37 @@ test("seuil : sous 65, aucune alerte n'est créée mais l'événement reste cons
 
     const stillThere = await query<{ id: number }>("SELECT id FROM event WHERE id=$1", [ev]);
     assert.equal(stillThere.rows.length, 1, "l'événement doit rester dans le fil");
+  } finally {
+    await cleanup(ids);
+  }
+});
+test("passe : evaluateEvent/evaluateIndicator utilisent la config préchargée (ctx), sans rechargement par événement", async () => {
+  const ids = newIds();
+  const ruleId = `test-preload-${TAG}`;
+  const indRuleId = `test-preload-ind-${TAG}`;
+  ids.rules.push(ruleId, indRuleId);
+  try {
+    await insertRule(ruleId, { family: "testpreload" });
+    await insertRule(indRuleId, { indicator_type: "ip" });
+    const org = await insertOrg(`Org preload ${TAG}`, "collectivite", "33");
+    ids.orgs.push(org);
+    // Même profil que le test « seuil haut » : score >= 65, l'alerte part si la règle matche.
+    const ev = await insertEvent({ family: "testpreload", assertionType: "third_party_claim", title: "Config préchargée", confidence: "A2", orgId: org });
+    ids.events.push(ev);
+    const ip = await insertIndicator("ip", `${TAG}-preload-ip`, "A1");
+    ids.indicators.push(ip);
+
+    // Les règles disparaissent de la base : un rechargement (force) par événement
+    // les perdrait ; seule la config préchargée de la passe les conserve.
+    await query("UPDATE detection_rule SET enabled=false WHERE id = ANY($1::text[])", [[ruleId, indRuleId]]);
+    await loadRules(true);
+
+    const eventRule = { id: ruleId, name: ruleId, description: null, severity: 4, enabled: true, match: { family: "testpreload" }, action: "alert" };
+    const indicatorRule = { id: indRuleId, name: indRuleId, description: null, severity: 4, enabled: true, match: { indicator_type: "ip" }, action: "alert" };
+    assert.equal(await evaluateEvent(ev, { rules: [eventRule], ruleThresholds: new Map() }), 1, "la règle préchargée de la passe doit créer l'alerte");
+    assert.equal(await evaluateIndicator(ip, [indicatorRule]), 1, "la règle indicateur préchargée doit créer l'alerte");
+    assert.equal(await countAlerts("rule_id=$1 AND event_id=$2", [ruleId, ev]), 1);
+    assert.equal(await countAlerts("rule_id=$1 AND indicator_id=$2", [indRuleId, ip]), 1);
   } finally {
     await cleanup(ids);
   }

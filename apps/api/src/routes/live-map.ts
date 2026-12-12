@@ -21,6 +21,7 @@ import { ecrireEntetesSse } from "../security/headers.js";
 
 const MAX_CLIENTS = Number(process.env.LIVE_MAP_MAX_CLIENTS ?? 50);
 const POLL_MS = 2000;
+const IDLE_TIMEOUT_MS = Number(process.env.LIVE_MAP_IDLE_TIMEOUT_MS ?? 120_000);
 const MAX_SNAPSHOT = 2000;
 
 async function selectAttacks(afterId: number | null = null, limite = 500): Promise<LiveAttack[]> {
@@ -53,9 +54,13 @@ export default async function (app: FastifyInstance) {
   app.get("/live-map/stream", async (req, reply) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     let sinceId = curseur(url.searchParams.get("sinceId") ?? undefined);
+    sinceId = Math.max(sinceId, curseur(req.headers["last-event-id"]));
     if (clients >= MAX_CLIENTS) throw serviceUnavailable("live map stream is full");
     clients++;
     let closed = false;
+    let timer: NodeJS.Timeout | undefined;
+    let heartbeat: NodeJS.Timeout | undefined;
+    let stalledSince: number | null = null;
     const cleanup = () => {
       if (closed) return;
       closed = true;
@@ -64,30 +69,66 @@ export default async function (app: FastifyInstance) {
       clients = Math.max(0, clients - 1);
       try { reply.raw.end(); } catch { /* already closed */ }
     };
+    const ecrire = (texte: string): boolean => {
+      if (closed) return false;
+      try {
+        const accepte = reply.raw.write(texte);
+        stalledSince = accepte ? null : (stalledSince ?? Date.now());
+        return accepte;
+      } catch {
+        cleanup();
+        return false;
+      }
+    };
 
-    await auditerFluxSse(req);
-    reply.hijack();
-    ecrireEntetesSse(reply);
-    reply.raw.write(": connected\n\n");
-
-    const timer = setInterval(() => {
-      if (closed) return;
-      void selectAttacks(sinceId).then((attacks) => {
-        if (closed) return;
-        for (const attack of attacks) {
-          reply.raw.write(formatAttackEvent(attack));
-          const id = Number(attack.id);
-          if (Number.isFinite(id)) sinceId = Math.max(sinceId, id);
-        }
-      }).catch(cleanup);
-    }, POLL_MS);
-
-    const heartbeat = setInterval(() => {
-      if (closed) return;
-      try { reply.raw.write(": ping\n\n"); } catch { cleanup(); }
-    }, 20000);
-
+    // Handlers attachés avant l'audit : un départ pendant l'`await` doit
+    // libérer le compteur au lieu d'être manqué (événement déjà émis).
     req.raw.on("close", cleanup);
     req.raw.on("error", cleanup);
+
+    try {
+      await auditerFluxSse(req);
+    } catch (erreur) {
+      cleanup();
+      throw erreur;
+    }
+    reply.hijack();
+    try {
+      ecrireEntetesSse(reply);
+      ecrire(": connected\n\n");
+      if (closed) return;
+
+      let enCours = false;
+      timer = setInterval(() => {
+        if (closed || enCours) return;
+        enCours = true;
+        void (async () => {
+          try {
+            const attacks = await selectAttacks(sinceId);
+            for (const attack of attacks) {
+              if (closed) return;
+              if (!ecrire(formatAttackEvent(attack))) return;
+              const id = Number(attack.id);
+              if (Number.isFinite(id)) sinceId = Math.max(sinceId, id);
+            }
+          } catch {
+            cleanup();
+          } finally {
+            enCours = false;
+          }
+        })();
+      }, POLL_MS);
+
+      heartbeat = setInterval(() => {
+        if (closed) return;
+        if (stalledSince !== null && Date.now() - stalledSince > IDLE_TIMEOUT_MS) {
+          cleanup();
+          return;
+        }
+        ecrire(": ping\n\n");
+      }, 20000);
+    } catch {
+      cleanup();
+    }
   });
 }

@@ -60,11 +60,25 @@ function readAnswer(payload: unknown): ScopeDecision | null {
   const candidate = scopeAnswer as { choice?: unknown; confidence?: unknown; probabilities?: unknown };
   if (!isScope(candidate.choice)) return null;
 
-  const confidence = typeof candidate.confidence === "number" ? candidate.confidence : 0;
+  const confidence =
+    typeof candidate.confidence === "number" &&
+    Number.isFinite(candidate.confidence) &&
+    candidate.confidence >= 0 &&
+    candidate.confidence <= 1
+      ? candidate.confidence
+      : 0;
   const probabilities: Record<string, number> = {};
   if (candidate.probabilities && typeof candidate.probabilities === "object") {
     for (const [name, value] of Object.entries(candidate.probabilities as Record<string, unknown>)) {
-      if (typeof value === "number") probabilities[name] = value;
+      // Seules les clés connues et une probabilité dans [0, 1] sont auditables.
+      if (
+        isScope(name) &&
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= 0 &&
+        value <= 1
+      )
+        probabilities[name] = value;
     }
   }
   return { scope: candidate.choice, confidence, probabilities, model: "mercury-decide" };

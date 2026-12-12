@@ -51,6 +51,13 @@ function chaine(valeur: unknown): string | null {
 	return typeof valeur === "string" && valeur.trim() !== "" ? valeur.trim() : null;
 }
 
+/** Regex stricte + aller-retour ISO : rejette les dates impossibles (ex. 2024-02-30 normalisé par Date). */
+function dateValide(valeur: string): boolean {
+	if (!DATE.test(valeur)) return false;
+	const date = new Date(`${valeur}T00:00:00Z`);
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === valeur;
+}
+
 /** Valide une ligne et la projette sur le contrat du corpus (champs stables). */
 function projeter(objet: Record<string, unknown>, origine: string, numero: number): IncidentCorpus {
 	for (const champ of CHAMPS_OBLIGATOIRES) {
@@ -59,17 +66,18 @@ function projeter(objet: Record<string, unknown>, origine: string, numero: numbe
 		}
 	}
 	const publication = chaine(objet.date_publication)!;
-	if (!DATE.test(publication) || Number.isNaN(Date.parse(`${publication}T00:00:00Z`))) {
+	if (!dateValide(publication)) {
 		throw new Error(`${origine}:${numero} — date_publication invalide : ${publication}`);
 	}
 	const url = chaine(objet.url)!;
 	try {
-		new URL(url);
+		const parsed = new URL(url);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("protocole");
 	} catch {
 		throw new Error(`${origine}:${numero} — URL invalide : ${url}`);
 	}
 	const incident = chaine(objet.date_incident);
-	if (incident !== null && !DATE.test(incident)) {
+	if (incident !== null && !dateValide(incident)) {
 		throw new Error(`${origine}:${numero} — date_incident invalide : ${incident}`);
 	}
 	const titre = chaine(objet.titre) ?? chaine(objet.organisation)!;
@@ -125,7 +133,7 @@ export function consoliderCorpus(dossier: string = DOSSIER_CORPUS): CorpusConsol
 		});
 	}
 
-	const entrees = [...parId.values()].sort((a, b) => a.incident.id.localeCompare(b.incident.id, "fr"));
+	const entrees = [...parId.values()].sort((a, b) => (a.incident.id < b.incident.id ? -1 : a.incident.id > b.incident.id ? 1 : 0));
 	if (entrees.length === 0) throw new Error("corpus vide : aucun incident à mesurer");
 	const canonique = `${entrees.map((entree) => entree.ligne).join("\n")}\n`;
 	return {

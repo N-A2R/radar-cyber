@@ -177,3 +177,17 @@ test("the signing secret is read from the environment", () => {
   assert.equal(configured.webhookSecret, "env-secret");
   assert.equal(readDeliveryConfig({ RADAR_ALERT_WEBHOOK_URL: url }).webhookSecret, undefined);
 });
+
+test("une tolérance non finie ou négative n'ouvre pas la fenêtre de fraîcheur", () => {
+  const now = new Date("2026-11-22T12:00:00Z");
+  const timestamp = 1; // 1970 : hors fenêtre par défaut
+  const rawBody = '{"type":"radar.alert"}';
+  const signature = signWebhookBody(SECRET, rawBody, timestamp);
+  for (const toleranceSeconds of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+    assert.equal(
+      verifyWebhookSignature({ secret: SECRET, rawBody, signature, timestamp: String(timestamp), now, toleranceSeconds }),
+      false,
+      `tolérance ${toleranceSeconds} doit refuser`,
+    );
+  }
+});

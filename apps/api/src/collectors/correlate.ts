@@ -16,9 +16,10 @@
  * Performance : orgs + assets chargés en mémoire au début du run et indexés
  * par domaine normalisé et par token de nom.
  */
-import { query, withClient } from "../db.js"
+import { query, withTransaction } from "../db.js"
 import { designateOrganization, preparerGazetteer } from "./relevance.js"
 import { estTexteFrancais } from "../match/territorial.js"
+import { domaineRacine } from "../match/domaine.js"
 
 /** Suffixes de domaine acceptés comme plausibles dans un texte d'événement. */
 const TLD_SUFFIXES = [
@@ -128,7 +129,9 @@ function registeredDomain(host: string): string | null {
   if (labels.length >= 3 && SECOND_LEVEL_FR[labels[labels.length - 2]]) {
     return labels.slice(-3).join(".")
   }
-  return last2
+  // Suffixes publics composés (.co.uk…) : la liste locale ferait de co.uk une
+  // clé commune et rattacherait tout le .uk à la première organisation.
+  return domaineRacine(host) ?? last2
 }
 
 /** Extrait les domaines plausibles d'une URL (hôte) et d'un texte libre. */
@@ -165,11 +168,21 @@ interface OrgIndex {
 
 export function buildOrgIndex(orgs: OrgRow[], assets: AssetRow[]): OrgIndex {
   const byDomain = new Map<string, DomainIndexEntry>()
+  // Un domaine revendiqué par plusieurs organisations ne désigne personne :
+  // garder le premier dépendait de l'ordre SQL.
+  const ambigus = new Set<string>()
   const addDomain = (domain: string, org: OrgRow) => {
     const key = normalizeDomain(domain)
     if (!key || !key.includes(".")) return
     const reg = registeredDomain(key) ?? key
-    if (!byDomain.has(reg)) byDomain.set(reg, { orgId: org.id, lat: org.lat, lon: org.lon })
+    if (ambigus.has(reg)) return
+    const existant = byDomain.get(reg)
+    if (existant && existant.orgId !== org.id) {
+      byDomain.delete(reg)
+      ambigus.add(reg)
+      return
+    }
+    if (!existant) byDomain.set(reg, { orgId: org.id, lat: org.lat, lon: org.lon })
   }
   for (const o of orgs) if (o.domain) addDomain(o.domain, o)
   for (const a of assets) {
@@ -249,11 +262,11 @@ export async function correlateEvents(log: (msg: string) => void): Promise<void>
     lons.push(hit.lon)
   }
 
+  let rattachements = 0
   if (eventIds.length > 0) {
-    await withClient(async (client) => {
-      await client.query("BEGIN")
+    rattachements = await withTransaction(async (client) => {
       // Rattachement + héritage géo (entity_location quand l'event n'a pas de lat/lon).
-      await client.query(
+      const principal = await client.query(
         `UPDATE event e
          SET org_id = d.org_id,
              lat = coalesce(e.lat, d.lat),
@@ -263,6 +276,7 @@ export async function correlateEvents(log: (msg: string) => void): Promise<void>
          WHERE e.id = d.event_id::bigint`,
         [eventIds, orgIds, lats, lons],
       )
+      const cumul = principal.rowCount ?? 0
       // Relation org → targeted_by → event, idempotente (UNIQUE en base).
       await client.query(
         `INSERT INTO relation (src_kind, src_id, dst_kind, dst_id, relation_type, origin, confidence)
@@ -284,10 +298,10 @@ export async function correlateEvents(log: (msg: string) => void): Promise<void>
            JOIN event e ON e.id = d.event_id::bigint`,
         [eventIds, orgIds],
       )
-      await client.query("COMMIT")
+      return cumul
     })
   }
 
   const after = await query<{ n: number }>("SELECT count(*)::int AS n FROM event WHERE org_id IS NOT NULL")
-  log(`corrélation : ${aliasCharges} alias chargés · ${eventIds.length} rattachement(s), ${before.rows[0]?.n ?? 0} → ${after.rows[0]?.n ?? 0} événement(s) rattaché(s)`)
+  log(`corrélation : ${aliasCharges} alias chargés · ${rattachements} rattachement(s), ${before.rows[0]?.n ?? 0} → ${after.rows[0]?.n ?? 0} événement(s) rattaché(s)`)
 }

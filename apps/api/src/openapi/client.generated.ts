@@ -1,5 +1,5 @@
 // Généré par scripts/generate-api-client.mts — ne pas éditer à la main.
-// API v1.0.0 — 58 opérations.
+// API v1.1.0 — 58 opérations.
 import type { z } from "zod";
 import type * as Schemas from "./schemas.js";
 import type * as Catalog from "./catalog.js";

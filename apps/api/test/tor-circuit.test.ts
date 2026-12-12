@@ -11,6 +11,7 @@ import {
   rotatedTorSocks,
   torBackoffRemainingMs,
   torFailureCount,
+  torCircuitStats,
 } from "../src/collectors/tor/tor-circuit.js";
 
 const ENV = { RADAR_TOR_SOCKS: "socks5h://127.0.0.1:9050" };
@@ -89,4 +90,20 @@ test("un succès remet le circuit et le backoff à zéro", () => {
 
 test("sans RADAR_TOR_SOCKS ni liste, aucune URL de circuit n'est fabriquée", () => {
   assert.equal(rotatedTorSocks("onion:ccw:alpha", {}), null);
+});
+
+test("l'expiration du backoff ne remet pas les échecs à zéro", () => {
+  const t0 = 1_000_000;
+  const source = "onion:ccw:expiration";
+  const d1 = noteTorFailure(source, new Error("circuit"), t0);
+  assert.equal(torFailureCount(source), 1);
+  // Après expiration : plus de délai affiché, mais le compteur survit.
+  assert.equal(torBackoffRemainingMs(source, t0 + d1 + 1), 0);
+  assert.equal(torFailureCount(source), 1);
+  const stats = torCircuitStats();
+  assert.equal(stats.sources_en_backoff, Object.keys(stats.par_source).length);
+  // Le 2e échec escalade au palier suivant au lieu de repartir au premier.
+  const d2 = noteTorFailure(source, new Error("circuit"), t0 + d1 + 1);
+  assert.equal(torFailureCount(source), 2);
+  assert.ok(d2 >= d1, "le backoff escalade");
 });

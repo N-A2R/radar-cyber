@@ -10,7 +10,8 @@
  * Les bornes d'id sont essentielles : une ligne ajoutée après coup avec un
  * `recorded_at` rétroactif ne doit pas invalider un ancrage déjà publié.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { query, withIngestTransaction } from "../db.js";
 import { racineJournal, type LigneJournal } from "./merkle.js";
@@ -139,14 +140,19 @@ async function publierFichier(ancrage: Ancrage, dossier: string): Promise<string
 	try {
 		const actuel = await readFile(chemin, "utf8");
 		if (actuel === contenu) return chemin;
-	} catch {
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
 		// fichier absent : on le crée
 	}
 	// Écriture atomique : un lecteur ne voit jamais un fichier à moitié écrit,
 	// et une republication ne laisse pas de contenu tronqué derrière elle.
-	const temporaire = `${chemin}.${process.pid}.tmp`;
-	await writeFile(temporaire, contenu, "utf8");
-	await rename(temporaire, chemin);
+	const temporaire = `${chemin}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+	try {
+		await writeFile(temporaire, contenu, "utf8");
+		await rename(temporaire, chemin);
+	} finally {
+		await unlink(temporaire).catch(() => {});
+	}
 	return chemin;
 }
 

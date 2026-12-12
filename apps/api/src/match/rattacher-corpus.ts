@@ -79,7 +79,9 @@ function codeDepartement(valeur: string | null | undefined): string | null {
   }
   // `Gironde (33)` et autres libellés enrichis : le code reste la clé la plus sûre.
   const code = brut.match(/(?:^|\D)(\d{2,3})(?:\D|$)/);
-  return code?.[1] ?? normalise;
+  // Un libellé inconnu ne doit pas devenir un pseudo-code qui contredirait
+  // un code réel : « un département inconnu n'accuse personne ».
+  return code?.[1] ?? null;
 }
 
 /** Jetons propres d'un nom, utiles seulement à titre de garde-fou. */

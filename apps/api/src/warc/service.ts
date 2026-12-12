@@ -69,7 +69,12 @@ export async function fetchFollowingCookies(
 		for (const [name, value] of cookiePairs(getSetCookie ? getSetCookie.call(last.headers) : [])) {
 			hostCookies.set(name, value);
 		}
-		const next = new URL(location, current).toString();
+		const nextUrl = new URL(location, current);
+		// Chaque saut est revalidé : une redirection vers un hôte privé
+		// contournerait la vérification de l'URL de départ (SSRF).
+		if (!/^https?:$/.test(nextUrl.protocol)) return last;
+		if (nextUrl.host !== target.host && !isPublicHttpUrl(nextUrl.toString())) return last;
+		const next = nextUrl.toString();
 		if (next === current && hostCookies.size === before) return last;
 		current = next;
 	}
@@ -205,8 +210,10 @@ async function capture(fact: EligibleFact, fetchImpl: FetchLike): Promise<{ reco
 	const { response, url } = fetched;
 	const contentType = response.headers.get("content-type") ?? "application/octet-stream";
 	if (!ALLOWED_TYPES.test(contentType)) return { reason: "unsupported-content-type" };
-	const targetUri = response.url && isPublicHttpUrl(response.url) ? response.url : url;
-	if (!isPublicHttpUrl(targetUri)) return { reason: "unsafe-redirect" };
+	// Jamais de repli silencieux sur l'URL demandée : une réponse dont l'URL
+	// finale n'est pas publique est écartée, pas réétiquetée.
+	if (response.url && !isPublicHttpUrl(response.url)) return { reason: "unsafe-redirect" };
+	const targetUri = response.url || url;
 	const raw = await readCapped(response);
 	if (!raw || raw.length === 0) return { reason: "empty-body" };
 	const cleaned = redactText(raw.toString("utf8"));

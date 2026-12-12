@@ -43,6 +43,9 @@ export function normalizeCommuneName(value: string): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    // NFD ne décompose pas œ/æ : sans expansion, Sallebœuf ≠ Salleboeuf.
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
     .replace(/[^a-z0-9]/g, "");
 }
 

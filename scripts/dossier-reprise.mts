@@ -26,21 +26,32 @@ const WANT_JSON = argv.includes("--json");
 const OUT_IDX = argv.findIndex((a) => a === "--out");
 const OUT_PATH = OUT_IDX >= 0 ? argv[OUT_IDX + 1] : null;
 
+// Échecs de comptage de la dernière collecte : journalisés et bloquants pour --check.
+let echecsComptage: string[] = [];
+
 async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSysteme> {
+	echecsComptage = [];
+	function journaliserEchec(libelle: string, e: unknown): void {
+		const msg = e instanceof Error ? e.message : String(e);
+		echecsComptage.push(libelle);
+		console.error(`Échec de comptage [${libelle}] : ${msg.slice(0, 300)}`);
+	}
 	// pg Client ne supporte pas les queries concurrentes — séquentiel obligatoire.
 	async function count(table: string, where = ""): Promise<number> {
 		try {
 			const r = await client.query(`SELECT count(*)::int AS n FROM ${table} ${where}`);
 			return r.rows[0]?.n ?? 0;
-		} catch {
+		} catch (e) {
+			journaliserEchec(`count ${table} ${where}`.trim(), e);
 			return 0;
 		}
 	}
-	async function single<T>(sql: string, fallback: T): Promise<T> {
+	async function single<T>(sql: string, fallback: T, libelle: string): Promise<T> {
 		try {
 			const r = await client.query(sql);
 			return r.rows[0] ?? fallback;
-		} catch {
+		} catch (e) {
+			journaliserEchec(libelle, e);
 			return fallback;
 		}
 	}
@@ -67,7 +78,8 @@ async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSys
 				AND s.enabled IS NOT DISTINCT FROM true
 			`);
 			return r.rows[0]?.n ?? 0;
-		} catch {
+		} catch (e) {
+			journaliserEchec("count sources muettes (24h)", e);
 			return 0;
 		}
 	})();
@@ -76,6 +88,7 @@ async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSys
 		`SELECT (SELECT count(*)::int FROM schema_migrations) AS n,
 		        (SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1) AS derniere`,
 		{ n: 0, derniere: null },
+		"migrations (schema_migrations)",
 	);
 
 	return {
@@ -109,11 +122,17 @@ async function main() {
 
 	try {
 		const etat = await collectEtat(client);
+		if (echecsComptage.length > 0) process.exitCode = 1;
 		const maintenant = new Date().toISOString();
 		const dossier = construireDossier(etat, maintenant);
 		const md = dossierEnMarkdown(dossier);
 
 		if (CHECK) {
+			if (echecsComptage.length > 0) {
+				console.error(`--check en échec : ${echecsComptage.length} comptage(s) en échec (${echecsComptage.join(" ; ")}) — aucun dossier validé`);
+				process.exitCode = 1;
+				return;
+			}
 			// Vérifie la cohérence sans écrire : les 5 sections sont présentes et non vides
 			const cles = dossier.sections.map((s) => s.cle);
 			const attendues = ["etat", "verite", "regles", "gestes", "pieges"];

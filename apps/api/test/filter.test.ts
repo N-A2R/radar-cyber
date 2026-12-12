@@ -54,3 +54,21 @@ test("suffixe public", () => {
 test("normalizeHost", () => {
   assert.equal(normalizeHost("https://WWW.Example.com/path"), "example.com");
 });
+
+test("IPv4-mapped : ::ffff:a.b.c.d rejoint l'IPv4 de l'index", () => {
+  const mapped = isActionableIndicator("::ffff:10.0.0.5", "ip", idx());
+  assert.deepEqual(mapped, { keep: true, reason: "org_ip" });
+  const mapped24 = isActionableIndicator("::ffff:192.168.1.7", "ip", idx());
+  assert.deepEqual(mapped24, { keep: true, reason: "org_ip" });
+  const hors = isActionableIndicator("::ffff:203.0.113.9", "ip", idx());
+  assert.equal(hors.keep, false);
+});
+
+test("IPv4-mapped : ::ffff:a.b.c.d rejoint l'IPv4 de l'index", () => {
+  const mapped = isActionableIndicator("::ffff:10.0.0.5", "ip", idx());
+  assert.deepEqual(mapped, { keep: true, reason: "org_ip" });
+  const mapped24 = isActionableIndicator("::ffff:192.168.1.7", "ip", idx());
+  assert.deepEqual(mapped24, { keep: true, reason: "org_ip" });
+  const hors = isActionableIndicator("::ffff:203.0.113.9", "ip", idx());
+  assert.equal(hors.keep, false);
+});

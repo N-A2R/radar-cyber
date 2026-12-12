@@ -13,8 +13,8 @@
  * configure `RADAR_TSA_URL` et `RADAR_TSA_PRESTATAIRE_ANSSI` en conséquence.
  * Aucun secret n'est stocké ici, seulement le certificat public joint au jeton.
  */
-import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { query } from "../db.js";
 import {
@@ -194,6 +194,27 @@ export function scellementHttpActif(): boolean {
 }
 
 /**
+ * Publication atomique : écriture dans un temporaire à suffixe aléatoire,
+ * `handle.sync()` avant remplacement, puis `rename`. En cas d'échec, le
+ * temporaire est supprimé et le fichier final n'est jamais laissé tronqué.
+ */
+async function publierAtomique(chemin: string, contenu: ContenuExport): Promise<void> {
+	const temporaire = `${chemin}.${randomUUID()}.tmp`;
+	try {
+		const handle = await open(temporaire, "w");
+		try {
+			await handle.writeFile(contenu);
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		await rename(temporaire, chemin);
+	} finally {
+		await unlink(temporaire).catch(() => undefined);
+	}
+}
+
+/**
  * Écrit un dossier avec son jeton joint. Le scellement est obtenu avant
  * l'écriture : une panne de la TSA ne laisse jamais un fichier non daté.
  */
@@ -211,8 +232,8 @@ export async function ecrireDossierScelle(options: {
 		fichier: options.fichier ?? options.reference,
 	});
 	await mkdir(dirname(options.chemin), { recursive: true });
-	await writeFile(options.chemin, options.contenu);
-	await writeFile(
+	await publierAtomique(options.chemin, options.contenu);
+	await publierAtomique(
 		`${options.chemin}.scellement.json`,
 		JSON.stringify(
 			{
@@ -229,7 +250,6 @@ export async function ecrireDossierScelle(options: {
 			null,
 			2,
 		),
-		"utf8",
 	);
 	return scellement;
 }

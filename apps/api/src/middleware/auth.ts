@@ -25,7 +25,20 @@ export const SESSION_TTL_SECONDS = 7 * 24 * 3600;
  * diagnostic (curseurs SSE par exemple).
  */
 export function urlSansJetonSse(url: string): string {
-  return url.replace(/([?&#])(?:token|%74oken)=[^&#]*/gi, (_morceau, separateur: string) => `${separateur}token=<redacted>`);
+  // Chaque lettre de « token » peut être percent-encodée individuellement
+  // (tok%65n, %74%6f%6b%65%6e…) : le parseur de query décode ces clés vers
+  // « token », donc la rédaction doit reconnaître toutes ces formes.
+  // Les deux hex viennent des codes ASCII : 'T' est 0x54, pas 0x74.
+  const lettre = (minuscule: string) => {
+    const bas = minuscule.charCodeAt(0);
+    const hexBas = bas.toString(16);
+    const hexHaut = (bas - 0x20).toString(16);
+    return `(?:%${hexBas}|%${hexHaut}|${minuscule}|${minuscule.toUpperCase()})`;
+  };
+  const cle = ["t", "o", "k", "e", "n"].map(lettre).join("");
+  // Pas de drapeau `i` : avec lui, la casse d'une classe de caractères ne
+  // suit pas celle des alternances (%54OKEN restait en clair).
+  return url.replace(new RegExp(`([?&#])${cle}=[^&#]*`, "g"), (_morceau, separateur: string) => `${separateur}token=<redacted>`);
 }
 
 /** Sérialiseur de la requête dans le journal d'accès, partagé avec `server.ts`. */

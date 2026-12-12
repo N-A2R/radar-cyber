@@ -67,6 +67,7 @@ class FakeEventSource {
   readonly url: string;
   readonly listeners = new Map<string, ((raw: MessageEvent) => void)[]>();
   closed = false;
+  readyState = 0;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
 
@@ -146,6 +147,48 @@ describe("flux SSE des alertes", () => {
     expect(formatAgo("2026-11-21T08:00:00Z", Date.parse("2026-11-21T10:00:00Z"))).toBe("il y a 2 h");
     expect(formatAgo("2026-11-20T10:00:00Z", Date.parse("2026-11-21T10:00:00Z"))).toBe("il y a 1 j");
     expect(formatAgo("")).toBe("—");
+  });
+
+  it("recrée le flux avec sinceId et sinceAlertId, badge sur onopen, curseurs réinitialisés à la fermeture", () => {
+    const receivedIds: number[] = [];
+    const connection: boolean[] = [];
+    const handle = connectLiveAlerts({
+      onAlert: (a) => { receivedIds.push(a.id); },
+      onConnection: (on) => { connection.push(on); },
+    });
+    const first = FakeEventSource.instances[0]!;
+    let feed = 0;
+    handle.addEventListener("new", () => { feed += 1; });
+    // Flux sain mais silencieux : onopen allume le badge, sans payload.
+    first.onopen?.();
+    expect(connection).toEqual([true]);
+    first.emit("alert", JSON.stringify(liveAlert(7)));
+    first.emit("new", JSON.stringify({ id: 42 }));
+    first.emit("new", JSON.stringify({ id: 41 }));
+    expect(feed).toBe(2);
+    expect(receivedIds).toEqual([7]);
+
+    vi.useFakeTimers();
+    try {
+      first.readyState = 2; // EventSource.CLOSED : recréation après backoff.
+      first.onerror?.();
+      vi.advanceTimersByTime(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    const second = FakeEventSource.instances[1]!;
+    expect(second.url).toContain("sinceId=42");
+    expect(second.url).toContain("sinceAlertId=7");
+    // Rejeu après recréation : pas de double livraison.
+    second.emit("alert", JSON.stringify(liveAlert(7)));
+    expect(receivedIds).toEqual([7]);
+    second.emit("new", JSON.stringify({ id: 43 }));
+    expect(feed).toBe(3);
+
+    handle.close();
+    const next = connectLiveAlerts({ onAlert: () => {} });
+    expect(FakeEventSource.instances[2]!.url).toBe("/api/stream");
+    next.close();
   });
 
   it("affiche la dernière alerte reçue dans le bandeau", async () => {

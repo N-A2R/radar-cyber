@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import SourcesView from "../src/components/SourcesView";
+import SourcesView, { entreesMotifsSaines, motifDominantSain } from "../src/components/SourcesView";
 import type { Source } from "../src/api";
 
 const testGlobals = globalThis as unknown as Record<string, unknown>;
@@ -127,6 +127,24 @@ describe("SourcesView — colonnes", () => {
     for (const cle of ["motif", "unicite", "action", "status", "rendement"]) {
       expect(rang.querySelector(`.sources-table__cell--${cle}`), cle).not.toBeNull();
     }
+  });
+});
+
+describe("motifs tronqués (> 8 Kio) — défense côté affichage", () => {
+  it("ignore la forme { tronque, apercu } d'un serveur antérieur", () => {
+    // Valeurs volontaires hors type : c'est le payload fautif qu'on veut filtrer.
+    const motifs = { tronque: true, apercu: '{"hors_sujet":34…' } as unknown as Source["motifs"];
+    expect(entreesMotifsSaines(motifs)).toEqual([]);
+    expect(motifDominantSain({ motifs })).toBeNull();
+  });
+
+  it("garde les compteurs sains et choisit le plus coûteux", () => {
+    const motifs = { hors_sujet: 34, apercu: "x", presse: 6 } as unknown as Source["motifs"];
+    expect(entreesMotifsSaines(motifs)).toEqual([
+      ["hors_sujet", 34],
+      ["presse", 6],
+    ]);
+    expect(motifDominantSain({ motifs })).toBe("hors_sujet");
   });
 });
 

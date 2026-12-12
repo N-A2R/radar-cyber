@@ -240,3 +240,10 @@ test("the measured ledger carries no victim title or journal summary", async () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("un ledger dupliquant le même sujet complet ne passe pas", () => {
+  const doublon = completeEntry("feed:provenance-duplique");
+  const verdict = evaluateProvenanceGate(artifact([doublon, { ...doublon }]));
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasons.includes("duplicate-subject"), verdict.reasons.join(","));
+});

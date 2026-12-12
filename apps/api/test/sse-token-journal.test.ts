@@ -39,6 +39,12 @@ test("les journaux d'accès ne contiennent jamais le jeton SSE", async () => {
     `/api/stream?sinceId=12&token=${SECRET}`,
     `/api/stream?TOKEN=${SECRET}`,
     `/api/stream?%74oken=${SECRET}#fragment`,
+    // Chaque lettre de « token » peut être percent-encodée séparément : le
+    // parseur de query décode toutes ces formes vers `token`.
+    `/api/stream?tok%65n=${SECRET}`,
+    `/api/stream?t%6fken=${SECRET}`,
+    `/api/stream?%74%6f%6b%65%6e=${SECRET}`,
+    `/api/stream?%54OKEN=${SECRET}`,
   ];
   for (const url of urls) {
     const res = await app.inject({ url });

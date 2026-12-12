@@ -9,13 +9,26 @@
  * publiable, même s'il reste calculable et documenté avec ses preuves.
  */
 import type { FastifyInstance } from "fastify";
-import { COUVERTURE_PUBLIQUE } from "../analyse/couverture-publique.js";
+import {
+	getCouverturePublique,
+	type CouverturePublique,
+} from "../analyse/couverture-publique.js";
+import { serviceUnavailable } from "../errors.js";
 import { etagOu304 } from "../etag.js";
 
 export default async function (app: FastifyInstance) {
-	app.get("/couverture", async (_req, reply) => {
-		const { publiable, mention, raison } = COUVERTURE_PUBLIQUE.publication;
-		const corps = { ...COUVERTURE_PUBLIQUE, publiable, mention, raison };
+	app.get("/couverture", async (req, reply) => {
+		let couverture: CouverturePublique;
+		try {
+			couverture = getCouverturePublique();
+		} catch (err) {
+			req.log.error({ err }, "couverture publiée illisible ou empreinte discordante");
+			throw serviceUnavailable(
+				"couverture indisponible : mesure publiée illisible ou empreinte du corpus discordante",
+			);
+		}
+		const { publiable, mention, raison } = couverture.publication;
+		const corps = { ...couverture, publiable, mention, raison };
 		if (etagOu304(reply, corps)) return;
 		return corps;
 	});
