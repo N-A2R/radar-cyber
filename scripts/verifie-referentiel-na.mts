@@ -21,6 +21,7 @@
  * Aucune écriture : uniquement des SELECT.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { closePools, query } from "../apps/api/src/db.js";
 
@@ -30,8 +31,13 @@ const argJson = process.argv.find((a) => a.startsWith("--json="))?.slice("--json
 /** Départements de Nouvelle-Aquitaine. */
 const NA_DEPTS = ["16", "17", "19", "23", "24", "33", "40", "47", "64", "79", "86", "87"];
 
-/** Tranches SIRENE importées dans `effectif_min`. */
-const TRANCHES = [1, 3, 6, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000];
+/**
+ * Tranches SIRENE importées dans `effectif_min` : les bornes basses de
+ * `TRANCHE_EFFECTIF_MIN` (scripts/sirene-commun.mts), 53 = 10 000 inclus.
+ * La tranche 00 (« 0 salarié ») reste hors liste : des 0 historiques existent
+ * en base sans provenance établie, ils restent comptés comme anomalie connue.
+ */
+const TRANCHES = [1, 3, 6, 10, 20, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000];
 
 type Verdict = "PASS" | "WARN" | "FAIL";
 type Epreuve = { id: string; libelle: string; attendu: string; mesure: string; verdict: Verdict };
@@ -216,8 +222,10 @@ async function main(): Promise<void> {
 	console.log(`\n${epreuves.length - echecs}/${epreuves.length} épreuves PASS, ${echecs} FAIL`);
 
 	if (argJson) {
+		// Un chemin absolu est un chemin, pas une ressource du dépôt : le
+		// préfixer par `../` écrivait dans un dossier inexistant.
 		writeFileSync(
-			fileURLToPath(new URL(`../${argJson}`, import.meta.url)),
+			isAbsolute(argJson) ? argJson : fileURLToPath(new URL(`../${argJson}`, import.meta.url)),
 			JSON.stringify({ genereLe: new Date().toISOString(), couvertureNa50: { n, ...couverture }, epreuves }, null, 2),
 			"utf8",
 		);
