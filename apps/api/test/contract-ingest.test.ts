@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import { query, closePools } from "../src/db.js";
 import ingestRoute, { ingestBodySchema } from "../src/routes/ingest.js";
+import eventsRoute from "../src/routes/events.js";
 import { hashSessionToken } from "../src/auth.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
 
@@ -57,6 +58,7 @@ before(async () => {
 	);
 	app = Fastify();
 	await app.register(ingestRoute);
+	await app.register(eventsRoute);
 	await app.ready();
 });
 
@@ -277,4 +279,30 @@ test("le defaut de la route existe au catalogue, sans base", () => {
 	const route = readFileSync(fileURLToPath(new URL("../src/routes/ingest.ts", import.meta.url)), "utf8");
 	assert.ok(route.includes('DEFAULT_SOURCE_ID = "' + DEFAULT_SOURCE + '"'), "la route doit pointer sur la source du catalogue");
 	assert.ok(!route.includes('?? "hermes"'), "l'ancien defaut casse ne doit pas revenir");
+});
+
+test("l'événement ingéré porte la déclaration TLP canonique et reste lisible", async () => {
+	const r = await post([item("tlp-clair", { evidence: { source: "test" } })]);
+	assert.equal(r.statusCode, 200);
+	assert.equal(r.json().inserted, 1);
+	const stored = await query<{ tlp: string; declaree: string | null }>(
+		"SELECT tlp, evidence->>'tlp' AS declaree FROM event WHERE dedup_key = $1",
+		[`${PREFIX}tlp-clair`],
+	);
+	assert.equal(stored.rows[0]?.tlp, "CLEAR");
+	assert.equal(stored.rows[0]?.declaree, "CLEAR", "déclaration au niveau exigé par le prédicat public");
+	const lu = await app.inject({ method: "GET", url: "/events?limit=200&portee=toutes" });
+	assert.ok(
+		(lu.json() as { dedupKey?: string }[]).some((e) => e.dedupKey === `${PREFIX}tlp-clair`),
+		"l'événement apparaît dans la lecture publique",
+	);
+});
+
+test("une déclaration TLP restreinte est rejetée, jamais rétrogradée", async () => {
+	const r = await post([item("tlp-amber", { evidence: { tlp: "TLP:AMBER" } })]);
+	assert.equal(r.statusCode, 200);
+	assert.equal(r.json().inserted, 0);
+	assert.deepEqual(r.json().rejected[0]?.reasons, ["tlp_amber"]);
+	const stored = await query("SELECT id FROM event WHERE dedup_key = $1", [`${PREFIX}tlp-amber`]);
+	assert.equal(stored.rows.length, 0, "aucun événement restreint n'est écrit");
 });

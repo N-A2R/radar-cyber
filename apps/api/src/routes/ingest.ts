@@ -208,6 +208,20 @@ export default async function (app: FastifyInstance) {
           rejected.push({ dedupKey: e.dedup_key ?? null, reasons: [`langue_${langue.language}`] });
           continue;
         }
+        // La déclaration TLP du flux est lue avant l'admission : le prédicat
+        // public et l'export exigent `evidence->>'tlp' = 'CLEAR'`. Une
+        // déclaration restreinte est rejetée (jamais rétrogradée en silence).
+        const declaree = typeof e.evidence === "object" && e.evidence !== null
+          ? (e.evidence as Record<string, unknown>).tlp
+          : undefined;
+        const tlpCanonique = typeof declaree === "string"
+          ? declaree.trim().toUpperCase().replace(/^TLP:/, "")
+          : null;
+        if (tlpCanonique !== null && tlpCanonique !== "CLEAR" && tlpCanonique !== "WHITE") {
+          skipped++;
+          rejected.push({ dedupKey: e.dedup_key ?? null, reasons: [`tlp_${tlpCanonique.toLowerCase()}`] });
+          continue;
+        }
         const admitted = admitEvent({
           dedupKey: e.dedup_key,
           family: e.family ?? "cti",
@@ -249,7 +263,10 @@ export default async function (app: FastifyInstance) {
           confidence: event.confidence ?? "C3",
           sourceId: event.sourceId,
           sourceUrl: event.sourceUrl ?? `urn:source:${event.sourceId}`,
-          evidence: JSON.stringify(withRunId(event.evidence ?? {}, run.id)),
+          // Déclaration TLP canonique au niveau attendu par le prédicat :
+          // absente, l'événement resterait invisible bien que la colonne vaille
+          // CLEAR par défaut.
+          evidence: JSON.stringify(withRunId({ ...(event.evidence ?? {}), tlp: "CLEAR" }, run.id)),
           geoType: event.geoType,
           regional: portee.regional,
           regionalMotif: portee.motif,
