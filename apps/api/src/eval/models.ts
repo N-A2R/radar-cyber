@@ -25,10 +25,20 @@ function configVersion(config: RelevanceConfig): string {
   return `keywords=${config.keywords.length},exclusions=${config.exclusions.length},threshold=${config.minScore}`;
 }
 
+function assertValidMinScore(config: RelevanceConfig): void {
+  const { minScore } = config;
+  if (!Number.isInteger(minScore) || minScore < 1 || minScore > 10) {
+    throw new Error(
+      `Invalid relevance config: minScore must be an integer in [1, 10], got ${String(minScore)}`
+    );
+  }
+}
+
 /** The admission gate used by the collectors on narrative sources. */
 export function relevanceGateModel(
   config: RelevanceConfig = loadRelevanceConfig(),
 ): BinaryModel<RelevanceCaseInput> {
+  assertValidMinScore(config);
   return {
     name: "relevance-gate",
     version: configVersion(config),
@@ -43,16 +53,20 @@ export function relevanceGateModel(
 export function falseEventGateModel(
   config: RelevanceConfig = loadRelevanceConfig(),
 ): BinaryModel<FalseEventCaseInput> {
+  assertValidMinScore(config);
   return {
     name: "false-event-gate",
     version: configVersion(config),
     predict: ({ id, title, orgId, regional }) => {
-      const verdict = detectFalseEvent({
-        id,
-        title,
-        org_id: orgId,
-        regional,
-      });
+      const verdict = detectFalseEvent(
+        {
+          id,
+          title,
+          org_id: orgId,
+          regional,
+        },
+        { config }
+      );
       return !verdict.isFalse;
     },
   };

@@ -10,7 +10,10 @@
  * The relevance engine is the same one the collectors use at admission time;
  * no network call, no paid service, and no victim personal data is stored here.
  */
-import { evaluatePertinence } from "../collectors/pertinence.js";
+import {
+  evaluatePertinence,
+  type RelevanceConfig,
+} from "../collectors/pertinence.js";
 import { query, ingestQuery } from "../db.js";
 import { recordDetectionDecision } from "./decision-log.js";
 
@@ -31,16 +34,22 @@ export type FalseEventVerdict = {
 };
 
 /** Pure classification; safe to call over the whole event table. */
-export function detectFalseEvent(event: FalseEventInput): FalseEventVerdict {
+export function detectFalseEvent(
+  event: FalseEventInput,
+  opts: { config?: RelevanceConfig } = {}
+): FalseEventVerdict {
   const hasNaSignal =
     event.org_id != null ||
     event.regional === true ||
     event.regional === "t" ||
     event.regional === "true";
-  const relevance = evaluatePertinence({
-    title: String(event.title ?? ""),
-    summary: event.summary == null ? null : String(event.summary),
-  });
+  const relevance = evaluatePertinence(
+    {
+      title: String(event.title ?? ""),
+      summary: event.summary == null ? null : String(event.summary),
+    },
+    { config: opts.config }
+  );
   if (hasNaSignal || relevance.relevant) {
     return { isFalse: false, reason: null, score: relevance.score };
   }
