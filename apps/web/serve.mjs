@@ -91,10 +91,30 @@ function ecrireJson(res, statut, corps) {
   res.end(charge);
 }
 
-function entetesCommuns() {
+// Même CSP que le mode Fastify (apps/api/src/security/headers.ts) : ce
+// serveur sert le même dist, donc les mêmes origines externes sont requises
+// (tuiles/polices MapLibre, worker blob:). Posée uniquement sur le HTML.
+const CSP_HTML = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://tiles.openfreemap.org",
+  "connect-src 'self' https://tiles.openfreemap.org https://s3.amazonaws.com",
+  "media-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "upgrade-insecure-requests",
+].join("; ");
+
+function entetesCommuns(type = "") {
   return {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    ...(type.includes("text/html") ? { "Content-Security-Policy": CSP_HTML } : {}),
   };
 }
 
@@ -123,7 +143,7 @@ async function servirFichier(req, res, chemin, racineReelle) {
   const estIndex = fichier.endsWith(`${sep}index.html`);
   const type = TYPES.get(extname(fichier).toLowerCase()) ?? "application/octet-stream";
   res.writeHead(200, {
-    ...entetesCommuns(),
+    ...entetesCommuns(type),
     "Content-Type": type,
     "Content-Length": info.size,
     "Cache-Control": estIndex
@@ -148,7 +168,7 @@ async function servirIndex(req, res, racineReelle) {
   }
   const info = await fs.stat(index);
   res.writeHead(200, {
-    ...entetesCommuns(),
+    ...entetesCommuns("text/html; charset=utf-8"),
     "Content-Type": "text/html; charset=utf-8",
     "Content-Length": info.size,
     "Cache-Control": "no-store",
