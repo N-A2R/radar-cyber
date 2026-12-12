@@ -133,6 +133,7 @@ function hostOf(url: string): string {
  */
 export async function collectLiveSourcesOnce(log: (message: string) => void): Promise<LiveCycle> {
   const sources = await listLiveSources();
+
   const dueSources = selectDueLiveSources(sources);
   if (dueSources.length === 0) return { sourceIds: [], sources: 0, items: 0, inserted: 0 };
   invalidateRelevanceConfig();
@@ -159,22 +160,26 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
         }
         const items = parseNarrativeItems(response.text, source.parser, source.format);
         let itemsNew = 0;
+        let duplicates = 0;
+        const skipped = { title: 0, date: 0, langue: 0, pertinence: 0, admit: 0 };
+        let itemErrors = 0;
+        let firstItemError: string | null = null;
         for (const item of items) {
           const title = pick(item, source.parser.titleField, TITLE_FIELDS).slice(0, 400);
           const summary = pick(item, source.parser.summaryField, SUMMARY_FIELDS).slice(0, 2000);
           const link = pick(item, source.parser.linkField, LINK_FIELDS);
           const dateRaw = pick(item, source.parser.dateField, DATE_FIELDS);
-          if (title.length === 0) continue;
+          if (title.length === 0) { skipped.title++; continue; }
           const parsed = parseObservedAt(dateRaw, { fetchedAt });
-          if (parsed.source !== "feed" || parsed.at === null) continue;
+          if (parsed.source !== "feed" || parsed.at === null) { skipped.date++; continue; }
           const langue = languageVerdict(title, summary);
-          if (!langue.keep) continue;
+          if (!langue.keep) { skipped.langue++; continue; }
           if (source.relevance !== "strict") {
             const verdict = evaluatePertinence(
               { title, summary, url: link, sourceUrl: link },
               { config, ignoreDomains: [hostOf(source.url)] },
             );
-            if (!verdict.relevant) continue;
+            if (!verdict.relevant) { skipped.pertinence++; continue; }
           }
           const family = isFamily(source.family) && source.family !== "presse" ? source.family : "cti";
           const fingerprint = createHash("sha256").update(`${source.id}|${title}|${parsed.at.toISOString()}`).digest("hex");
@@ -192,11 +197,12 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
             evidence: withRunId({ live: true, feed: source.name, dateSource: parsed.source }, runId),
             geoType: "unknown",
           });
-          if (!admitted.ok) continue;
-          counts.items++;
+          if (!admitted.ok) { skipped.admit++; continue; }
           const event = admitted.event;
           const portee = porteeRegionale(`${title} ${summary}`, null);
-          const inserted = await ingestQuery<{ inserted: boolean }>(
+          let inserted;
+          try {
+            inserted = await ingestQuery<{ inserted: boolean }>(
             `INSERT INTO event (dedup_key, family, assertion_type, title, summary, observed_at,
                valid_at, at, date_source, date_confidence, severity, confidence, source_id, source_url,
                evidence, geo_type, regional, regional_motif)
@@ -207,47 +213,69 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
               event.observedAt ?? null, parsed.source, parsed.confidence, event.severity,
               event.confidence ?? "C3", event.sourceId, event.sourceUrl ?? `urn:source:${source.id}`,
               JSON.stringify(event.evidence ?? {}), event.geoType, portee.regional, portee.motif],
-          );
+            );
+          } catch (error) {
+            itemErrors++;
+            firstItemError ??= (error instanceof Error ? error.message : String(error)).slice(0, 500);
+            log(`live source ${source.id} item error: ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+          }
           if (inserted.rows[0]?.inserted) {
+            counts.items++;
             itemsNew++;
             counts.inserted++;
+          } else {
+            // ON CONFLICT DO NOTHING : doublon déjà collecté, pas un nouvel item.
+            duplicates++;
           }
         }
-        await closeRun(runId, { itemsIn: items.length, itemsNew });
-        runClosed = true;
-        await markSourceOk(source.id);
+        const itemsSkipped = skipped.title + skipped.date + skipped.langue + skipped.pertinence + skipped.admit + duplicates + itemErrors;
+        if (itemErrors > 0) {
+          // Un insert en échec ne rend pas la source OK : run en erreur et
+          // last_error conservé, jamais effacé par markSourceOk.
+          const message = firstItemError ?? `${itemErrors} item(s) en erreur`;
+          await closeRun(runId, { status: "error", itemsIn: items.length, itemsNew, itemsSkipped, error: message });
+          runClosed = true;
+          await markSourceError(source.id, message).catch(() => {});
+        } else {
+          await closeRun(runId, { itemsIn: items.length, itemsNew, itemsSkipped });
+          runClosed = true;
+          await markSourceOk(source.id);
+        }
         log(`live source ${source.id}: ${items.length} item(s), ${itemsNew} new`);
+        if (itemsSkipped > 0) {
+          log(`live source ${source.id}: skipped title=${skipped.title} date=${skipped.date} langue=${skipped.langue} pertinence=${skipped.pertinence} admit=${skipped.admit} doublons=${duplicates} itemErrors=${itemErrors}`);
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (runClosed) {
-          // Le run est déjà clôturé en succès : un échec d'une étape suivante
-          // (marquage de la source, log) ne doit pas la déclarer en erreur ni
-          // tenter une seconde clôture.
+          // Le run est déjà clôturé : un échec d'une étape suivante ne doit
+          // pas déclarer la source en erreur ni tenter une seconde clôture.
           log(`live source ${source.id} post-close step failed: ${message.slice(0, 160)}`);
           continue;
         }
-        await ingestQuery(
-          "UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2",
-          [message.slice(0, 500), source.id],
-        ).catch((e) => { log(`live source ${source.id} last_error write failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
+        await markSourceError(source.id, message).catch(() => {});
         if (runId !== null) {
-          await closeRun(runId, { status: "error", error: message }).catch((e) => { log(`live source ${source.id} closeRun error write failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
+          await closeRun(runId, { status: "error", error: message }).catch(() => {});
         } else {
           // L'ouverture du run elle-même a échoué : on garde la trace d'échec
           // historique, sans prétendre citer un run inexistant.
           await ingestQuery(
             "INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, now(), 'error', 0, 0, $2)",
             [source.id, message.slice(0, 500)],
-          ).catch((e) => { log(`live source ${source.id} collector_run insert failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
+          ).catch(() => {});
         }
         log(`live source ${source.id} failed: ${message.slice(0, 160)}`);
-      } finally {
-        markLiveSourceAttempted(source);
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, dueSources.length) }, worker));
-  return { sourceIds: dueSources.map((source) => source.id), sources: dueSources.length, ...counts };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sources.length) }, worker));
+  return { sourceIds: sources.map((source) => source.id), sources: sources.length, ...counts };
+}
+
+/** consigne l'erreur d'une source sans toucher à son dernier succès. */
+export async function markSourceError(sourceId: string, message: string): Promise<void> {
+  await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [message.slice(0, 500), sourceId]);
 }
 
 /** marque un run réussi ; exporté pour le test de disponibilité DB-M8. */
@@ -262,13 +290,8 @@ export async function markSourceOk(sourceId: string): Promise<void> {
 export function startLiveStream(log: (message: string) => void): () => void {
   if (process.env.RADAR_LIVE === "0") return () => {};
   let running = false;
-  let droppedTicks = 0;
   const tick = async (): Promise<void> => {
-    if (running) {
-      droppedTicks += 1;
-      log(`live stream: tick dropped (previous cycle still running), dropped=${droppedTicks}`);
-      return;
-    }
+    if (running) return;
     running = true;
     const started = Date.now();
     try {
