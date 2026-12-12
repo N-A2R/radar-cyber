@@ -142,9 +142,16 @@ export function installErrorHandler(app: FastifyInstance): void {
     // Fastify v5 n'expose pas `hijacked` dans les types (`sent` le couvre en
     // runtime) : lecture défensive pour les replies détournés hors `sent`.
     const { hijacked } = reply as unknown as { hijacked?: boolean };
-    if (reply.sent || hijacked) {
+    if (hijacked) {
+      // La socket appartient au détenteur du raw (SSE, websocket) : on ne la
+      // détruit pas sous ses pieds, on consigne seulement.
+      request.log.error({ err: error }, "réponse détournée (hijack) : erreur consignée sans toucher à la socket");
+      return;
+    }
+    if (reply.sent) {
+      // Envoi peut-être encore en cours de flush : couper la connexion
+      // tronquerait un corps déjà généré.
       request.log.error({ err: error }, "réponse déjà envoyée : erreur consignée sans second envoi");
-      reply.raw.destroy();
       return;
     }
     const apiError = toApiError(error);
