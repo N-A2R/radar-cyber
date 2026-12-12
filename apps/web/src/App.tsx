@@ -998,7 +998,7 @@ export default function App() {
               href={toHash({ ...urlState, view: id })}
               isSelected={view === id}
               aria-current={view === id ? "page" : undefined}
-              onClick={(event) => { event.preventDefault(); navigate(id); }}
+              onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(id); }}
             >
               {id === "action" && unseenAlerts > 0 ? (
                 <span className="rail__nav-label">
