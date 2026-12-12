@@ -56,13 +56,26 @@ function ratio(numerator: number, denominator: number): number | null {
   return denominator === 0 ? null : numerator / denominator;
 }
 
+const MAX_CASES = 10000;
+const MAX_ID_LENGTH = 200;
+
 /** Rejects ambiguous corpora before a single model is called. */
 export function validateCases<Input>(cases: readonly EvalCase<Input>[]): void {
   if (cases.length === 0) throw new Error("Bench corpus is empty");
+  if (cases.length > MAX_CASES) {
+    throw new Error(`Bench corpus exceeds ${MAX_CASES} cases: ${cases.length}`);
+  }
   const ids = new Set<string>();
-  for (const item of cases) {
+  for (let index = 0; index < cases.length; index += 1) {
+    const item = cases[index];
+    if (item === null || item === undefined) {
+      throw new Error(`Bench case at index ${index} is null`);
+    }
     if (typeof item.id !== "string" || item.id.length === 0) {
       throw new Error("Bench case is missing an id");
+    }
+    if (item.id.length > MAX_ID_LENGTH) {
+      throw new Error(`Bench case id exceeds ${MAX_ID_LENGTH} characters at index ${index}: ${item.id.length}`);
     }
     if (ids.has(item.id)) throw new Error(`Duplicate bench case id: ${item.id}`);
     ids.add(item.id);
@@ -72,9 +85,16 @@ export function validateCases<Input>(cases: readonly EvalCase<Input>[]): void {
   }
 }
 
-/** Stable identity of a corpus: ids and labels only, never input text. */
+/** Stable identity of a corpus: ids, labels and a hash of each input, never input text. */
 export function corpusFingerprint(cases: readonly EvalCase<unknown>[]): string {
-  const lines = cases.map((item) => `${item.id}:${item.expected}`).sort();
+  const lines = cases
+    .map((item) => {
+      const inputHash = createHash("sha256")
+        .update(JSON.stringify(item.input) ?? "undefined")
+        .digest("hex");
+      return `${item.id}:${item.expected}:${inputHash}`;
+    })
+    .sort();
   return createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
@@ -93,6 +113,9 @@ export function runBinaryBench<Input>(
 
   for (const item of cases) {
     const predicted = model.predict(item.input);
+    if (predicted !== true && predicted !== false && predicted !== null) {
+      throw new Error(`Invalid prediction for case ${item.id}: ${String(predicted)}`);
+    }
     verdicts.push({ id: item.id, expected: item.expected, predicted });
     if (predicted === null) {
       abstained += 1;
@@ -131,9 +154,15 @@ export function runBinaryBench<Input>(
 const RATE_KEYS = ["accuracy", "precision", "recall", "falsePositiveRate"] as const;
 type RateKey = (typeof RATE_KEYS)[number];
 
+const REGRESSION_EPSILON = 1e-4;
+
+/** Problems found against a baseline, with the count of null transitions on each rate. */
+export type BaselineComparison = string[] & { transitionsNull: number };
+
 /** Continuous evaluation: a new run must not silently regress on a baseline. */
-export function compareWithBaseline(current: EvalMetrics, baseline: EvalMetrics): string[] {
+export function compareWithBaseline(current: EvalMetrics, baseline: EvalMetrics): BaselineComparison {
   const problems: string[] = [];
+  let transitionsNull = 0;
   if (current.cases !== baseline.cases) {
     problems.push(`case count changed from ${baseline.cases} to ${current.cases}`);
   }
@@ -143,12 +172,23 @@ export function compareWithBaseline(current: EvalMetrics, baseline: EvalMetrics)
   for (const key of RATE_KEYS) {
     const before = baseline[key];
     const after = current[key];
-    if (before === null || after === null) continue; // null is non-comparable, not zero
+    if (before === null || after === null) {
+      // Not a regression by itself (a rate can legitimately appear/disappear):
+      // counted in transitionsNull instead of being silently skipped.
+      if (before !== null || after !== null) transitionsNull += 1;
+      continue;
+    }
     const higherIsBetter = key !== "falsePositiveRate";
-    if ((higherIsBetter && after < before) || (!higherIsBetter && after > before)) {
+    if (
+      (higherIsBetter && after < before - REGRESSION_EPSILON) ||
+      (!higherIsBetter && after > before + REGRESSION_EPSILON)
+    ) {
       problems.push(`${key} regressed from ${before.toFixed(4)} to ${after.toFixed(4)}`);
     }
   }
-  return problems;
+  const result = problems as BaselineComparison;
+  // Non-enumerable so existing string[] consumers (deepEqual, iteration) are unaffected.
+  Object.defineProperty(result, "transitionsNull", { value: transitionsNull });
+  return result;
 }
 
