@@ -52,11 +52,14 @@ export function installIdentityResolution(app: FastifyInstance): void {
       try { apiKey = await resolveApiKey(req); }
       catch (erreur) { if (!session) throw erreur; }
     }
-    if (apiKey) {
-      req.apiKey = apiKey;
-      req.user ??= apiKey.owner;
-    } else if (session) {
+    if (apiKey) req.apiKey = apiKey;
+    // Session prioritaire (précédence bearer > cookie > clé, documentée dans
+    // middleware/auth.ts) : resolveUser ne pose jamais req.user, donc un
+    // `??= apiKey.owner` laissait une clé valide écraser la session.
+    if (session) {
       req.user = session;
+    } else if (apiKey) {
+      req.user = apiKey.owner;
     }
   });
 }
