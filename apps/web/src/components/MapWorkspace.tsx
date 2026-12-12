@@ -167,6 +167,9 @@ export default function MapWorkspace({
 }: MapWorkspaceProps) {
   const requestedPanel: MapWorkspacePanel = initialPanel && VALID_PANELS.includes(initialPanel) ? initialPanel : "carte";
   const [panel, setPanel] = useState<MapWorkspacePanel>(requestedPanel);
+  const [sideOpen, setSideOpen] = useState<boolean>(
+    requestedPanel === "regional" || requestedPanel === "couverture" || requestedPanel === "affected",
+  );
   const tab: WorkspaceTab = panel === "graph" || panel === "attributions"
     ? "graphe"
     : panel === "directory" ? "organisations" : "carte";
@@ -176,6 +179,9 @@ export default function MapWorkspace({
   // clic local, et sans renvoyer d'événement au shell.
   useEffect(() => {
     setPanel((prev) => (prev === requestedPanel ? prev : requestedPanel));
+    if (requestedPanel === "regional" || requestedPanel === "couverture" || requestedPanel === "affected") {
+      setSideOpen(true);
+    }
   }, [requestedPanel]);
 
   const selectPanel = useCallback((next: MapWorkspacePanel) => {
@@ -234,8 +240,33 @@ export default function MapWorkspace({
               type="button"
               className="map-workspace__search"
               aria-controls="map-workspace-side"
-              aria-expanded={panel === "affected"}
-              onClick={() => selectPanel(panel === "affected" ? "regional" : "affected")}
+              aria-expanded={sideOpen}
+              onClick={() => {
+                if (sideOpen && panel !== "affected") {
+                  setSideOpen(false);
+                  selectPanel("carte");
+                } else {
+                  setSideOpen(true);
+                  selectPanel("regional");
+                }
+              }}
+            >
+              {sideOpen ? "Masquer stats NA" : "Stats NA"}
+            </button>
+            <button
+              type="button"
+              className="map-workspace__search"
+              aria-controls="map-workspace-side"
+              aria-expanded={sideOpen && panel === "affected"}
+              onClick={() => {
+                if (sideOpen && panel === "affected") {
+                  setSideOpen(false);
+                  selectPanel("carte");
+                } else {
+                  setSideOpen(true);
+                  selectPanel("affected");
+                }
+              }}
             >
               <span aria-hidden="true">⌕</span> Suis-je concerné ?
             </button>
@@ -256,7 +287,7 @@ export default function MapWorkspace({
       </header>
 
       {tab === "carte" ? (
-        <Card variant="transparent" padding={0} className="map-workspace__carte">
+        <Card variant="transparent" padding={0} className="map-workspace__carte" data-side={sideOpen ? "open" : "closed"}>
           <Card variant="transparent" padding={0} className="map-workspace__stage">
             <Map3D
               orgs={orgs}
@@ -279,6 +310,7 @@ export default function MapWorkspace({
             <MapLegend families={legendFamilies} />
           </Card>
 
+          {sideOpen ? (
           <aside className="map-workspace__side" id="map-workspace-side">
             <SegmentedControl
               label="Panneau régional"
@@ -316,6 +348,7 @@ export default function MapWorkspace({
               />
             )}
           </aside>
+          ) : null}
         </Card>
       ) : null}
 
