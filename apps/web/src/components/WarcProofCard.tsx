@@ -15,7 +15,10 @@ export default function WarcProofCard() {
   useEffect(() => {
     const controller = new AbortController();
     api.warcProofs(controller.signal)
-      .then(setStats)
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setStats(next);
+      })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) setError(String(reason));
       });
