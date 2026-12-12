@@ -17,8 +17,14 @@ const RegisterBody = z.strictObject({
 
 const LoginBody = z.strictObject({
   email: z.string().trim().toLowerCase().pipe(z.email()),
-  password: z.string().min(1),
+  // Même borne que RegisterBody : aucun mot de passe créé via l'API ne peut
+  // dépasser 1000 caractères, un login plus long ne peut donc jamais matcher.
+  password: z.string().min(1).max(1000),
 });
+
+// Hash factice au format de `hashPassword` (sel 16 o, dérivé 64 o en hex) :
+// vérifier contre lui coûte le même scrypt que pour un vrai compte.
+const DUMMY_PASSWORD_HASH = `scrypt$${"0".repeat(32)}$${"0".repeat(128)}`;
 
 const EmptyBody = z.strictObject({});
 
@@ -71,7 +77,11 @@ export default async function (app: FastifyInstance) {
       [email]
     );
     const row = r.rows[0];
-    if (!row || !(await verifyPassword(password, row.password_hash))) {
+    // Toujours vérifier, même sans compte : le court-circuit précédent
+    // épargnait le scrypt (~35 ms) pour un e-mail inconnu, ce qui énumérait
+    // les comptes par temporisation malgré le même message.
+    const passwordOk = await verifyPassword(password, row?.password_hash ?? DUMMY_PASSWORD_HASH);
+    if (!row || !passwordOk) {
       throw unauthorized("invalid credentials");
     }
     const token = newToken();
