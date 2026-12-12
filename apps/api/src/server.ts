@@ -17,7 +17,7 @@ import { runHermesCollector } from "./collectors/hermes.collector.js";
 import { runQuarantineCollector } from "./collectors/quarantine.collector.js";
 import { promoteMatches } from "./quarantine/promote.js";
 import { fetchResilient } from "./collectors/http.js";
-import { collectors, executerCollecteur, executerPlan, planifierCycle } from "./collectors/index.js";
+import { collectors, constaterEchec, constaterSucces, executerCollecteur, executerPlan, planifierCycle } from "./collectors/index.js";
 import { enregistrerCycleCollecte } from "./collecte/supervision.js";
 import { ecrireEvenementCollecteur, estRejetLigneIngestion, type ResultatIngestionCollecteur } from "./collecte/ingestion-collecteur.js";
 import { startLiveStream } from "./collecte/live.js";
@@ -268,6 +268,15 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 		let itemsIn = 0;
 		let itemsNew = 0;
 		let langueSkipped = 0;
+		let ecrituresTentees = 0;
+		let ecrituresRejetees = 0;
+		let dernierRejet: unknown = null;
+		// Santé différée (voir executerCollecteur) : la collecte a réussi mais
+		// le succès n'est pas encore constaté tant que l'ingestion n'a pas
+		// admis le lot. Un échec d'ingestion doit compter comme un échec —
+		// pas repartir du compteur à 0 posé trop tôt.
+		let collecteOk = false;
+		let santeConstatee = false;
 		// Le run est ouvert avant l'exécution : les événements écrits par
 		// l'orchestrateur le citent dans `evidence.run_id` (migration 206).
 		let runId: number | null = null;
@@ -275,7 +284,8 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 		const contract = new AdmissionTally();
 		try {
 			runId = await openRun(c.id);
-			const result = await executerCollecteur(c, makeContext(cursor, (m) => app.log.info(m)));
+			const result = await executerCollecteur(c, makeContext(cursor, (m) => app.log.info(m)), { santeDifferee: true });
+			collecteOk = true;
 			itemsIn = result.events.length;
 			// Le type `NormalizedEvent` n'était qu'une assertion du compilateur :
 			// les collecteurs renvoient ce qu'ils veulent à l'exécution. Le
@@ -296,6 +306,7 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
+				ecrituresTentees++;
 				let ecrit: ResultatIngestionCollecteur;
 				try {
 					ecrit = await ecrireEvenementCollecteur(event, {
@@ -312,6 +323,8 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					// contrainte ne doit pas avorter le lot (curseur bloqué,
 					// échec santé à chaque passage). Une panne infra remonte.
 					if (!estRejetLigneIngestion(e)) throw e;
+					ecrituresRejetees++;
+					dernierRejet = e;
 					const detail = e instanceof Error ? e.message : String(e);
 					app.log.warn(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${detail.slice(0, 200)}`);
 					continue;
@@ -338,6 +351,18 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					});
 				}
 			}
+			if (ecrituresTentees > 0 && ecrituresRejetees >= ecrituresTentees) {
+				const motif = dernierRejet instanceof Error ? dernierRejet.message : String(dernierRejet);
+				const err = new Error(`${ecrituresRejetees}/${ecrituresTentees} événement(s) rejeté(s) à l'ingestion — ${motif}`);
+				// Le throw fait fermer le run en 'error' par le catch externe,
+				// qui appelle constaterEchec : compteur incrémenté depuis la
+				// valeur d'avant la collecte (le succès n'a pas été constaté),
+				// last_ok_at/pret_a_collecter intacts, curseur non avancé.
+				throw err;
+			}
+			if (ecrituresRejetees > 0) {
+				app.log.warn(`collecteur ${c.id} : ${ecrituresRejetees}/${ecrituresTentees} événement(s) rejeté(s) à l'ingestion, lot toléré`);
+			}
 			// Une lacune de journal est visible et réparable ; une collecte
 			// perdue ne l'est pas. On signale, on ne bloque pas.
 			if (faits.length > 0) {
@@ -346,6 +371,11 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					app.log.warn(`[journal] ${c.id} : ${lot.consignes} fait(s) consigné(s), ${lot.lacunes} lacune(s), ${lot.erreurs.length} échec(s) — ${lot.erreurs[0]?.slice(0, 120) ?? ""}`);
 				}
 			}
+			// Ingestion admise (rejet partiel toléré ci-dessus) : seulement
+			// maintenant le succès est constaté — compteur à 0, last_ok_at,
+			// pret_a_collecter, erreurs effacées.
+			await constaterSucces(c.id, (m) => app.log.info(m));
+			santeConstatee = true;
 			const newCursor = result.cursor ?? cursor;
 			await ingestQuery("UPDATE source SET cursor=$1, last_ok_at=now() WHERE id=$2", [JSON.stringify(newCursor), c.id]);
 			await closeRun(runId, {
@@ -360,10 +390,19 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 		} catch (e: unknown) {
 			const err = e instanceof Error ? e.message : String(e);
 			app.log.error(e);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id])
-				.catch((secondaire: unknown) => {
-					app.log.error(secondaire, `collecteur ${c.id} : échec d'enregistrement de last_error`);
-				});
+			if (collecteOk && !santeConstatee) {
+				// Échec d'ingestion après une collecte réussie (rejet total
+				// inclus) : constaterEchec pose last_error et fait croître le
+				// compteur depuis sa valeur d'avant la collecte — le seuil
+				// « morte » reste atteignable. Si la collecte elle-même a
+				// échoué, executerCollecteur l'a déjà appelé.
+				await constaterEchec(c.id, e, (m) => app.log.info(m));
+			} else {
+				await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id])
+					.catch((secondaire: unknown) => {
+						app.log.error(secondaire, `collecteur ${c.id} : échec d'enregistrement de last_error`);
+					});
+			}
 			if (runId !== null) {
 				await closeRun(runId, {
 					status: "error",
