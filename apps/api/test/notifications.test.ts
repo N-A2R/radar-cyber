@@ -429,3 +429,15 @@ test("sendSmtpEmail rejects addresses that could inject SMTP headers", async () 
     /invalid SMTP address/,
   );
 });
+
+test("une base d'URL non http(s) n'est jamais publiée dans le lien ni le RSS", () => {
+  const alert = {
+    id: 43, severity: 4, org_name: "Org test", title: "Titre", event_title: "Événement",
+    family: "ransomware", observed_at: "2026-11-22T00:00:00Z",
+    source_url: null, url_orientation: null, actions: null, lien_verifie_le: null,
+  };
+  const message = buildNotificationMessage(alert, "javascript:alert(1)//x");
+  assert.equal((message.payload.alert as Record<string, unknown>).link, null);
+  const xml = buildRssFeed([alert], { webBaseUrl: "javascript:alert(1)" });
+  assert.ok(!xml.includes("javascript:"), "le schéma dangereux n'atteint pas le flux");
+});

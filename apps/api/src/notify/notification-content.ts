@@ -43,6 +43,27 @@ export function sanitizeText(input: string | null | undefined, maxLength = 160):
     .slice(0, maxLength);
 }
 
+/**
+ * Base d'URL validée comme un lien publié : http(s) seulement, sans
+ * identifiants, requête ni fragment. Toute autre valeur (javascript:, data:)
+ * est écartée plutôt que propagée dans un message ou un flux RSS.
+ */
+function safeBaseUrl(value: string | undefined): string | null {
+  const brut = value?.trim();
+  if (!brut) return null;
+  try {
+    const url = new URL(brut);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    url.search = "";
+    url.hash = "";
+    url.username = "";
+    url.password = "";
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
 /** Keep a link safe to publish: http(s) only, no query string or fragment. */
 export function safeLink(alert: MessageAlert, webBaseUrl?: string): string | null {
   const candidate = alert.source_url?.trim();
@@ -60,7 +81,7 @@ export function safeLink(alert: MessageAlert, webBaseUrl?: string): string | nul
       // An invalid source link is simply omitted.
     }
   }
-  const base = webBaseUrl?.trim().replace(/\/+$/, "");
+  const base = safeBaseUrl(webBaseUrl);
   return base ? `${base}/alerts/${alert.id}` : null;
 }
 
@@ -121,7 +142,7 @@ export function buildRssFeed(
   alerts: readonly NotificationAlert[],
   options: { webBaseUrl?: string; generatedAt?: Date } = {},
 ): string {
-  const base = options.webBaseUrl?.trim().replace(/\/+$/, "");
+  const base = safeBaseUrl(options.webBaseUrl) ?? undefined;
   const home = base ?? "https://radar.local/alerts";
   const items = alerts.map((alert) => {
     const message = buildNotificationMessage(alert, base);
