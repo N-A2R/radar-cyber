@@ -13,11 +13,12 @@ import { requireAuth } from "../middleware/auth.js";
 export const CreateKeyBody = z.object({
   name: z.string().trim().min(1).max(80),
   scope: z.enum(["read", "write"]).default("read"),
-  quota: z.number().int().min(0).max(10_000).default(60),
+  // min(1) : consumeApiKey exige quota > 0, un quota 0 ne produirait que des 429 permanents.
+  quota: z.number().int().min(1).max(10_000).default(60),
 }).strict();
 
 export const KeyIdParams = z.object({
-  id: z.coerce.number().int().positive(),
+  id: z.coerce.number().int().positive().max(2147483647),
 });
 
 type KeyRow = {
@@ -72,7 +73,7 @@ export default async function keysRoute(app: FastifyInstance) {
 
   app.get("/keys", { preHandler: sessionOnly }, async (req) => {
     const r = await query<KeyRow>(
-      "SELECT * FROM api_key WHERE user_id = $1 ORDER BY id DESC",
+      "SELECT * FROM api_key WHERE user_id = $1 ORDER BY id DESC LIMIT 100",
       [req.user!.id],
     );
     return { keys: r.rows.map(publicKey) };
