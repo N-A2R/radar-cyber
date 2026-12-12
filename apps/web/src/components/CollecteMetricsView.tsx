@@ -40,19 +40,27 @@ export default function CollecteMetricsView({ metrics, loading = false, error = 
   }
 
   const { resume } = metrics;
+  // Sans cycle sur la fenêtre, l'API renvoie 0 pour les moyennes/maxima
+  // (COALESCE) : ce sont des non-mesures, pas des durées de 0 ms.
+  const aucunCycle = resume.cycles === 0;
   const chiffres: { label: string; value: string; note: string }[] = [
     { label: "cycles / 24 h", value: formatNumber(resume.cycles), note: `dont ${formatNumber(resume.cyclesEchoues)} échoué(s)` },
-    { label: "durée moyenne", value: duree(resume.dureeMoyenneMs), note: `max ${duree(resume.dureeMaxMs)}` },
+    { label: "durée moyenne", value: aucunCycle ? "—" : duree(resume.dureeMoyenneMs), note: aucunCycle ? "aucun cycle sur 24 h" : `max ${duree(resume.dureeMaxMs)}` },
     { label: "sources ok", value: formatNumber(resume.sourcesOk), note: "runs réussis cumulés" },
     { label: "sources en erreur", value: formatNumber(resume.sourcesError), note: "runs en échec cumulés" },
     { label: "éléments collectés", value: formatNumber(resume.itemsIn), note: `${formatNumber(resume.itemsNew)} nouveau(x)` },
-    { label: "mémoire max", value: megabytes(resume.memoireMaxOctets), note: "RSS du processus API" },
+    { label: "mémoire max", value: aucunCycle ? "—" : megabytes(resume.memoireMaxOctets), note: aucunCycle ? "aucun cycle sur 24 h" : "RSS du processus API" },
   ];
 
   return (
     <section className="health-detail" aria-label="supervision de la collecte">
       <header>
         <h2>supervision de la collecte</h2>
+        {error ? (
+          <p role="alert" className="health-detail__legend">
+            supervision périmée : {error} — chiffres conservés du dernier passage réussi
+          </p>
+        ) : null}
         <p>
           historique des cycles · {formatDate(metrics.generatedAt)} · fenêtre {metrics.fenetreHeures} h
         </p>
