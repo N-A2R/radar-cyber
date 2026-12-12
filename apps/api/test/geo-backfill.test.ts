@@ -32,6 +32,11 @@ describe("commune index", () => {
     assert.equal(normalizeCommuneName("Angoulême"), "angouleme");
   });
 
+  it("traite les ligatures œ/æ comme leur expansion", () => {
+    assert.equal(normalizeCommuneName("Sallebœuf"), normalizeCommuneName("SALLEBOEUF"));
+    assert.equal(normalizeCommuneName("Cæn"), "caen");
+  });
+
   it("accepts an in-region coordinate and rejects an out-of-region one", () => {
     assert.equal(isNaCoordinate(44.8378, -0.5792), true);
     assert.equal(isNaCoordinate(48.8566, 2.3522), false);

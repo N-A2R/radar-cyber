@@ -171,8 +171,12 @@ export async function backfillOrgGeo(
       if (updated < remaining) break;
     }
   } finally {
-    await client.query("DROP TABLE IF EXISTS pg_temp.geo_backfill_pairs");
-    client.release();
+    // Le client doit toujours être rendu, même si le DROP échoue.
+    try {
+      await client.query("DROP TABLE IF EXISTS pg_temp.geo_backfill_pairs");
+    } finally {
+      client.release();
+    }
   }
 
   log(
