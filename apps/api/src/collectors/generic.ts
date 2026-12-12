@@ -77,11 +77,22 @@ type SourceRow = {
  * source cassée — et le chantier 15 n'a rien à se mettre sous la dent.
  */
 type IngestResult = {
+  /** Items réellement traités (après cap) : `added + skipped = items`. */
   items: number;
   added: number;
   skipped: number;
+  /** Items écartés par le cap avant traitement ; total du flux = items + tronques. */
+  tronques?: number;
   rejected?: Record<string, number>;
 };
+
+/** Plafond d'items narratifs traités par collecte (flux massivement gonflés). */
+export const MAX_NARRATIVE_ITEMS = 5000;
+
+/** Pur : borne `items` au cap et compte les tronqués, pour un retour réconciliable. */
+export function bornerItemsNarratifs<T>(items: readonly T[], cap: number = MAX_NARRATIVE_ITEMS): { traites: T[]; tronques: number } {
+  return { traites: items.slice(0, cap), tronques: Math.max(0, items.length - cap) };
+}
 
 /** Fusionne deux tableaux de motifs sans écraser les compteurs. */
 function fusionnerMotifs(a: Record<string, number> | undefined, b: Record<string, number> | undefined): Record<string, number> | undefined {
@@ -883,14 +894,14 @@ async function ingestNarrative(
 
   // Plafond aligné sur les autres parseurs bornés (parsers/formats.ts) :
   // sans lui, un flux massivement gonflé impose un INSERT séquentiel par item.
-  const MAX_ITEMS = 5000;
-  if (items.length > MAX_ITEMS) {
-    runLog?.(`[collect] ${source.id} : ${items.length} item(s) reçu(s), tronqués à ${MAX_ITEMS} (-${items.length - MAX_ITEMS})`);
+  const { traites, tronques } = bornerItemsNarratifs(items);
+  if (tronques > 0) {
+    runLog?.(`[collect] ${source.id} : ${items.length} item(s) reçu(s), tronqués à ${MAX_NARRATIVE_ITEMS} (-${tronques})`);
   }
-  for (const item of items.slice(0, MAX_ITEMS)) {
+  for (const item of traites) {
     const title = decodeEntities(explicitOr(item, parser.titleField, TITLE_FIELDS)).slice(0, 400);
     const summary = decodeEntities(explicitOr(item, parser.summaryField, SUMMARY_FIELDS)).slice(0, 2000);
-    if (!title) continue;
+    if (!title) { skipped++; continue; }
     const langue = languageVerdict(title, summary, allowedLanguages);
     if (!langue.keep) {
       const motif = `langue_${langue.language}`;
@@ -1073,7 +1084,7 @@ async function ingestNarrative(
         event.observedAt ?? fetchedAt.toISOString(), fetchedAt.toISOString(), langue.language,
         pertinence.score, pertinence.rule, localPress ? source.department : null]
     );
-    if (r.rows[0]?.inserted) added++;
+    if (r.rows[0]?.inserted) added++; else skipped++;
     faits.push({
       kind: orgId !== null ? "event.rattachement" : "match.decided",
       subject: dedupKey,
@@ -1116,7 +1127,7 @@ async function ingestNarrative(
     Object.keys(rejectedBy).length > 0 ? rejectedBy : undefined,
     Object.keys(menuRejected).length > 0 ? menuRejected : undefined,
   );
-  return { items: items.length, added, skipped, ...(motifs !== undefined ? { rejected: motifs } : {}) };
+  return { items: traites.length, tronques, added, skipped, ...(motifs !== undefined ? { rejected: motifs } : {}) };
 }
 
 /**
