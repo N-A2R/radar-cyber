@@ -13,7 +13,7 @@
  * --max-pages=N      : pages max par requête API (25 résultats/page, défaut 10).
  */
 import { closePools, ingestQuery } from "../apps/api/src/db.js";
-import { fetchBorne } from "./sirene-commun.mts";
+import { fetchBorne, normaliserSiren } from "./sirene-commun.mts";
 
 const DEFAULT_DEPTS = ["16", "17", "19", "23", "24", "33", "40", "47", "64", "79", "86", "87"];
 const API_BASE = "https://recherche-entreprises.api.gouv.fr/search";
@@ -209,9 +209,11 @@ async function main(): Promise<void> {
         }
 
         // Dédup intra-lot : même slug, même nom normalisé ou même SIREN déjà
-        // vu dans ce passage ne compte qu'une fois.
+        // vu dans ce passage ne compte qu'une fois. Un SIREN vide ou mal formé
+        // ne dédoublonne jamais : il ne prouve aucune identité.
+        const siren = normaliserSiren(r.siren);
         const dupExisting = existing.slugs.has(slug) || existing.names.has(nname);
-        const dupSeen = seenSlugs.has(slug) || seenNames.has(nname) || seenSirens.has(r.siren);
+        const dupSeen = seenSlugs.has(slug) || seenNames.has(nname) || (siren !== null && seenSirens.has(siren));
         if (dupExisting || dupSeen) {
           stats.deja_presentes++;
           continue;
@@ -221,7 +223,7 @@ async function main(): Promise<void> {
         stats.par_naf[rule.code] = (stats.par_naf[rule.code] ?? 0) + 1;
         seenSlugs.add(slug);
         seenNames.add(nname);
-        seenSirens.add(r.siren);
+        if (siren !== null) seenSirens.add(siren);
 
         const city = (r.siege?.libelle_commune ?? r.siege?.commune ?? "").trim() || null;
         const cp = (r.siege?.code_postal ?? "").trim() || null;
