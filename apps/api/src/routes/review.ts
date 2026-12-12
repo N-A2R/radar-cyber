@@ -27,7 +27,9 @@ import { parseBody, invalidBody } from "./body-validation.js";
 export const QueueQuery = z.object({
 	limit: z.coerce.number().int().min(1).max(200).default(50),
 	page: z.coerce.number().int().min(0).default(0),
-	offset: z.coerce.number().int().min(0).optional(),
+	// Borne alignée sur journal.ts : un OFFSET énorme est refusé en 400, pas
+	// exécuté par la base.
+	offset: z.coerce.number().int().min(0).max(10_000_000).optional(),
 	cursor: z.coerce.number().int().positive().optional(),
 	bucket: z.enum(["chaud", "tiede", "froid"]).optional(),
 	q: z.string().trim().max(200).optional(),
