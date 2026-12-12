@@ -457,7 +457,20 @@ export const collector: Collector = {
 		if (entrees.length === 0) throw new Error("manifeste MISP CERT-FR vide ou illisible");
 		const bodies: Record<string, unknown> = {};
 		const illisibles: string[] = [];
-		for (const entree of entrees.slice(0, MAX_EVENTS)) {
+		// Deadline globale du lot : la borne aval borne chaque fetch à 20 s
+		// (collectors/http.ts), mais rien ne bornait le nombre total de fetches.
+		// Budget total = 6 × cette borne, vérifié entre chaque fetch ; le lot
+		// déjà récupéré est conservé tel quel quand le budget est dépassé.
+		const deadline = ctx.now().getTime() + 6 * 20_000;
+		const aLire = entrees.slice(0, MAX_EVENTS);
+		for (const [index, entree] of aLire.entries()) {
+			if (ctx.now().getTime() >= deadline) {
+				ctx.log(
+					`certfr_misp : deadline de run dépassée — lot tronqué après ${index}/${aLire.length} événements ` +
+					`(${Object.keys(bodies).length} lus, ${illisibles.length} illisibles), lot partiel conservé`,
+				);
+				break;
+			}
 			try {
 				bodies[entree.uuid] = await ctx.fetchJson<unknown>(urlEvenementMisp(entree.uuid));
 			} catch (error) {
