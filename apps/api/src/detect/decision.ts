@@ -102,15 +102,66 @@ export function decisionApiKey(): string | null {
 	return keys[preferred % keys.length] ?? null;
 }
 
+/** Durée `Retry-After` (secondes ou date HTTP) en ms, ou `null` si absente/invalide. */
+function retryAfterMs(res: Response): number | null {
+	try {
+		const raw = res.headers?.get?.("retry-after")?.trim();
+		if (!raw) return null;
+		const seconds = Number(raw);
+		if (Number.isFinite(seconds)) return seconds * 1000;
+		const date = Date.parse(raw);
+		return Number.isFinite(date) ? date - now() : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Congé d'une clé fautive : `Retry-After` quand présent, toujours borné par `cooldownMs`. */
+function cooldownDuration(res?: Response): number {
+	const retryAfter = res ? retryAfterMs(res) : null;
+	if (retryAfter === null || !Number.isFinite(retryAfter)) return cooldownMs;
+	return Math.min(Math.max(0, retryAfter), cooldownMs);
+}
+
+/** Libère le corps d'une réponse d'erreur avant de passer à la clé suivante. */
+async function drainBody(res: Response): Promise<void> {
+	try {
+		if (typeof res.text === "function") await res.text();
+	} catch {
+		// Corps illisible : rien à libérer, l'échec est déjà classé.
+	}
+}
+
+/** Vrai si le payload contient au moins un `choice` parsable (chaîne non vide). */
+function hasParsableChoice(payload: unknown): boolean {
+	if (!payload || typeof payload !== "object" || !("answers" in payload)) return false;
+	const answers = payload.answers;
+	if (!answers || typeof answers !== "object") return false;
+	return Object.values(answers).some(
+		(answer) =>
+			answer !== null &&
+			typeof answer === "object" &&
+			"choice" in answer &&
+			typeof answer.choice === "string" &&
+			answer.choice.trim().length > 0,
+	);
+}
+
 /**
  * Pose une question typée au modèle de décision.
  *
- * Essaie les clés une par une, quelle que soit la cause de l'échec (429,
- * 401/403, 5xx, réseau, JSON inexploitable). Rend `null` si aucune clé ne
- * fournit de réponse exploitable ; la signature publique reste inchangée.
+ * Essaie les clés une par une. Seuls les échecs transitoires (429, 5xx,
+ * réseau, timeout) mettent la clé en congé — borné par `Retry-After` quand
+ * il est présent. Les échecs définitifs (400/401/403, autres 4xx) et le JSON
+ * invalide abandonnent la clé pour cet appel uniquement, sans congé, et sont
+ * journalisés sans jamais exposer la clé. `preferred` n'est promu que si la
+ * réponse servie contient un `choice` parsable. Rend `null` si aucune clé ne
+ * fournit de réponse ; la signature publique reste inchangée.
  */
 export async function askDecision(state: unknown, questions: unknown): Promise<unknown | null> {
-	const keys = decisionApiKeys();
+	// Snapshot capturé en entrée : un reconfigure concurrent ne doit ni
+	// changer les clés ni la rotation de cet appel en cours.
+	const keys = [...decisionApiKeys()];
 	if (keys.length === 0) return null;
 	// Snapshot : preferred peut bouger pendant les appels concurrents.
 	const start = preferred;
@@ -132,7 +183,11 @@ export async function askDecision(state: unknown, questions: unknown): Promise<u
 			// Le corps fait partie de la course : des headers reçus ne suffisent
 			// pas, `res.json()` peut pendre si le corps ne se résout jamais.
 			const outcome = await Promise.race([
-				(async (): Promise<{ ok: true; payload: unknown } | { ok: false }> => {
+				(async (): Promise<
+					| { ok: true; payload: unknown }
+					| { ok: false; res: Response }
+					| { ok: false; jsonInvalide: true }
+				> => {
 					const res = await transport(ENDPOINT, {
 						method: "POST",
 						signal: controller.signal,
@@ -142,19 +197,37 @@ export async function askDecision(state: unknown, questions: unknown): Promise<u
 						},
 						body: JSON.stringify({ model: MODEL, state, questions }),
 					});
-					if (!res.ok) return { ok: false };
-					return { ok: true, payload: await res.json() };
+					if (!res.ok) {
+						await drainBody(res);
+						return { ok: false, res };
+					}
+					try {
+						return { ok: true, payload: await res.json() };
+					} catch {
+						// JSON invalide sur une clé saine : pas de congé global, on
+						// abandonne cette clé pour cet appel et on essaie la suivante.
+						return { ok: false, jsonInvalide: true };
+					}
 				})(),
 				deadline,
 			]);
 			if (!outcome.ok) {
-				cooldownUntil.set(key, now() + cooldownMs);
+				if ("res" in outcome) {
+					if (outcome.res.status === 429 || outcome.res.status >= 500) {
+						cooldownUntil.set(key, now() + cooldownDuration(outcome.res));
+					} else {
+						console.warn(`decision: clé ${index} abandonnée pour cet appel (HTTP ${outcome.res.status}, sans congé)`);
+					}
+				} else {
+					console.warn(`decision: clé ${index} abandonnée pour cet appel (JSON invalide, sans congé)`);
+				}
 				continue;
 			}
 			cooldownUntil.delete(key);
-			preferred = index;
+			if (hasParsableChoice(outcome.payload)) preferred = index;
 			return outcome.payload;
 		} catch {
+			// Réseau / timeout (AbortError) : échec transitoire, congé de la clé.
 			cooldownUntil.set(key, now() + cooldownMs);
 		} finally {
 			clearTimeout(timer);
