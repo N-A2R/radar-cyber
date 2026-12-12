@@ -60,7 +60,10 @@ export interface FetchOptions {
 
 /** The queue and the feed share the scope filter but not their ordering. */
 export async function fetchNotificationAlerts(options: FetchOptions = {}): Promise<NotificationAlert[]> {
-  const limit = options.limit ?? 50;
+  // Même garde que selectNewAlerts (alert-feed.ts) : entier borné, valeur non
+  // finie → défaut. Sans elle, limit=NaN ou négatif partait tel quel en LIMIT.
+  const demande = options.limit ?? 50;
+  const limit = Number.isFinite(demande) ? Math.min(1000, Math.max(1, Math.trunc(demande))) : 50;
   const pendingOnly = options.pendingOnly ?? true;
   const pendingClause = pendingOnly
     ? `   AND a.status = 'open'
