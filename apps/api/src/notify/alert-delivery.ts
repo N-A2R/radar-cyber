@@ -296,15 +296,16 @@ async function sendTelegram(
   if (!res.ok) {
     throw new Error(`telegram HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
   }
-  // Telegram peut répondre 200 avec ok=false.
+  // Telegram peut répondre 200 avec ok=false — et un 200 non-JSON (portail
+  // captif, proxy) ne prouve aucune livraison : seul ok=true fait foi.
   let json: { ok?: boolean; description?: string } | null = null;
   try {
     json = body ? (JSON.parse(body) as { ok?: boolean; description?: string }) : null;
   } catch {
     json = null;
   }
-  if (json && json.ok === false) {
-    throw new Error(`telegram: ${json.description ?? "réponse invalide"}`);
+  if (!json || json.ok !== true) {
+    throw new Error(`telegram: ${json?.description ?? "réponse invalide (ok absent)"}`);
   }
 }
 
@@ -397,44 +398,60 @@ export async function deliverPendingAlerts(
       let telegramOk = Boolean(alert.telegram_delivered_at);
       let emailOk = Boolean(alert.email_delivered_at);
       let interrupted = false;
+      // Un canal en échec n'empêche pas les autres : les horodatages sont par
+      // canal, et la première erreur est rejouée après la boucle pour passer
+      // par le chemin markFailed (retry/abandon).
+      let channelError: string | null = null;
       if (cfg.webhookUrl && !webhookOk) {
         if (!(await alertStillOpen(alert.id))) {
           interrupted = true;
         } else {
-          await sendWebhook(cfg.webhookUrl, msg.payload, cfg.webhookSecret ?? "", cfg.webhookTimeoutMs);
-          webhookOk = true;
-          await markChannelDelivered(alert.id, "webhook");
+          try {
+            await sendWebhook(cfg.webhookUrl, msg.payload, cfg.webhookSecret ?? "", cfg.webhookTimeoutMs);
+            await markChannelDelivered(alert.id, "webhook");
+            webhookOk = true;
+          } catch (err) {
+            channelError ??= truncateError(err);
+          }
         }
       }
       if (cfg.telegramBotToken && cfg.telegramChatId && !telegramOk) {
         if (!(await alertStillOpen(alert.id))) {
           interrupted = true;
         } else {
-          await sendTelegram(cfg.telegramBotToken, cfg.telegramChatId, msg.text, cfg.webhookTimeoutMs);
-          telegramOk = true;
-          await markChannelDelivered(alert.id, "telegram");
+          try {
+            await sendTelegram(cfg.telegramBotToken, cfg.telegramChatId, msg.text, cfg.webhookTimeoutMs);
+            await markChannelDelivered(alert.id, "telegram");
+            telegramOk = true;
+          } catch (err) {
+            channelError ??= truncateError(err);
+          }
         }
       }
       if (isEmailConfigured(cfg) && !emailOk) {
         if (!(await alertStillOpen(alert.id))) {
           interrupted = true;
         } else {
-          await sendSmtpEmail(
-            {
-              host: cfg.emailHost as string,
-              port: cfg.emailPort ?? 25,
-              from: cfg.emailFrom as string,
-              to: cfg.emailTo as string,
-              user: cfg.emailUser,
-              password: cfg.emailPassword,
-              secure: cfg.emailSecure,
-              timeoutMs: cfg.emailTimeoutMs,
-            },
-            msg.subject,
-            msg.text,
-          );
-          emailOk = true;
-          await markChannelDelivered(alert.id, "email");
+          try {
+            await sendSmtpEmail(
+              {
+                host: cfg.emailHost as string,
+                port: cfg.emailPort ?? 25,
+                from: cfg.emailFrom as string,
+                to: cfg.emailTo as string,
+                user: cfg.emailUser,
+                password: cfg.emailPassword,
+                secure: cfg.emailSecure,
+                timeoutMs: cfg.emailTimeoutMs,
+              },
+              msg.subject,
+              msg.text,
+            );
+            await markChannelDelivered(alert.id, "email");
+            emailOk = true;
+          } catch (err) {
+            channelError ??= truncateError(err);
+          }
         }
       }
       if (interrupted) {
@@ -442,6 +459,7 @@ export async function deliverPendingAlerts(
         result.failed++;
         continue;
       }
+      if (channelError) throw new Error(channelError);
       const allOk =
         (cfg.webhookUrl ? webhookOk : true) &&
         (cfg.telegramBotToken && cfg.telegramChatId ? telegramOk : true) &&
