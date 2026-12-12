@@ -281,3 +281,25 @@ test("an update that stays outside Nouvelle-Aquitaine writes no admission fact",
   );
   assert.equal(rows.length, 0);
 });
+
+test("une date d'observation invalide n'est pas une chaîne complète", () => {
+  const chain = evaluateCustody(event(BACKFILL_SUBJECT, true) && { ...event(BACKFILL_SUBJECT), observedAt: "not-a-date" }, [fact()]);
+  assert.equal(chain.complete, false);
+  assert.ok(chain.missing.includes("observation-time-missing"));
+  assert.equal(chain.observedAt, null);
+});
+
+test("la complétude exige un même fait d'admission complet (acteur, horloge, preuve)", () => {
+  const chain = evaluateCustody(event(BACKFILL_SUBJECT), [
+    fact({ actor: "collecteur:x", recordedAt: null, payload: {} }),
+    fact({ actor: "", recordedAt: "2026-11-20T10:01:00.000Z", payload: { sourceUrl: PROOF_URL } }),
+  ]);
+  assert.equal(chain.complete, false);
+  assert.ok(chain.missing.includes("admission-fact-incomplete"));
+});
+
+test("une preuve faite d'espaces ne compte pas", () => {
+  const chain = evaluateCustody(event(BACKFILL_SUBJECT), [fact({ payload: { sourceUrl: "   " } })]);
+  assert.equal(chain.complete, false);
+  assert.ok(chain.missing.includes("proof-missing"));
+});
