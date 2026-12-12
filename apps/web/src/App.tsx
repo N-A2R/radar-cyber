@@ -346,15 +346,14 @@ export default function App() {
   }, [view]);
 
   const toggleSound = useCallback(() => {
-    setSoundOn((on) => {
-      try {
-        localStorage.setItem(SOUND_KEY, on ? "0" : "1");
-      } catch {
-        // stockage refusé : le réglage reste valable pour la session
-      }
-      return !on;
-    });
-  }, []);
+    const next = !soundOn;
+    setSoundOn(next);
+    try {
+      localStorage.setItem(SOUND_KEY, next ? "1" : "0");
+    } catch {
+      // stockage refusé : le réglage reste valable pour la session
+    }
+  }, [soundOn]);
 
   // Démonstration : sans API, on fait tomber des alertes simulées pour que le
   // bandeau et le badge soient observables. Aucun réseau, aucune donnée réelle.
@@ -476,6 +475,7 @@ export default function App() {
     // l'écran. C'est exactement ce qui arrivait quand `/api/graph` dépassait
     // son `statement_timeout` — le `Promise.all` rejetait, et organisations,
     // événements et sources n'étaient jamais posés en état.
+    let annule = false;
     const load = async () => {
       const generation = ++generationRef.current;
       const isCurrent = () => generation === generationRef.current;
@@ -492,6 +492,7 @@ export default function App() {
       ]);
       if (!isCurrent()) return;
       const [o, e, s, g, na, hd, hc, tg] = results;
+      if (annule) return;
       if (o.status === "fulfilled") setOrgs(o.value);
       if (e.status === "fulfilled") setEvents(e.value);
       if (o.status === "fulfilled" && e.status === "fulfilled") {
@@ -513,22 +514,20 @@ export default function App() {
       setLoading(false);
       try {
         const arcs = await loadFlows();
-        if (isCurrent()) setFlows(arcs);
+        if (!annule && isCurrent()) setFlows(arcs);
       } catch (err) {
         console.error("chargement des flux échoué", err);
       }
     };
     void load();
+    return () => { annule = true; };
   }, [loadFlows, token, reloadSignal]);
 
   // Changer le périmètre ne concerne que le fil : on relit /events et on
   // reconnecte le SSE (effet plus haut), sans toucher aux autres endpoints.
   useEffect(() => {
     if (MOCK_MODE || !token) return;
-    if (porteeInitiale.current) {
-      porteeInitiale.current = false;
-      return;
-    }
+    if (porteeRef.current === portee) return;
     porteeRef.current = portee;
     const generation = ++generationRef.current;
     const controller = new AbortController();
@@ -551,23 +550,25 @@ export default function App() {
   // ouverte, et jamais dans un onglet caché. Retour sur l'onglet : immédiat.
   useEffect(() => {
     if (MOCK_MODE || !token) return;
+    let annule = false;
     const rafraichir = () => {
       const plan = refreshPlan(
         view, pageVisible(),
         view === "map" ? urlState.mapPanel : undefined,
         view === "sources" ? urlState.sourcesTab : undefined,
       );
-      if (plan.graph) api.graph(90).then(setGraph).catch((err: unknown) => { console.error("polling graphe échoué", err); });
+      if (plan.graph) api.graph(90).then((v) => { if (!annule) setGraph(v); }).catch((err: unknown) => { console.error("polling graphe échoué", err); });
       if (plan.health) {
-        api.healthDetail().then(setHealthDetail).catch((err: unknown) => { console.error("polling état détaillé échoué", err); });
-        api.healthCauses().then(setHealthCauses).catch((err: unknown) => { console.error("polling causes des sources rouges échoué", err); });
+        api.healthDetail().then((v) => { if (!annule) setHealthDetail(v); }).catch((err: unknown) => { console.error("polling état détaillé échoué", err); });
+        api.healthCauses().then((v) => { if (!annule) setHealthCauses(v); }).catch((err: unknown) => { console.error("polling causes des sources rouges échoué", err); });
       }
-      if (plan.na) api.naOverview().then(setNaOverview).catch((err: unknown) => { console.error("polling vue NA échouée", err); });
-      if (plan.flows) loadFlows().then(setFlows).catch((err: unknown) => { console.error("polling flux échoué", err); });
+      if (plan.na) api.naOverview().then((v) => { if (!annule) setNaOverview(v); }).catch((err: unknown) => { console.error("polling vue NA échouée", err); });
+      if (plan.flows) loadFlows().then((v) => { if (!annule) setFlows(v); }).catch((err: unknown) => { console.error("polling flux échoué", err); });
     };
     const timer = setInterval(rafraichir, 30_000);
     document.addEventListener("visibilitychange", rafraichir);
     return () => {
+      annule = true;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", rafraichir);
     };
@@ -580,10 +581,12 @@ export default function App() {
       setNaFil(null);
       return;
     }
+    let annule = false;
     api
       .naEvents(urlState.naDept)
-      .then((f) => setNaFil(f))
-      .catch((err: unknown) => { console.error("chargement des événements NA échoué", err); });
+      .then((f) => { if (!annule) setNaFil(f); })
+      .catch((err: unknown) => { console.error("chargement des événements NA échoué", err); if (!annule) setNaFil(null); });
+    return () => { annule = true; };
   }, [urlState.naDept, token]);
 
   // The scrubber is populated only while the Carte panneau is open. In mock
