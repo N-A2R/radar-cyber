@@ -595,7 +595,10 @@ function parseJsonItems(body: string, parser: Record<string, unknown>, onParseEr
   let data: unknown;
   try { data = JSON.parse(body); } catch (error) {
     // Un journal en panne ne doit pas transformer le repli [] en échec.
-    try { onParseError?.(`corps JSON illisible (${body.length} o) — ${String(error).replace(/\s+/g, " ").slice(0, 120)}`); } catch { /* repli inchangé */ }
+    try {
+      if (onParseError) onParseError(`corps JSON illisible (${body.length} o) — ${String(error).replace(/\s+/g, " ").slice(0, 120)}`);
+      else runLog?.(`[collect] parse JSON impossible (${body.length} o) — ${String(error).slice(0, 120)}`);
+    } catch { /* repli inchangé */ }
     return [];
   }
   const path = String(parser.itemsPath ?? "");
@@ -874,6 +877,7 @@ async function ingestNarrative(
   try {
     sourceHost = new URL(source.url).host;
   } catch {
+    runLog?.(`[collect] ${source.id} : URL source invalide — ${source.url.slice(0, 120)}`);
     sourceHost = "";
   }
 
