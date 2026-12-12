@@ -28,12 +28,12 @@ const OUT_PATH = OUT_IDX >= 0 ? argv[OUT_IDX + 1] : null;
 
 async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSysteme> {
 	// pg Client ne supporte pas les queries concurrentes — séquentiel obligatoire.
-	async function count(table: string, where = ""): Promise<number> {
+	async function count(table: string, where = ""): Promise<number | null> {
 		try {
 			const r = await client.query(`SELECT count(*)::int AS n FROM ${table} ${where}`);
-			return r.rows[0]?.n ?? 0;
+			return r.rows[0]?.n ?? null;
 		} catch {
-			return 0;
+			return null;
 		}
 	}
 	async function single<T>(sql: string, fallback: T): Promise<T> {
@@ -66,9 +66,9 @@ async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSys
 				)
 				AND s.enabled IS NOT DISTINCT FROM true
 			`);
-			return r.rows[0]?.n ?? 0;
+			return r.rows[0]?.n ?? null;
 		} catch {
-			return 0;
+			return null;
 		}
 	})();
 
