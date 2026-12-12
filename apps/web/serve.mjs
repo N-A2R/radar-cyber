@@ -48,6 +48,17 @@ const EN_TETES_INTERDITS = new Set([
   "upgrade", "host", "content-length", "content-encoding", "te", "trailer",
 ]);
 
+/** En-têtes forwarded clients : spoofables par quiconque atteint ce proxy. */
+const EN_TETES_FORWARDED_CLIENT = new Set([
+  "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", "x-real-ip",
+]);
+
+/** Jetons nommés par `Connection` (hop-by-hop, RFC 9110 §7.6.1) : jamais relayés. */
+function jetonsConnection(valeur) {
+  const texte = Array.isArray(valeur) ? valeur.join(",") : String(valeur ?? "");
+  return texte.split(",").map((jeton) => jeton.trim().toLowerCase()).filter(Boolean);
+}
+
 /** Cible de proxy : seulement une URL http(s) explicite, sans ouvrir de relais arbitraire. */
 function cibleProxy(valeur) {
   if (!valeur) return null;
@@ -181,11 +192,21 @@ async function proxyApi(req, res, url, cible) {
     }
     morceaux.push(morceau);
   }
+  const jetonsReq = new Set(jetonsConnection(req.headers.connection));
   const enTete = {};
   for (const [cle, valeur] of Object.entries(req.headers)) {
-    if (EN_TETES_INTERDITS.has(cle.toLowerCase()) || cle.toLowerCase().startsWith("proxy-")) continue;
+    const cleMin = cle.toLowerCase();
+    if (
+      EN_TETES_INTERDITS.has(cleMin)
+      || EN_TETES_FORWARDED_CLIENT.has(cleMin)
+      || jetonsReq.has(cleMin)
+      || cleMin.startsWith("proxy-")
+    ) continue;
     if (valeur !== undefined) enTete[cle] = valeur;
   }
+  // Seul peer digne de confiance dans cette topologie edge locale : le socket TCP.
+  const pair = req.socket?.remoteAddress;
+  if (pair) enTete["x-forwarded-for"] = pair;
   const cibleUrl = new URL(cible.href);
   const prefixe = cibleUrl.pathname.replace(/\/$/, "");
   cibleUrl.pathname = `${prefixe}${url.pathname}`;
@@ -207,9 +228,12 @@ async function proxyApi(req, res, url, cible) {
       signal,
       redirect: "manual",
     });
+    const jetonsRes = new Set(jetonsConnection(reponse.headers.get("connection")));
     const sortie = {};
     for (const [cle, valeur] of reponse.headers) {
-      if (!EN_TETES_INTERDITS.has(cle.toLowerCase())) sortie[cle] = valeur;
+      const cleMin = cle.toLowerCase();
+      if (EN_TETES_INTERDITS.has(cleMin) || jetonsRes.has(cleMin)) continue;
+      sortie[cle] = valeur;
     }
     res.writeHead(reponse.status, sortie);
     if (req.method === "HEAD" || !reponse.body) {
