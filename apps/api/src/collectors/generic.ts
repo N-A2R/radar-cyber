@@ -582,7 +582,8 @@ function indicatorLines(items: Record<string, unknown>[]): string[] {
 function parseJsonItems(body: string, parser: Record<string, unknown>, onParseError?: (message: string) => void): Record<string, unknown>[] {
   let data: unknown;
   try { data = JSON.parse(body); } catch (error) {
-    onParseError?.(`corps JSON illisible (${body.length} o) — ${String(error).replace(/\s+/g, " ").slice(0, 120)}`);
+    // Un journal en panne ne doit pas transformer le repli [] en échec.
+    try { onParseError?.(`corps JSON illisible (${body.length} o) — ${String(error).replace(/\s+/g, " ").slice(0, 120)}`); } catch { /* repli inchangé */ }
     return [];
   }
   const path = String(parser.itemsPath ?? "");
