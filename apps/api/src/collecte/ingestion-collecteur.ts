@@ -93,7 +93,33 @@ export async function ecrireEvenementCollecteur(
 			event.lat ?? null, event.lon ?? null, ctx.regional, ctx.regionalMotif, ctx.langue,
 			ctx.pertinenceScore, ctx.pertinenceRule],
 	);
-	return r.rows[0] ?? { inserted_id: null, champs: null, updated_id: null };
+	// Le SELECT final du SQL ne part d'aucune table : il rend toujours une
+	// ligne, conflits normaux compris. Une absence ici est une anomalie
+	// driver/SQL, jamais un conflit : on la nomme au lieu de fabriquer un faux
+	// « aucun effet » silencieux.
+	const ligne = r.rows[0];
+	if (!ligne) {
+		throw new Error("ingestion collecteur : aucune ligne renvoyée par SQL_INGERER_EVENEMENT_COLLECTEUR");
+	}
+	return ligne;
+}
+
+/**
+ * Rejet propre à une ligne d'ingestion : contrainte PG (check 23514,
+ * foreign_key 23503, numeric hors bornes 22003, texte tronqué 22001) ou
+ * TypeError de sérialisation. Tout le reste est une panne infra.
+ */
+const CODES_REJET_LIGNE_INGESTION: Record<string, true> = {
+	"23514": true,
+	"23503": true,
+	"22003": true,
+	"22001": true,
+};
+
+export function estRejetLigneIngestion(e: unknown): boolean {
+	if (e instanceof TypeError) return true;
+	const code = (e as { code?: unknown } | null)?.code;
+	return typeof code === "string" && CODES_REJET_LIGNE_INGESTION[code] === true;
 }
 
 /** Compatibilité : 1 seulement pour une vraie insertion, 0 pour un conflit. */
