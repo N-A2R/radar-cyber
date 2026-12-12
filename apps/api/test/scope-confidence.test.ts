@@ -48,3 +48,26 @@ test("scope : Infinity/2/NaN/-1 rejetés, 0.95 retenu", async () => {
 	assert.equal(ok.confidence, 0.95);
 	assert.equal(isConfident(ok), true);
 });
+
+test("scope : seules les probabilités connues et dans [0, 1] sont auditables", async () => {
+	configureDecisionClient({
+		keys: ["key-scope-prob"],
+		fetch: async () =>
+			fakeResponse({
+				answers: {
+					scope: {
+						choice: "REGIONAL",
+						confidence: 0.5,
+						probabilities: {
+							REGIONAL: 0.6, NATIONAL: 0, MONDE: 1,
+							UNKNOWN: 0.5, __proto__x: 0.5,
+							NaN: Number.NaN, Inf: Infinity, Neg: -0.1, Trop: 1.5, Texte: "0.5",
+						},
+					},
+				},
+			}),
+	});
+	const decision = await classifyScope(TEXT);
+	assert.ok(decision);
+	assert.deepEqual(decision.probabilities, { REGIONAL: 0.6, NATIONAL: 0, MONDE: 1 });
+});

@@ -70,7 +70,15 @@ function readAnswer(payload: unknown): ScopeDecision | null {
   const probabilities: Record<string, number> = {};
   if (candidate.probabilities && typeof candidate.probabilities === "object") {
     for (const [name, value] of Object.entries(candidate.probabilities as Record<string, unknown>)) {
-      if (typeof value === "number") probabilities[name] = value;
+      // Seules les clés connues et une probabilité dans [0, 1] sont auditables.
+      if (
+        isScope(name) &&
+        typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= 0 &&
+        value <= 1
+      )
+        probabilities[name] = value;
     }
   }
   return { scope: candidate.choice, confidence, probabilities, model: "mercury-decide" };
