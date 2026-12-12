@@ -67,12 +67,19 @@ export async function storeStatements(items: OfficialStatement[]): Promise<Store
   };
   const closeAll = async (status: "ok" | "error", error?: string) => {
     for (const run of runs.values()) {
+      // Une clôture en échec laisse un run « running » : on la tente mais on
+      // consigne l'échec au lieu de le taire.
       await closeRun(run.id, {
         status,
         itemsIn: run.itemsIn,
         itemsNew: run.itemsNew,
         ...(error ? { error } : {}),
-      }).catch(() => {});
+      }).catch((closeError) => {
+        console.warn(JSON.stringify({
+          communiques: "close_run_failed", runId: run.id,
+          error: String((closeError as Error)?.message ?? closeError).slice(0, 200),
+        }));
+      });
     }
   };
   try {
