@@ -1422,6 +1422,28 @@ function nomFichierDisposition(header: string | null): string | null {
   }
 }
 
+/** Une liste de veille telle que renvoyée par GET /watchlists (backend). */
+export type WatchlistSummary = {
+  id: number;
+  slug: string;
+  name: string;
+  description: string | null;
+  itemCount: number;
+  createdAt: string;
+};
+
+/** Un élément de liste : org (orgId + ref figée) ou libellé libre. */
+export type WatchlistItem = {
+  id: number;
+  kind: string;
+  ref: string;
+  orgId: number | null;
+  createdAt: string;
+};
+
+/** Le détail d'une liste : le résumé plus ses éléments. */
+export type WatchlistDetail = WatchlistSummary & { items: WatchlistItem[] };
+
 export const api = {
   login: (email: string, password: string) => postJson<LoginResponse>("/auth/login", { email, password }),
   /** Relance manuelle d'une collecte : le serveur répond avant la fin du run. */
@@ -1431,6 +1453,11 @@ export const api = {
   /** Compteur de la carte d'accueil : passe par le cache hors ligne comme les autres lectures. */
   orgsLiees: (signal?: AbortSignal) => get<OrgsLiees>("/orgs/liees", signal),
   orgsLieesHistorique: (jours = 30, signal?: AbortSignal) => get<{ points?: HistoriquePoint[] }>(`/orgs/liees/historique?jours=${jours}`, signal),
+  /** Listes de veille déclarées (GET /watchlists). */
+  watchlists: (signal?: AbortSignal) => get<{ watchlists: WatchlistSummary[] }>("/watchlists", signal),
+  /** Détail d'une liste par son slug (GET /watchlists/:slug). */
+  watchlist: (slug: string, signal?: AbortSignal) =>
+    get<WatchlistDetail>(`/watchlists/${encodeURIComponent(slug)}`, signal),
   naOverview: () => get<NaOverview>("/na/overview"),
   naEvents: (dept: string) => get<NaFil>(`/na/events?dept=${encodeURIComponent(dept)}`),
   dossier: () => get<{ etat: Record<string, unknown>; dossier: { genere: string; sections: { cle: string; titre: string; points: string[] }[] } }>("/dossier"),

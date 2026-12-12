@@ -1,0 +1,186 @@
+/* Vue « veille en direct » : liste dense d'alertes filtrées sur une watchlist.
+   Même langage visuel que les autres panneaux (verre, tokens du thème). */
+
+.watchlist-live {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--raise);
+  overflow: hidden;
+}
+
+.watchlist-live__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--color-edge-lo);
+  box-shadow: 0 1px 0 var(--color-edge-hi);
+  flex: 0 0 auto;
+}
+
+.watchlist-live__title {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  color: var(--color-ink);
+}
+
+.watchlist-live__conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--color-muted);
+}
+
+.watchlist-live__dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: var(--radius-full);
+  background: var(--sev-3);
+}
+
+.watchlist-live__conn[data-connected="true"] .watchlist-live__dot {
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.watchlist-live__count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.watchlist-live__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.watchlist-live__pick select {
+  font: inherit;
+  color: var(--color-ink);
+  background: var(--surface-3);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+}
+
+.watchlist-live__actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.watchlist-live__note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  font-size: var(--text-label);
+  color: var(--color-muted);
+}
+
+.watchlist-live__orgs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-edge-lo);
+  flex: 0 0 auto;
+}
+
+.watchlist-live__label {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--color-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.watchlist-live__muted {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.watchlist-live__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  font-size: var(--text-xs);
+  color: var(--color-ink-2);
+}
+
+.watchlist-live__chip--weak {
+  color: var(--color-muted);
+  border-style: dashed;
+}
+
+.watchlist-live__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.watchlist-live__row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--color-edge-lo);
+}
+
+.watchlist-live__row:hover {
+  background: var(--color-plate-3);
+}
+
+.watchlist-live__sev {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--color-faint);
+}
+
+.watchlist-live__row[data-level="4"] .watchlist-live__sev { color: var(--sev-4); }
+.watchlist-live__row[data-level="5"] .watchlist-live__sev { color: var(--sev-5); }
+
+.watchlist-live__row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-label);
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.watchlist-live__row-meta {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .watchlist-live__row-meta { display: none; }
+}
