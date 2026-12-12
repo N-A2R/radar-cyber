@@ -236,8 +236,9 @@ test("une écriture refusée ne consomme pas le quota d'une clé en lecture seul
     assert.equal(refuse.statusCode, 403, refuse.body);
     const etat = await query<{ used: string }>("SELECT used::text AS used FROM api_key WHERE id=$1", [idCle]);
     assert.equal(etat.rows[0]!.used, "0");
-    // Le quota intact reste consommable par une lecture autorisée.
-    const ok = await app.inject({ method: "GET", url: "/api/health", headers: { "x-api-key": lectureSeule } });
+    // Le quota intact reste consommable par une lecture autorisée (/health,
+    // exempté, ne prouverait rien).
+    const ok = await app.inject({ method: "GET", url: "/api/alerts", headers: { "x-api-key": lectureSeule } });
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(String(ok.headers["ratelimit-remaining"] ?? ""), "0");
   } finally {
