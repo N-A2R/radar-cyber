@@ -35,7 +35,8 @@ export type LiveAttack = {
 };
 
 /** $1 days, $2 types, $3-$4 latitude, $5-$6 longitude, $7 minimum id, $8 limit. */
-export const LIVE_ATTACK_SQL = `
+function liveAttackSql(orderBy: string, onlyWithSource: boolean): string {
+  return `
 SELECT e.id::text AS id, e.family, e.assertion_type AS "assertionType",
        e.severity, e.observed_at AS "observedAt",
        COALESCE(e.lat, o.lat) AS lat, COALESCE(e.lon, o.lon) AS lon,
@@ -47,9 +48,21 @@ WHERE e.observed_at >= now() - ($1::int || ' days')::interval
   AND ${evenementPublicSql("e")}
   AND COALESCE(e.lat, o.lat) BETWEEN $3 AND $4
   AND COALESCE(e.lon, o.lon) BETWEEN $5 AND $6
-  AND ($7::bigint IS NULL OR e.id > $7::bigint)
-ORDER BY e.observed_at DESC, e.id DESC LIMIT $8::int
+  AND ($7::bigint IS NULL OR e.id > $7::bigint)${onlyWithSource ? "\n  AND e.source_id <> ''" : ""}
+ORDER BY ${orderBy} LIMIT $8::int
 `;
+}
+
+/** Snapshot: most recent attacks first. */
+export const LIVE_ATTACK_SQL = liveAttackSql("e.observed_at DESC, e.id DESC", false);
+
+/**
+ * Cursor poll variant: ascending id drain. ORDER BY id ASC + LIMIT returns
+ * the brackets right after the cursor, so successive polls deliver every
+ * event without a hole; the source predicate keeps sourceless rows (rejected
+ * by toLiveAttack) from consuming a LIMIT slot.
+ */
+export const LIVE_ATTACK_STREAM_SQL = liveAttackSql("e.id ASC", true);
 
 export function liveAttackParams(afterId: number | null = null, limite = 500): unknown[] {
   return [
