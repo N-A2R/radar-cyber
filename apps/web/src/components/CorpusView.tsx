@@ -13,6 +13,7 @@ export type CorpusViewProps = {
   data: CorpusStats | null;
   loading?: boolean;
   error?: string | null;
+  demo?: boolean;
   pressOnly?: PressOnlySummary | null;
   pressOnlyLoading?: boolean;
   pressOnlyError?: string | null;
@@ -348,6 +349,7 @@ export default function CorpusView({
   data,
   loading = false,
   error = null,
+  demo = false,
   pressOnly = null,
   pressOnlyLoading = false,
   pressOnlyError = null,
@@ -371,11 +373,15 @@ export default function CorpusView({
           Impossible de charger les statistiques du corpus : {error}
         </p>
       ) : null}
-      {data === null ? (
+      {!error && data === null ? (
         <p className="corpus__state" role="status">
-          {loading ? "Chargement des statistiques du corpus…" : "Les statistiques du corpus ne sont pas disponibles en mode démo."}
+          {loading
+            ? "Chargement des statistiques du corpus…"
+            : demo
+              ? "Les statistiques du corpus ne sont pas disponibles en mode démo."
+              : "Statistiques provisoirement indisponibles."}
         </p>
-      ) : (
+      ) : data === null ? null : (
         <>
           {error ? <p className="corpus__stale">Affichage du dernier instantané réussi.</p> : null}
           <div className="corpus__kpis">

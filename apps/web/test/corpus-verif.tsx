@@ -125,10 +125,13 @@ check("états vides explicites",
 check("croissance nulle : zéro affiché, pas de signe trompeur",
   vide.includes('data-trend="flat"') && vide.includes(">0</div>"));
 
-check("chargement et erreur : états distincts",
+check("chargement, démo, indisponible et erreur : états distincts, un seul message",
   render({ data: null, loading: true }).includes("Chargement des statistiques du corpus…")
-  && render({ data: null }).includes("ne sont pas disponibles en mode démo")
-  && render({ error: "backend down" }).includes("Impossible de charger les statistiques du corpus : backend down"));
+  && render({ data: null, demo: true }).includes("ne sont pas disponibles en mode démo")
+  && render({ data: null }).includes("Statistiques provisoirement indisponibles")
+  && !render({ data: null }).includes("mode démo")
+  && render({ error: "backend down" }).includes("Impossible de charger les statistiques du corpus : backend down")
+  && !render({ data: null, error: "backend down" }).includes("corpus__state"));
 
 if (failures > 0) {
   console.error(`${failures} vérification(s) en échec`);
