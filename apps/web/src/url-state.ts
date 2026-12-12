@@ -234,7 +234,9 @@ export function parseHash(hash: string): AppUrlState {
 
 	const org = Number(params.get("org"));
 	const event = params.get("event");
-	const dept = params.get("dept");
+	// `todayDept` ne sert que quand le `dept` du directory et celui du fil
+	// divergent (voir toHash) : sinon les deux lisent le même `dept`.
+	const dept = params.get("todayDept") ?? params.get("dept");
 	const family = params.get("family");
 	const naDept = params.get("naDept");
 
@@ -267,13 +269,11 @@ function serializeDirectory(
 	params: URLSearchParams,
 	d: DirectoryUrlState,
 	prefix: string,
-	deptFallback: string | null,
 ): void {
 	if (d.q) params.set(`${prefix}q`, d.q);
 	if (d.kind) params.set(`${prefix}kind`, d.kind);
 	if (d.sector) params.set(`${prefix}sector`, d.sector);
 	if (d.dept) params.set(`${prefix}dept`, d.dept);
-	else if (deptFallback) params.set(`${prefix}dept`, deptFallback);
 	if (d.withEvents) params.set(`${prefix}events`, "1");
 	if (d.withoutEvents) params.set(`${prefix}sans`, "1");
 	if (d.sort && d.sort !== DEFAULT_DIRECTORY.sort) params.set(`${prefix}sort`, d.sort);
@@ -293,14 +293,20 @@ export function toHash(state: AppUrlState): string {
 	if (state.view === "map") {
 		if (state.mapPanel !== DEFAULT_MAP_PANEL) params.set("panel", state.mapPanel);
 		if (state.today.family) params.set("family", state.today.family);
-		serializeDirectory(params, state.directory, "", state.today.dept);
+		serializeDirectory(params, state.directory, "");
+		// `dept` seul porte le directory ; le filtre hérité n'y recopie son
+		// `dept` que s'ils sont égaux. S'ils divergent, `todayDept` évite perte
+		// et résurrection du filtre nettoyé.
+		if (state.today.dept && state.today.dept !== state.directory.dept) {
+			params.set("todayDept", state.today.dept);
+		}
 	} else {
 		// Carte inactive : `dept` legacy reste libre pour le filtre hérité
 		// « Aujourd'hui », le directory part en `d…`.
 		if (state.mapPanel !== DEFAULT_MAP_PANEL) params.set("mp", state.mapPanel);
 		if (state.today.family) params.set("family", state.today.family);
 		if (state.today.dept) params.set("dept", state.today.dept);
-		serializeDirectory(params, state.directory, "d", null);
+		serializeDirectory(params, state.directory, "d");
 	}
 	if (state.view === "action") {
 		if (state.actionTab !== DEFAULT_ACTION_TAB) params.set("tab", state.actionTab);
