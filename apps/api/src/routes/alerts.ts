@@ -259,6 +259,7 @@ export default async function (app: FastifyInstance) {
     const parsed = parseBody(EmptyBody, req.body);
     if (!parsed.success) return invalidBody(reply, parsed.error);
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw badRequest("invalid id");
     const u = req.user!;
     const r = await query("UPDATE alert SET status='ack', acked_at=now(), acked_by=$2, updated_at=now() WHERE id=$1 RETURNING id", [id, u.id]);
     if (!r.rowCount) throw notFound();
@@ -269,6 +270,7 @@ export default async function (app: FastifyInstance) {
     const parsed = parseBody(EmptyBody, req.body);
     if (!parsed.success) return invalidBody(reply, parsed.error);
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) throw badRequest("invalid id");
     const r = await query("UPDATE alert SET status='resolved', updated_at=now() WHERE id=$1 RETURNING id", [id]);
     if (!r.rowCount) throw notFound();
     return { ok: true };
