@@ -9,6 +9,7 @@ import {
 	codePostalValide,
 	couvertureVide,
 	entreprisesDepuisApi,
+	hotePublic,
 	indexerCommunes,
 	indexerEntreprises,
 	lireJson,
@@ -508,6 +509,14 @@ test("migration 055 : les lignes 054 sont fusionnées dans 049 puis la table est
 	assert.equal(fusion[0]!.confiance, "0.7");
 	assert.equal(fusion[0]!.statut, "200");
 	assert.equal(fusion[1]!.valeur, "1.5,2.5");
+});
+
+test("hotePublic refuse les cibles IPv6 privées (SSRF), pas seulement l'IPv4", () => {
+	for (const hote of ["[::1]", "fe80::1", "fd00::1", "[::ffff:127.0.0.1]", "127.0.0.1", "10.0.0.1"]) {
+		assert.equal(hotePublic(hote), false, hote);
+	}
+	assert.equal(hotePublic("8.8.8.8"), true);
+	assert.equal(hotePublic("exemple.fr"), true);
 });
 
 after(async () => {
