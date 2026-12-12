@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Card } from "@astryxdesign/core/Card";
 import { TopNav, TopNavItem } from "@astryxdesign/core/TopNav";
@@ -33,6 +33,37 @@ import {
   type ActionTab, type AppUrlState, type JournalTab, type MapPanel, type SourcesTab,
 } from "./url-state";
 import { buildBuckets, eventsInBucket, withEmptyBuckets } from "./map/timeline.js";
+
+type VueErrorBoundaryProps = { children: ReactNode };
+type VueErrorBoundaryState = { error: Error | null };
+
+// Filet pour les vues lazy : un chunk en échec (déploiement, réseau) ne doit
+// pas blanchir tout le shell. React.lazy met l'erreur en cache : un simple
+// reset de la boundary ne réimporterait pas le chunk, seul un rechargement
+// complet de la page (location.reload) permet de le retenter.
+class VueErrorBoundary extends Component<VueErrorBoundaryProps, VueErrorBoundaryState> {
+  state: VueErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): VueErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("[VueErrorBoundary] Vue indisponible :", error);
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="shell__error" role="alert">
+        <span>Vue indisponible</span>
+        <button type="button" onClick={() => window.location.reload()}>
+          Recharger
+        </button>
+      </div>
+    );
+  }
+}
 
 // Chaque destination chargée à la demande garde sa place dans le shell : le
 // squelette occupe la même zone jusqu'à l'arrivée du chunk.
@@ -1003,9 +1034,11 @@ export default function App() {
           Session distante encore active : la déconnexion locale ne l'a pas révoquée.
         </p>
       ) : null}
-      <Suspense fallback={<ViewSkeleton />}>
-        <LoginScreen onAuthenticated={onAuthenticated} />
-      </Suspense>
+      <VueErrorBoundary>
+        <Suspense fallback={<ViewSkeleton />}>
+          <LoginScreen onAuthenticated={onAuthenticated} />
+        </Suspense>
+      </VueErrorBoundary>
     </>
   );
 
@@ -1071,19 +1104,21 @@ export default function App() {
         ) : null}
       </header>
 
-      <Suspense fallback={null}>
-      <LiveAlerts
+      <VueErrorBoundary>
+        <Suspense fallback={null}>
+          <LiveAlerts
         alerts={liveAlerts}
         unseen={unseenAlerts}
         soundOn={soundOn}
         onToggleSound={toggleSound}
         onOpenAlerts={() => { navigate("action"); }}
-        onDismiss={() => {
-          setLiveAlerts([]);
-          setUnseenAlerts(0);
-        }}
-      />
-      </Suspense>
+            onDismiss={() => {
+              setLiveAlerts([]);
+              setUnseenAlerts(0);
+            }}
+          />
+        </Suspense>
+      </VueErrorBoundary>
 
       {error ? <p className="shell__error" role="alert" aria-live="assertive">API : {error}</p> : null}
       {logoutState === "failed" ? (
@@ -1152,8 +1187,9 @@ export default function App() {
                 <span>Vulnérabilités</span>
               </button>
             </Card>
-            <Suspense fallback={<ViewSkeleton />}>
-              <EventList
+            <VueErrorBoundary>
+              <Suspense fallback={<ViewSkeleton />}>
+                <EventList
                 events={ordered}
                 byFamily={byFamily}
                 family={family}
@@ -1162,9 +1198,10 @@ export default function App() {
                 onSelectEvent={openEventInspector}
                 loading={loading}
                 error={null}
-                onRetry={recharger}
-              />
-            </Suspense>
+                  onRetry={recharger}
+                />
+              </Suspense>
+            </VueErrorBoundary>
         </aside>
         ) : (
           <button
@@ -1179,7 +1216,8 @@ export default function App() {
         )}
 
         <main className="shell__stage" id="main" ref={mainRef} tabIndex={-1}>
-          <Suspense fallback={<ViewSkeleton />}>
+          <VueErrorBoundary key={view}>
+            <Suspense fallback={<ViewSkeleton />}>
           {view === "map" ? (
             <MapWorkspace
               orgs={orgs}
@@ -1257,19 +1295,21 @@ export default function App() {
             />
           ) : null}
 
-          {view === "journal" ? (
-            <JournalWorkspace
-              tab={urlState.journalTab}
-              onTabChange={setJournalTab}
-              onUnauthorized={onUnauthorized}
-            />
-          ) : null}
-          </Suspense>
+              {view === "journal" ? (
+                <JournalWorkspace
+                  tab={urlState.journalTab}
+                  onTabChange={setJournalTab}
+                  onUnauthorized={onUnauthorized}
+                />
+              ) : null}
+            </Suspense>
+          </VueErrorBoundary>
         </main>
 
         {inspectorOpen ? (
           <section className="shell__inspect">
-            <Suspense fallback={<ViewSkeleton />}>
+            <VueErrorBoundary>
+              <Suspense fallback={<ViewSkeleton />}>
             {sheetOrgId !== null ? (
               <OrgSheet orgId={sheetOrgId} onClose={closeInspector} mock={MOCK_MODE} />
             ) : (
@@ -1279,21 +1319,24 @@ export default function App() {
                 onOpenOrg={openOrgSheet}
                 onClose={closeInspector}
               />
-            )}
-            </Suspense>
+              )}
+              </Suspense>
+            </VueErrorBoundary>
           </section>
         ) : null}
       </Card>
 
-      <Suspense fallback={null}>
-      <CommandPalette
+      <VueErrorBoundary>
+        <Suspense fallback={null}>
+          <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onOpenOrg={openOrgSheet}
         onOpenEvent={openEventInspector}
-        mock={MOCK_MODE ? { orgs, events } : null}
-      />
-      </Suspense>
+            mock={MOCK_MODE ? { orgs, events } : null}
+          />
+        </Suspense>
+      </VueErrorBoundary>
     </Card>
     </ExportProvider>
   );
