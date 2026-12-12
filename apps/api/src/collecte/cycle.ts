@@ -139,13 +139,24 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
-				const r = await ingestQuery<ResultatIngestion>(SQL_INGERER_EVENEMENT,
-					[event.dedupKey, event.family, event.assertionType, event.title, event.summary ?? null,
-					 event.observedAt ?? null, event.observedAt ?? new Date().toISOString(), event.severity,
-					 event.confidence ?? null, event.sourceId, event.sourceUrl ?? null,
-					 JSON.stringify(event.evidence ?? {}), event.geoType, event.lat ?? null, event.lon ?? null,
-					 portee.regional, portee.motif, langue.language, pertinence.score, pertinence.rule],
-				);
+				let r: { rows: ResultatIngestion[] };
+				try {
+					r = await ingestQuery<ResultatIngestion>(SQL_INGERER_EVENEMENT,
+						[event.dedupKey, event.family, event.assertionType, event.title, event.summary ?? null,
+						 event.observedAt ?? null, event.observedAt ?? new Date().toISOString(), event.severity,
+						 event.confidence ?? null, event.sourceId, event.sourceUrl ?? null,
+						 JSON.stringify(event.evidence ?? {}), event.geoType, event.lat ?? null, event.lon ?? null,
+						 portee.regional, portee.motif, langue.language, pertinence.score, pertinence.rule],
+					);
+				} catch (e: unknown) {
+					// Même isolation que le chemin serveur : une ligne rejetée par
+					// une contrainte n'avorte pas le lot, les autres événements
+					// gardent leur curseur et leur clôture.
+					const code = (e as { code?: unknown } | null)?.code;
+					if (!(e instanceof TypeError) && code !== "23514" && code !== "23503" && code !== "22003" && code !== "22001") throw e;
+					log(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${messageErreur(e).slice(0, 200)}`);
+					continue;
+				}
 				const champs = r.rows[0]?.champs ?? [];
 				if (r.rows[0]?.inserted_id != null) {
 					itemsNew++;
