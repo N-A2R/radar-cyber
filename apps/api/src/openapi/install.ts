@@ -81,7 +81,7 @@ export async function installPublicApi(app: FastifyInstance): Promise<void> {
 
     const estLecture = req.method === "GET" || req.method === "HEAD";
     const apiKey = req.apiKey;
-    if (apiKey) {
+    if (apiKey && path !== "/health") {
       if (!estLecture && apiKey.scope !== "write") throw forbidden("api key is read-only");
       await consumeApiKey(apiKey, reply);
     }

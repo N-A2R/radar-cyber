@@ -29,8 +29,9 @@ async function createKey(quota: number): Promise<Key> {
   return { id: r.rows[0]!.id, key };
 }
 
+// Route consommatrice : /health est exempté du quota par conception.
 function get(key: string) {
-  return app.inject({ method: "GET", url: "/api/v1/health", headers: { "x-api-key": key } });
+  return app.inject({ method: "GET", url: "/api/v1/alerts", headers: { "x-api-key": key } });
 }
 
 function headerNumber(response: { headers: OutgoingHttpHeaders }, name: string): number {
@@ -68,6 +69,14 @@ test("accepted requests publish the per-key quota state", async () => {
   const second = await get(key.key);
   assert.equal(second.statusCode, 200, second.body);
   assert.equal(headerNumber(second, "RateLimit-Remaining"), 1);
+});
+
+test("health probe never consumes the key quota", async () => {
+  const key = await createKey(1);
+  const health = await app.inject({ method: "GET", url: "/api/v1/health", headers: { "x-api-key": key.key } });
+  assert.equal(health.statusCode, 200, health.body);
+  const state = await query<{ used: number }>("SELECT used FROM api_key WHERE id=$1", [key.id]);
+  assert.equal(state.rows[0]!.used, 0);
 });
 
 test("exhausted key returns 429 with quota headers and Retry-After", async () => {
