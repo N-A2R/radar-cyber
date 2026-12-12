@@ -8,6 +8,7 @@
  * jamais chargées d'un coup.
  */
 
+import type { PoolClient } from "pg";
 import { ingestQuery, query, withTransaction } from "../db.js";
 import {
 	CHAMPS,
@@ -16,6 +17,7 @@ import {
 	type CouvertureAvant,
 	type OrgEnrichissable,
 	type Proposition,
+	type Valeur,
 } from "./enrichissement.js";
 
 const VIDE: Record<Champ, string> = {
@@ -92,64 +94,138 @@ export async function mesurerCouverture(): Promise<CouvertureMesuree> {
 export interface ResultatApplication {
 	valeursTracees: number;
 	colonnesMisesAJour: number;
+	/** Propositions écartées : valeur incomplète ou conflit d'unicité isolé. */
+	lignesRejetees: number;
 }
 
-/** Applique un lot entier ou rien : provenance et colonne restent cohérentes. */
+/** Valeur exploitable d'une proposition : la clé attendue existe et n'est pas vide. */
+function valeurEcrivable(p: Proposition): Valeur | null {
+	const v = p.valeur;
+	if (p.champ === "domain") return typeof v.domaine === "string" && v.domaine.trim() ? v : null;
+	if (p.champ === "siren") return typeof v.siren === "string" && v.siren.trim() ? v : null;
+	if (p.champ === "secteur") return typeof v.secteur === "string" && v.secteur.trim() ? v : null;
+	if (p.champ === "geo") {
+		return typeof v.lat === "number" && typeof v.lon === "number" && Number.isFinite(v.lat) && Number.isFinite(v.lon)
+			? v
+			: null;
+	}
+	return null;
+}
+
+/**
+ * Projette une provenance acceptée dans la table historique `org_enrichissement`
+ * (049), seule lue par les consommateurs du référentiel (graphe SQL, campagnes,
+ * collecte d'exposition). Texte et `preuve` compatibles avec le contrat 049.
+ * Garde stricte `<` : une confiance égale ou inférieure ne réécrit jamais.
+ */
+async function mirrorerProvenance(client: PoolClient, p: Proposition, valeur: Valeur): Promise<void> {
+	const cibles: Array<{ champ: string; valeur: string }> = [];
+	if (p.champ === "domain" && typeof valeur.domaine === "string") {
+		cibles.push({ champ: "domaine", valeur: valeur.domaine });
+	} else if (p.champ === "siren" && typeof valeur.siren === "string") {
+		cibles.push({ champ: "siren", valeur: valeur.siren });
+	} else if (p.champ === "geo") {
+		if (typeof valeur.lat === "number" && typeof valeur.lon === "number") {
+			cibles.push({ champ: "geo", valeur: `${valeur.lat},${valeur.lon}` });
+		}
+		if (typeof valeur.codePostal === "string") cibles.push({ champ: "code_postal", valeur: valeur.codePostal });
+	}
+	if (cibles.length === 0) return;
+	// `collecte-services-web` lit `preuve->>'statut'` : on garde la clé attendue.
+	const preuve: Valeur = { ...p.details, ...(typeof p.details.codeHttp === "number" ? { statut: p.details.codeHttp } : {}) };
+	for (const c of cibles) {
+		await client.query(
+			`INSERT INTO org_enrichissement (org_id, champ, valeur, source, confiance, preuve)
+			 VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+			 ON CONFLICT (org_id, champ) DO UPDATE
+			   SET valeur = EXCLUDED.valeur, source = EXCLUDED.source,
+			       confiance = EXCLUDED.confiance, preuve = EXCLUDED.preuve, verifie_at = now()
+			 WHERE org_enrichissement.confiance < EXCLUDED.confiance`,
+			[p.orgId, c.champ, c.valeur, p.source, p.confiance, JSON.stringify(preuve)],
+		);
+	}
+}
+
+/**
+ * Applique un lot dans une transaction, chaque proposition isolée par un
+ * SAVEPOINT : un conflit d'unicité (SIREN déjà attribué, ...) rejette la ligne
+ * fautive et compte, sans annuler les 499 autres. La provenance n'est écrite
+ * que si elle est STRICTEMENT meilleure (rejouer ne réécrit rien), et la
+ * colonne historique n'est touchée que si la provenance vient d'être acceptée :
+ * valeur tracée et colonne ne peuvent pas diverger. Une colonne déjà renseignée
+ * n'est jamais écrasée, y compris lat/lon séparément.
+ */
 export async function appliquerLot(propositions: readonly Proposition[]): Promise<ResultatApplication> {
-	const resultat: ResultatApplication = { valeursTracees: 0, colonnesMisesAJour: 0 };
+	const resultat: ResultatApplication = { valeursTracees: 0, colonnesMisesAJour: 0, lignesRejetees: 0 };
 	if (propositions.length === 0) return resultat;
 	return withTransaction(async (client) => {
+		// Table historique absente sur une base non migrée : on ne projette pas.
+		const { rows: present } = await client.query<{ ok: boolean }>(
+			"SELECT to_regclass('public.org_enrichissement') IS NOT NULL AS ok",
+		);
+		const miroirActif = present[0]?.ok === true;
 		for (const p of propositions) {
-			const trace = await client.query(
-				`INSERT INTO org_enrichment (org_id, champ, valeur, source, confiance, details, verifie_le)
-				 VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, now())
-				 ON CONFLICT (org_id, champ) DO UPDATE
-				   SET valeur = EXCLUDED.valeur,
-				       source = EXCLUDED.source,
-				       confiance = EXCLUDED.confiance,
-				       details = EXCLUDED.details,
-				       verifie_le = now()
-				 WHERE EXCLUDED.confiance >= org_enrichment.confiance`,
-				[p.orgId, p.champ, JSON.stringify(p.valeur), p.source, p.confiance, JSON.stringify(p.details)],
-			);
-			if ((trace.rowCount ?? 0) > 0) resultat.valeursTracees++;
-
-			const valeur = p.valeur;
-			if (p.champ === "domain") {
-				const domaine = typeof valeur.domaine === "string" ? valeur.domaine : null;
-				const r = await client.query(
-					`UPDATE org SET domain = $2
-					  WHERE id = $1 AND (domain IS NULL OR btrim(domain) = '')`,
-					[p.orgId, domaine],
+			const valeur = valeurEcrivable(p);
+			if (!valeur) {
+				resultat.lignesRejetees++;
+				continue;
+			}
+			await client.query("SAVEPOINT proposition");
+			try {
+				const trace = await client.query(
+					`INSERT INTO org_enrichment (org_id, champ, valeur, source, confiance, details, verifie_le)
+					 VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, now())
+					 ON CONFLICT (org_id, champ) DO UPDATE
+					   SET valeur = EXCLUDED.valeur,
+					       source = EXCLUDED.source,
+					       confiance = EXCLUDED.confiance,
+					       details = EXCLUDED.details,
+					       verifie_le = now()
+					 WHERE EXCLUDED.confiance > org_enrichment.confiance`,
+					[p.orgId, p.champ, JSON.stringify(valeur), p.source, p.confiance, JSON.stringify(p.details)],
 				);
-				if ((r.rowCount ?? 0) > 0) resultat.colonnesMisesAJour++;
-			} else if (p.champ === "siren") {
-				const siren = typeof valeur.siren === "string" ? valeur.siren : null;
-				const r = await client.query(
-					`UPDATE org SET siren = $2
-					  WHERE id = $1 AND (siren IS NULL OR btrim(siren) = '')`,
-					[p.orgId, siren],
-				);
-				if ((r.rowCount ?? 0) > 0) resultat.colonnesMisesAJour++;
-			} else if (p.champ === "secteur") {
-				const secteur = typeof valeur.secteur === "string" ? valeur.secteur : null;
-				const naf = typeof valeur.naf === "string" ? valeur.naf : null;
-				const r = await client.query(
-					`UPDATE org SET sector = $2, naf = COALESCE(naf, $3)
-					  WHERE id = $1 AND (sector IS NULL OR btrim(sector) = '')`,
-					[p.orgId, secteur, naf],
-				);
-				if ((r.rowCount ?? 0) > 0) resultat.colonnesMisesAJour++;
-			} else if (p.champ === "geo") {
-				const lat = typeof valeur.lat === "number" ? valeur.lat : null;
-				const lon = typeof valeur.lon === "number" ? valeur.lon : null;
-				const commune = typeof valeur.commune === "string" ? valeur.commune : null;
-				const r = await client.query(
-					`UPDATE org SET lat = $2, lon = $3, geo_source = $4
-					  WHERE id = $1 AND (lat IS NULL OR lon IS NULL)`,
-					[p.orgId, lat, lon, `code-postal:${commune ?? "inconnu"}`],
-				);
-				if ((r.rowCount ?? 0) > 0) resultat.colonnesMisesAJour++;
+				if ((trace.rowCount ?? 0) > 0) {
+					resultat.valeursTracees++;
+					let r;
+					if (p.champ === "domain") {
+						r = await client.query(
+							`UPDATE org SET domain = $2
+							  WHERE id = $1 AND (domain IS NULL OR btrim(domain) = '')`,
+							[p.orgId, valeur.domaine],
+						);
+					} else if (p.champ === "siren") {
+						r = await client.query(
+							`UPDATE org SET siren = $2
+							  WHERE id = $1 AND (siren IS NULL OR btrim(siren) = '')`,
+							[p.orgId, valeur.siren],
+						);
+					} else if (p.champ === "secteur") {
+						r = await client.query(
+							`UPDATE org SET sector = $2, naf = COALESCE(naf, $3)
+							  WHERE id = $1 AND (sector IS NULL OR btrim(sector) = '')`,
+							[p.orgId, valeur.secteur, typeof valeur.naf === "string" ? valeur.naf : null],
+						);
+					} else {
+						const commune = typeof valeur.commune === "string" ? valeur.commune : null;
+						r = await client.query(
+							`UPDATE org SET lat = COALESCE(lat, $2), lon = COALESCE(lon, $3), geo_source = COALESCE(geo_source, $4)
+							  WHERE id = $1 AND (lat IS NULL OR lon IS NULL)`,
+							[p.orgId, valeur.lat, valeur.lon, `code-postal:${commune ?? "inconnu"}`],
+						);
+					}
+					if ((r.rowCount ?? 0) > 0) {
+						resultat.colonnesMisesAJour++;
+						// Miroir seulement si la colonne a réellement été écrite :
+						// jamais de provenance 049 contredisant la colonne org.
+						if (miroirActif) await mirrorerProvenance(client, p, valeur);
+					}
+				}
+				await client.query("RELEASE SAVEPOINT proposition");
+			} catch {
+				// Un conflit d'unicité (org_siren_unique_idx, ...) ne doit pas
+				// annuler le lot : on revient au point de reprise et on compte.
+				await client.query("ROLLBACK TO SAVEPOINT proposition");
+				resultat.lignesRejetees++;
 			}
 		}
 		return resultat;

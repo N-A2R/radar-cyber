@@ -97,10 +97,11 @@ function contexte(sur: Partial<ContexteEnrichissement> = {}): ContexteEnrichisse
 	};
 }
 
-function reponse(statut: number, url: string, corps: unknown = {}): ReponseLike {
+function reponse(statut: number, url: string, corps: unknown = {}, entetes: Record<string, string> = {}): ReponseLike {
 	return {
 		status: statut,
 		url,
+		headers: { get: (nom) => entetes[nom.toLowerCase()] ?? null },
 		json: async () => corps,
 		body: { cancel: async () => {} },
 	};
@@ -209,9 +210,17 @@ test("retry JSON sur 429 puis réussite, et JSON invalide", async () => {
 		appels++;
 		return appels === 1 ? reponse(429, "https://api.invalid/") : reponse(200, "https://api.invalid/", { results: [] });
 	}) as FetchLike;
-	const resultat = await lireJson(fetch, "https://api.invalid/", 2, async () => {});
+	const attentes: number[] = [];
+	const resultat = await lireJson(fetch, "https://api.invalid/", 2, async (ms) => { attentes.push(ms); });
 	assert.equal(resultat.ok, true);
 	assert.equal(appels, 2);
+	assert.deepEqual(attentes, [200]); // backoff par défaut sans en-tête
+	const avecRetryAfter: FetchLike = (async () =>
+		attentes.length === 1
+			? reponse(429, "https://api.invalid/", {}, { "retry-after": "2" })
+			: reponse(200, "https://api.invalid/", { results: [] })) as FetchLike;
+	await lireJson(avecRetryAfter, "https://api.invalid/", 1, async (ms) => { attentes.push(ms); });
+	assert.equal(attentes.at(-1), 2000); // Retry-After: 2 s respecté
 	const mauvais: FetchLike = (async () => ({
 		status: 200, url: "https://api.invalid/", json: async () => { throw new Error("cassé"); },
 	})) as FetchLike;
@@ -361,10 +370,86 @@ test("base : lecture paginée, application idempotente, provenance et non-écras
 
 	const seconde = await appliquerLot(propositions);
 	assert.equal(seconde.colonnesMisesAJour, 0);
+	// Idempotence stricte : rejouer ne réécrit ni provenance ni horodatage.
+	assert.equal(seconde.valeursTracees, 0);
+	assert.equal(seconde.lignesRejetees, 0);
 	const apres = await mesurerCouverture();
 	assert.ok(apres.avant.domain.remplis > avant.avant.domain.remplis);
 	assert.equal(apres.avant.geo.traces, 1);
 	assert.equal(apres.avant.siren.traces, 1);
+
+	// Consolidation : la provenance acceptée est projetée dans la table 049
+	// (seule lue par les consommateurs), au format texte historique.
+	const { rows: miroir } = await query<{ champ: string; valeur: string; source: string; verifie_at: string }>(
+		"SELECT champ, valeur, source, verifie_at::text FROM org_enrichissement WHERE org_id = $1 ORDER BY champ",
+		[vide.id],
+	);
+	const parChamp = new Map(miroir.map((m) => [m.champ, m]));
+	assert.equal(parChamp.get("domaine")?.valeur, "nouveau.fr");
+	assert.equal(parChamp.get("domaine")?.source, "http-200:nouveau.fr");
+	assert.equal(parChamp.get("siren")?.valeur, SIREN_VIDE);
+	assert.equal(parChamp.get("geo")?.valeur, "44.8378,-0.5792");
+	assert.equal(parChamp.get("code_postal")?.valeur, "33000");
+	// Rejeu : la garde stricte laisse la ligne historique intacte.
+	const horodatage = parChamp.get("domaine")?.verifie_at;
+	const { rows: miroirApres } = await query<{ verifie_at: string }>(
+		"SELECT verifie_at::text FROM org_enrichissement WHERE org_id = $1 AND champ = 'domaine'",
+		[vide.id],
+	);
+	assert.equal(miroirApres[0]?.verifie_at, horodatage);
+});
+
+test("garde-fous d'écriture : géo partielle préservée, provenance prime sur la colonne, valeur incomplète rejetée", async () => {
+	const { rows } = await query<{ id: number }>(
+		`INSERT INTO org (name, slug, kind, city, dept, status)
+		 VALUES ('Orgo Garde-Fous', 'test-enrichissement-gardes', 'entreprise', 'Bordeaux', '33', 'confirme')
+		 ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
+		 RETURNING id`,
+	);
+	const id = rows[0]!.id;
+
+	// 1) lat renseignée, lon vide : la latitude existante ne doit pas être écrasée.
+	await query("UPDATE org SET lat = 48.8, lon = NULL, geo_source = NULL WHERE id = $1", [id]);
+	const geo = await appliquerLot([
+		{ orgId: id, champ: "geo", valeur: { lat: 44.8378, lon: -0.5792, commune: "Bordeaux" }, source: "codes-postaux-communes", confiance: 0.9, details: {} },
+	]);
+	assert.equal(geo.colonnesMisesAJour, 1);
+	const { rows: g } = await query<{ lat: number; lon: number }>("SELECT lat, lon FROM org WHERE id = $1", [id]);
+	assert.equal(Number(g[0]!.lat), 48.8);
+	assert.equal(Number(g[0]!.lon), -0.5792);
+
+	// 2) Provenance déjà forte (0.9), colonne vide, proposition faible (0.3) :
+	//    la colonne ne doit PAS être remplie avec une valeur non tracée.
+	await query("UPDATE org SET domain = NULL WHERE id = $1", [id]);
+	await query(
+		`INSERT INTO org_enrichment (org_id, champ, valeur, source, confiance, details)
+		 VALUES ($1, 'domain', '{"domaine":"fort.fr"}'::jsonb, 'manuel', 0.9, '{}'::jsonb)
+		 ON CONFLICT (org_id, champ) DO UPDATE
+		   SET valeur = EXCLUDED.valeur, source = EXCLUDED.source, confiance = EXCLUDED.confiance`,
+		[id],
+	);
+	const faible = await appliquerLot([
+		{ orgId: id, champ: "domain", valeur: { domaine: "faible.fr" }, source: "http-200:faible.fr", confiance: 0.3, details: {} },
+	]);
+	assert.equal(faible.valeursTracees, 0);
+	assert.equal(faible.colonnesMisesAJour, 0);
+	const { rows: d } = await query<{ domain: string | null }>("SELECT domain FROM org WHERE id = $1", [id]);
+	assert.equal(d[0]!.domain, null);
+	const { rows: p } = await query<{ source: string; confiance: string }>(
+		"SELECT source, confiance::text FROM org_enrichment WHERE org_id = $1 AND champ = 'domain'",
+		[id],
+	);
+	assert.equal(p[0]!.source, "manuel");
+	assert.equal(p[0]!.confiance, "0.900");
+
+	// 3) Valeur sans la clé attendue : rejetée, aucune provenance NULL.
+	const incomplet = await appliquerLot([
+		{ orgId: id, champ: "siren", valeur: {}, source: "test", confiance: 0.5, details: {} },
+	]);
+	assert.equal(incomplet.valeursTracees, 0);
+	assert.equal(incomplet.lignesRejetees, 1);
+	const { rows: s } = await query<{ siren: string | null }>("SELECT siren FROM org WHERE id = $1", [id]);
+	assert.equal(s[0]!.siren, null);
 });
 
 after(async () => {

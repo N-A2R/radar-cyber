@@ -63,6 +63,8 @@ export interface Rejet {
 export interface ReponseLike {
 	readonly status: number;
 	readonly url: string;
+	/** En-têtes HTTP facultatifs : seul `Retry-After` est lu. */
+	readonly headers?: { get(name: string): string | null } | null;
 	json(): Promise<unknown>;
 	readonly body?: { cancel(): Promise<unknown> | void } | null;
 }
@@ -339,6 +341,21 @@ export type ResultatJson =
 	| { ok: true; donnees: unknown }
 	| { ok: false; statut: number | null; motif: string };
 
+/** Attente maximale d'un retry : un Retry-After démesuré ne bloque pas le run. */
+const ATTENTE_MAX_MS = 30_000;
+
+/** Délai avant reprise : Retry-After (secondes ou date HTTP) sinon backoff exponentiel. */
+function attenteRetry(reponse: ReponseLike, tentative: number): number {
+	const brut = reponse.headers?.get("retry-after")?.trim();
+	if (brut) {
+		const secondes = Number(brut);
+		if (Number.isFinite(secondes) && secondes >= 0) return Math.min(secondes * 1000, ATTENTE_MAX_MS);
+		const date = Date.parse(brut);
+		if (Number.isFinite(date)) return Math.min(Math.max(0, date - Date.now()), ATTENTE_MAX_MS);
+	}
+	return Math.min(200 * 2 ** tentative, ATTENTE_MAX_MS);
+}
+
 export async function lireJson(
 	fetch: FetchLike,
 	url: string,
@@ -354,7 +371,7 @@ export async function lireJson(
 		}
 		if (reponse.status === 429 || reponse.status >= 500) {
 			if (tentative < retries) {
-				await sleep(200 * 2 ** tentative);
+				await sleep(attenteRetry(reponse, tentative));
 				continue;
 			}
 			return { ok: false, statut: reponse.status, motif: `http-${reponse.status}` };
