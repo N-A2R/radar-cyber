@@ -6,6 +6,7 @@
  * reuses it for every organisation, so no report needs another SQL roundtrip.
  */
 import { query } from "../db.js";
+import { evenementPublicSql } from "../security/tlp.js";
 import { NA_DEPARTMENTS, type CountItem, type OrgReportInput } from "./org-report.js";
 
 export const NA_DEPARTMENT_LIST = Object.keys(NA_DEPARTMENTS).sort();
@@ -88,7 +89,7 @@ const EVENT_TOTALS_SQL = `SELECT count(*)::int AS total,
   count(*) FILTER (WHERE family IN ('exposition', 'vuln'))::int AS exposure,
   max(observed_at) AS last,
   count(DISTINCT source_id)::int AS used
-  FROM event WHERE org_id=$1`;
+  FROM event WHERE org_id=$1 AND ${evenementPublicSql("event")}`;
 
 const EVENT_TOTALS_BY_ORG_SQL = `SELECT org_id, count(*)::int AS total,
   count(*) FILTER (WHERE regional)::int AS regional,
@@ -117,11 +118,11 @@ export async function loadOrgReportInput(
     query<EventTotals>(EVENT_TOTALS_SQL, [orgId]),
     query<CountItem>(
       `SELECT family AS label, count(*)::int AS count
-       FROM event WHERE org_id=$1 GROUP BY family ORDER BY count DESC, family`, [orgId],
+       FROM event WHERE org_id=$1 AND ${evenementPublicSql("event")} GROUP BY family ORDER BY count DESC, family`, [orgId],
     ),
     query<CountItem>(
       `SELECT to_char(observed_at, 'YYYY-MM') AS label, count(*)::int AS count
-       FROM event WHERE org_id=$1 AND observed_at IS NOT NULL GROUP BY 1 ORDER BY 1`, [orgId],
+       FROM event WHERE org_id=$1 AND observed_at IS NOT NULL AND ${evenementPublicSql("event")} GROUP BY 1 ORDER BY 1`, [orgId],
     ),
     query<CountItem>(
       `SELECT kind AS label, count(*)::int AS count
