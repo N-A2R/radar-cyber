@@ -1,0 +1,158 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 10,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 0,
+    "absent": 8,
+    "cannot_verify": 2
+  },
+  "resolutions": [
+    {
+      "nomLisible": "ROYAL GATEWAY CO., LTD",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ROYAL%20GATEWAY%20CO.%2C%20LTD&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "ROYAL INSIGNIA",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ROYAL%20INSIGNIA&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Royal Laser",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Laser&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "LASER ENVIRONNEMENT",
+            "siren": "390277259",
+            "commune": "ROCROI",
+            "dept": "08",
+            "etat": "A"
+          },
+          {
+            "denomination": "CENTRE LASER",
+            "siren": "533207395",
+            "commune": "VERSAILLES",
+            "dept": "78",
+            "etat": "C"
+          },
+          {
+            "denomination": "LASER MODE",
+            "siren": "411986847",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Royal Oak Pet Clinic",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Oak%20Pet%20Clinic&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Royal Smilde",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Smilde&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Royal Star & Garter",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Royal%20Star%20%26%20Garter&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Rush Energy Services Inc [You have 48 hours]",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Rush%20Energy%20Services%20Inc%20%5BYou%20have%2048%20hours%5D&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "SBM & Co [You have 48 hours. Check your e-mail]",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=SBM%20%26%20Co%20%5BYou%20have%2048%20hours.%20Check%20your%20e-mail%5D&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Serfilco, RP Adams,  Baron Blakeslee, Pac er, Service Filtrati on of Canada, Polyma r.",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Serfilco%2C%20RP%20Adams%2C%20%20Baron%20Blakeslee%2C%20Pac%20er%2C%20Service%20Filtra&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "SOFPO (Exideuil)",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=SOFPO%20(Exideuil)&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "SOC FRANCAISE FABRICAT PAPIERS ONDULES (SOFPO)",
+            "siren": "591820410",
+            "commune": "EXIDEUIL-SUR-VIENNE",
+            "dept": "16",
+            "etat": "A"
+          }
+        ]
+      }
+    }
+  ]
+}

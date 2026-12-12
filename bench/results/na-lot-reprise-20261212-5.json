@@ -1,0 +1,177 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 5,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 0,
+    "absent": 8,
+    "cannot_verify": 2
+  },
+  "resolutions": [
+    {
+      "nomLisible": "franckbeun.fr",
+      "domaine": "franckbeun.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « GROUPE FRANCK BEUN | TRAVAUX DE RENOVATION »",
+      "site": {
+        "url": "https://franckbeun.fr",
+        "http": 200,
+        "titre": "GROUPE FRANCK BEUN | TRAVAUX DE RENOVATION",
+        "metaDescription": "Entreprise de rénovation en Indre et Loire, le Groupe Franck Beun intervient sur les zones de Richelieu, Chinon, Saumur, Tours et Amboise. Tous corps d"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=franckbeun&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Freightliner of Grand Rapids &amp; Kalamazoo",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Freightliner%20of%20Grand%20Rapids%20%26amp%3B%20Kalamazoo&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Gallier Orléans",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Gallier%20Orl%C3%A9ans&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "GALLIER ORLEANS ELECTRICITE G.O.E. (CAR ET MA - AUR & BA)",
+            "siren": "412141384",
+            "commune": "SAINT-JEAN-DE-LA-RUELLE",
+            "dept": "45",
+            "etat": "A"
+          },
+          {
+            "denomination": "CATHERINE GALLIER",
+            "siren": "941721599",
+            "commune": "ORLEANS",
+            "dept": "45",
+            "etat": "A"
+          },
+          {
+            "denomination": "MARIE GALLIER",
+            "siren": "503388878",
+            "commune": "ORLEANS",
+            "dept": "45",
+            "etat": "A"
+          },
+          {
+            "denomination": "SOPHIE REVEILLAS (GALLIX)",
+            "siren": "951755271",
+            "commune": "ORLEANS",
+            "dept": "45",
+            "etat": "A"
+          },
+          {
+            "denomination": "CLAUDINE LEMITRE (GALLIER)",
+            "siren": "333045045",
+            "commune": "BLENEAU",
+            "dept": "89",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "germaintoiture.fr",
+      "domaine": "germaintoiture.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://germaintoiture.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=germaintoiture&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "GNS Cloud Hacked",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=GNS%20Cloud%20Hacked&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Grand Annecy Agglomeration",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Grand%20Annecy%20Agglomeration&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Grand Homes",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Grand%20Homes&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Grand Power Systems",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Grand%20Power%20Systems&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Grand Valley State University",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Grand%20Valley%20State%20University&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "Grande Stevens",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Grande%20Stevens&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    }
+  ]
+}

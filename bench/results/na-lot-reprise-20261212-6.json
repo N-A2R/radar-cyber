@@ -1,0 +1,187 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 6,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 0,
+    "absent": 7,
+    "cannot_verify": 3
+  },
+  "resolutions": [
+    {
+      "nomLisible": "GRANVILLE FOOD CARE  LIMITED",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=GRANVILLE%20FOOD%20CARE%20%20LIMITED&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "groupe-sobotram.fr",
+      "domaine": "groupe-sobotram.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec groupe-sobotram.fr — arbitrage humain",
+      "site": {
+        "url": "https://groupe-sobotram.fr",
+        "http": 200,
+        "titre": "Transports et logistique  &#0149; Transport et logistique - Sobotram &#0149;",
+        "metaDescription": "Transport et logistique - France et international"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=groupe-sobotram&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "SOFIGADER",
+            "siren": "490804499",
+            "commune": "BOURG-EN-BRESSE",
+            "dept": "01",
+            "etat": "C"
+          },
+          {
+            "denomination": "SCI DES CONFRERIES",
+            "siren": "347811721",
+            "commune": "CRISSEY",
+            "dept": "71",
+            "etat": "C"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "Herrs (You have 72 hours)",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Herrs%20(You%20have%2072%20hours)&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "https://smdea09.fr/",
+      "domaine": "smdea09.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « SMDEA - Syndicat Mixte Départemental de l&#039;Eau et de l&#039;Assainissement A »",
+      "site": {
+        "url": "https://smdea09.fr",
+        "http": 200,
+        "titre": "SMDEA - Syndicat Mixte Départemental de l&#039;Eau et de l&#039;Assainissement Ariège Pyrénées",
+        "metaDescription": "Le SMDEA 09 est un outil de coopération départemental. Il distribue et préserve la qualité de l&#039;eau et aménage le territoire pour garantir un service de qualité."
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=smdea09&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "iRely LLC's Grand Failure",
+      "domaine": null,
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : titre vide ou inaccessible",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=iRely%20LLC's%20Grand%20Failure&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "jrichard-paysage.fr",
+      "domaine": "jrichard-paysage.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Groupe J.Richard : paysagistes et élagueurs dans le Loiret »",
+      "site": {
+        "url": "https://jrichard-paysage.fr",
+        "http": 200,
+        "titre": "Groupe J.Richard : paysagistes et élagueurs dans le Loiret",
+        "metaDescription": "Le Groupe J.Richard rassemble des paysagistes et des élagueurs dans le Loiret pour concevoir, créer et entretenir vos espaces verts."
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=jrichard-paysage&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "lanormandise.fr",
+      "domaine": "lanormandise.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « NORMANDISE Pet Food - Combler nos amis chiens &amp; chats et satisfaire leur maî »",
+      "site": {
+        "url": "https://lanormandise.fr",
+        "http": 200,
+        "titre": "NORMANDISE Pet Food - Combler nos amis chiens &amp; chats et satisfaire leur maître",
+        "metaDescription": "NORMANDISE Pet Food contribue au bien-être et à la santé des chiens et des chats en préservant leur nature et leur instinct"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=lanormandise&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "lapostermobile.fr",
+      "domaine": "lapostermobile.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://lapostermobile.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=lapostermobile&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "LASOLTEL.FR",
+      "domaine": "lasoltel.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : TypeError: fetch failed",
+      "site": {
+        "url": "https://lasoltel.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=lasoltel&page=1&per_page=5",
+        "http": null,
+        "resultats": []
+      }
+    },
+    {
+      "nomLisible": "legilog.fr",
+      "domaine": "legilog.fr",
+      "verdict": "absent",
+      "raison": "aucune identité légale française au registre (requête consignée) ; site : « Accueil - Legilog »",
+      "site": {
+        "url": "https://legilog.fr",
+        "http": 200,
+        "titre": "Accueil - Legilog",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=legilog&page=1&per_page=5",
+        "http": 200,
+        "resultats": []
+      }
+    }
+  ]
+}

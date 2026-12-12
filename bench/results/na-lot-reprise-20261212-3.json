@@ -1,0 +1,436 @@
+{
+  "dateMesure": "2026-12-12",
+  "plan": "reprise des manques re-mesurés",
+  "lot": 3,
+  "source": {
+    "ref": "bench/results/manques-referentiel-2026-12-12.json",
+    "traites": null,
+    "entiteSource": "lot-reprise-na"
+  },
+  "method": "lecture du site (fetch, titre et meta verbatim) + recherche-entreprises.api.gouv.fr sans clé ; requêtes et réponses consignées ; SIREN recoupé, jamais inventé",
+  "compte": {
+    "present": 5,
+    "absent": 0,
+    "cannot_verify": 5
+  },
+  "resolutions": [
+    {
+      "nomLisible": "Brett Martin",
+      "domaine": null,
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec null — arbitrage humain",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Brett%20Martin&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "BRETT MARTIN LTD",
+            "siren": "899829360",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "BRETT MARTIN LTD",
+            "siren": "450502927",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "MARTIN BRETT",
+            "siren": "410592299",
+            "commune": "PORT-LAUNAY",
+            "dept": "29",
+            "etat": "C"
+          },
+          {
+            "denomination": "DEAN VAL 1",
+            "siren": "999248222",
+            "commune": "VAL-D'ISERE",
+            "dept": "73",
+            "etat": "A"
+          },
+          {
+            "denomination": "CMR",
+            "siren": "414498451",
+            "commune": "MARSEILLE",
+            "dept": "13",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "brl.fr",
+      "domaine": "brl.fr",
+      "verdict": "present",
+      "raison": "SIREN 550200661 au registre (état A, NIMES 30), recoupé avec brl.fr",
+      "site": {
+        "url": "https://brl.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=brl&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "BRL (BRL)",
+            "siren": "550200661",
+            "commune": "NIMES",
+            "dept": "30",
+            "etat": "A"
+          },
+          {
+            "denomination": "BRL",
+            "siren": "513726836",
+            "commune": "USSEL",
+            "dept": "19",
+            "etat": "A"
+          },
+          {
+            "denomination": "BRL",
+            "siren": "750715443",
+            "commune": "SAINT-MALO",
+            "dept": "35",
+            "etat": "A"
+          },
+          {
+            "denomination": "BRL",
+            "siren": "921753851",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "BRL",
+            "siren": "130840978",
+            "commune": "LE BEC-HELLOUIN",
+            "dept": "27",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "cc-gorgesardeche.fr",
+      "domaine": "cc-gorgesardeche.fr",
+      "verdict": "cannot_verify",
+      "raison": "site ou registre inaccessible : SyntaxError: Unexpected token '<', \"<html>\r\n<h\"... is not valid JSON",
+      "site": {
+        "url": "https://cc-gorgesardeche.fr",
+        "http": 200,
+        "titre": "Communauté de communes des Gorges de l’Ardèche",
+        "metaDescription": "Toute l&#039;actualité et les services de Communauté de communes des Gorges de l&#039;Ardèche."
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=cc-gorgesardeche&page=1&per_page=5",
+        "http": null,
+        "resultats": [],
+        "erreur": "SyntaxError: Unexpected token '<', \"<html>\r\n<h\"... is not valid JSON"
+      }
+    },
+    {
+      "nomLisible": "cdc-biodiversite.fr",
+      "domaine": "cdc-biodiversite.fr",
+      "verdict": "present",
+      "raison": "SIREN 501639587 au registre (état A, PARIS 75), recoupé avec cdc-biodiversite.fr",
+      "site": {
+        "url": "https://cdc-biodiversite.fr",
+        "http": 200,
+        "titre": "CDC Biodiversité | Parce que la biodiversité est essentielle",
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=cdc-biodiversite&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "CDC BIODIVERSITE",
+            "siren": "501639587",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "FONCIERE DE BIODIVERSITE",
+            "siren": "132719253",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "Centre Hospitalier D'Arles",
+      "domaine": null,
+      "verdict": "present",
+      "raison": "SIREN 261300222 au registre (état A, ARLES 13), recoupé avec le nom cité : Centre Hospitalier D'Arles",
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=Centre%20Hospitalier%20D'Arles&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "CENTRE HOSPITALIER D ARLES",
+            "siren": "261300222",
+            "commune": "ARLES",
+            "dept": "13",
+            "etat": "A"
+          },
+          {
+            "denomination": "DIRECTION REGIONALE FINANCES PUBLIQUES PROVENCE ALPES COTE D'AZUR ET DEPARTEMENT BOUCHES DU RHONE (DRFIP)",
+            "siren": "130013030",
+            "commune": "MARSEILLE",
+            "dept": "13",
+            "etat": "A"
+          },
+          {
+            "denomination": "PEOPLE AND BABY (CRECHES POUR TOUS COLLECTIVITES)",
+            "siren": "479182750",
+            "commune": "PARIS",
+            "dept": "75",
+            "etat": "A"
+          },
+          {
+            "denomination": "ASSOCIATION DES ANESTHESISTES  REANIMATEURS HOSPITALIERS ARLESIENS",
+            "siren": "105138838",
+            "commune": "ARLES",
+            "dept": "13",
+            "etat": "A"
+          },
+          {
+            "denomination": "TRESORERIE GENERALE DES BOUCHES-DU-RHONE",
+            "siren": "171302110",
+            "commune": "MARSEILLE 8",
+            "dept": "13",
+            "etat": "C"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "ces-conditionneur.fr",
+      "domaine": "ces-conditionneur.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec ces-conditionneur.fr — arbitrage humain",
+      "site": {
+        "url": "https://ces-conditionneur.fr",
+        "http": 200,
+        "titre": null,
+        "metaDescription": null
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ces-conditionneur&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "GRPT PRODUCTEUR CONDITIONNEUR BOISSONS (GPCB)",
+            "siren": "415409952",
+            "commune": "PARIS 6",
+            "dept": "75",
+            "etat": "C"
+          },
+          {
+            "denomination": "CIE EUROPEENNE DES CONDITIONNEURS D EAU",
+            "siren": "351534490",
+            "commune": "MONTPELLIER",
+            "dept": "34",
+            "etat": "C"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "ch-armentieres.fr",
+      "domaine": "ch-armentieres.fr",
+      "verdict": "present",
+      "raison": "SIREN 265906743 au registre (état A, ARMENTIERES 59), recoupé avec ch-armentieres.fr",
+      "site": {
+        "url": "https://ch-armentieres.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ch-armentieres&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "CENTRE HOSPITALIER D ARMENTIERES",
+            "siren": "265906743",
+            "commune": "ARMENTIERES",
+            "dept": "59",
+            "etat": "A"
+          },
+          {
+            "denomination": "CH FLAMENT (VANUXEM)",
+            "siren": "783554660",
+            "commune": "LA CHAPELLE-D'ARMENTIERES",
+            "dept": "59",
+            "etat": "C"
+          },
+          {
+            "denomination": "DOCTEUR ANTOINE GRARE",
+            "siren": "929416725",
+            "commune": "HERLIES",
+            "dept": "59",
+            "etat": "A"
+          },
+          {
+            "denomination": "ASSOCIATION MEDICALE POUR LE DEVELOPPEMENT DE LA MAIEUTIQUE EN TERRE DE FLANDRE AU PAYS DE WEPPES",
+            "siren": "798426763",
+            "commune": "ARMENTIERES",
+            "dept": "59",
+            "etat": "A"
+          },
+          {
+            "denomination": "LYMPH'ARM",
+            "siren": "849666276",
+            "commune": "ARMENTIERES",
+            "dept": "59",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "ch-cannes.fr",
+      "domaine": "ch-cannes.fr",
+      "verdict": "present",
+      "raison": "SIREN 131928228 au registre (état A, CANNES 06), recoupé avec ch-cannes.fr",
+      "site": {
+        "url": "https://ch-cannes.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ch-cannes&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "CH 3 RUE GOUJON CANNES",
+            "siren": "131928228",
+            "commune": "CANNES",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "POURQUERY CH SA",
+            "siren": "825300213",
+            "commune": null,
+            "dept": null,
+            "etat": "A"
+          },
+          {
+            "denomination": "CH CONSEIL",
+            "siren": "809574346",
+            "commune": "LE CANNET",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "C.H. ELECTRICITE",
+            "siren": "500735642",
+            "commune": "MOUGINS",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "CH INVEST",
+            "siren": "994293389",
+            "commune": "CANNES",
+            "dept": "06",
+            "etat": "A"
+          }
+        ]
+      },
+      "chargeEnBase": true
+    },
+    {
+      "nomLisible": "ch-sf.fr",
+      "domaine": "ch-sf.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec ch-sf.fr — arbitrage humain",
+      "site": {
+        "url": "https://ch-sf.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ch-sf&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "SF CH ROSA BIANCA",
+            "siren": "290600352",
+            "commune": "NICE",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "FIONA CH (SALON BY FIONA) (SF)",
+            "siren": "990906844",
+            "commune": "THONON-LES-BAINS",
+            "dept": "74",
+            "etat": "A"
+          }
+        ]
+      }
+    },
+    {
+      "nomLisible": "ch-sf.fr (old)",
+      "domaine": "ch-sf.fr",
+      "verdict": "cannot_verify",
+      "raison": "candidat(s) au registre mais aucun recoupement avec ch-sf.fr — arbitrage humain",
+      "site": {
+        "url": "https://ch-sf.fr",
+        "http": null,
+        "titre": null,
+        "metaDescription": null,
+        "erreur": "TypeError: fetch failed"
+      },
+      "registre": {
+        "requete": "https://recherche-entreprises.api.gouv.fr/search?q=ch-sf&page=1&per_page=5",
+        "http": 200,
+        "resultats": [
+          {
+            "denomination": "SF CH ROSA BIANCA",
+            "siren": "290600352",
+            "commune": "NICE",
+            "dept": "06",
+            "etat": "A"
+          },
+          {
+            "denomination": "FIONA CH (SALON BY FIONA) (SF)",
+            "siren": "990906844",
+            "commune": "THONON-LES-BAINS",
+            "dept": "74",
+            "etat": "A"
+          }
+        ]
+      }
+    }
+  ],
+  "arbitrages": [
+    {
+      "nomLisible": "ch-cannes.fr",
+      "date": "2026-12-12",
+      "preuve": "registre 131928228 CH 3 RUE GOUJON CANNES (CANNES 06) ; site illisible ; seul le jeton « cannes » recoupe",
+      "arbitrage": "SIREN chargé sur un seul jeton, sans confirmation du site ; à revoir par un humain",
+      "verdict": "present"
+    }
+  ]
+}
