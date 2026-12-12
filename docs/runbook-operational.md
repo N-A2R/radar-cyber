@@ -328,8 +328,13 @@ Source : `README.md` § Démarrage. Attention, piège documenté dans
 ## 10. Arrêt propre et vérification complète
 
 Arrêt : `Ctrl-C` sur les terminaux `dev:api` / `dev:web` (SIGINT/SIGTERM
-traités, `apps/api/src/server.ts:599` ; `app.close()` puis `closePools()`),
-puis `Ctrl-C` sur
+traités, `apps/api/src/server.ts` ; `app.close()` puis `closePools()`).
+L'attente est bornée par une échéance unique couvrant `app.close()` puis
+`closePools()` : `RADAR_SHUTDOWN_TIMEOUT_MS` (millisecondes), défaut
+10 000 ms (10 s). Seul un entier > 0 est accepté ; valeur absente, `0`,
+négative, non entière ou non numérique retombe sur ce défaut
+(`apps/api/src/server.ts`).
+Puis `Ctrl-C` sur
 `db:up` (terminal 1). En systemd : les commandes des unités sont celles de
 `docs/deploiement.md` § Vérifier après installation
 (`systemctl status radar-api radar-web`, `journalctl -u radar-api …`).
