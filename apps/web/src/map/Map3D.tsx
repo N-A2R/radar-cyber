@@ -169,6 +169,17 @@ function depDensityOpacity(counts: Map<string, number>): ExpressionSpecification
   return ['match', ['get', 'code'], ...pairs, 0] as unknown as ExpressionSpecification
 }
 
+/** Expression `match` sur `code`, hauteur 3D (mètres) proportionnelle à l'activité réelle. */
+function depExtrusionHeight(counts: Map<string, number>): ExpressionSpecification {
+  const max = Math.max(1, ...Array.from(counts.values()))
+  const pairs = DEP_FEATURES.flatMap((f) => {
+    const n = counts.get(f.properties.code) ?? 0
+    const h = n > 0 ? Math.round(2500 + (Math.log1p(n) / Math.log1p(max)) * 16000) : 1200
+    return [f.properties.code, h]
+  })
+  return ['match', ['get', 'code'], ...pairs, 1200] as unknown as ExpressionSpecification
+}
+
 /** Compte les organisations par code de département (données réelles de `orgs`). */
 function countOrgsByDept(orgs: MapOrg[]): Map<string, number> {
   const counts = new Map<string, number>()
@@ -566,15 +577,20 @@ export default function Map3D(props: Map3DProps) {
             },
             {
               id: 'dep',
-              type: 'fill',
+              type: 'fill-extrusion',
               source: 'dep',
-              paint: { 'fill-color': MAP_TOKENS.density, 'fill-opacity': depDensityOpacity(countOrgsByDept(propsRef.current.orgs)) },
+              paint: {
+                'fill-extrusion-color': MAP_TOKENS.density,
+                'fill-extrusion-height': depExtrusionHeight(countOrgsByDept(propsRef.current.orgs)),
+                'fill-extrusion-base': 0,
+                'fill-extrusion-opacity': 0.24,
+              },
             },
             {
               id: 'dep-outline',
               type: 'line',
               source: 'dep',
-              paint: { 'line-color': MAP_TOKENS.depLine, 'line-opacity': 0.55, 'line-width': 1 },
+              paint: { 'line-color': MAP_TOKENS.depLine, 'line-opacity': 0.72, 'line-width': 1.4 },
             },
             {
               id: 'arcs-glow',
@@ -747,7 +763,7 @@ export default function Map3D(props: Map3DProps) {
 
     const buildMap = (
       style: maplibregl.StyleSpecification,
-      options: { center?: [number, number]; zoom?: number } = {},
+      options: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number } = {},
     ) => {
       if (disposed || !ref.current) return
       const relancerLive = liveWanted
@@ -770,9 +786,9 @@ export default function Map3D(props: Map3DProps) {
           container: ref.current,
           style,
           center: options.center ?? [-0.4, 44.9],
-          // Le panneau du fil occupe le tiers gauche : le cadrage précédent
-          // posait la région au centre du canevas et laissait un tiers d'océan.
-          zoom: options.zoom ?? 6.7,
+          zoom: options.zoom ?? 6.8,
+          pitch: options.pitch ?? 50,
+          bearing: options.bearing ?? -14,
           maxPitch: 70,
           attributionControl: { compact: true },
         })
@@ -845,7 +861,7 @@ export default function Map3D(props: Map3DProps) {
           ;(current.getSource('orgs') as maplibregl.GeoJSONSource | undefined)?.setData(orgFeatures as unknown as Parameters<maplibregl.GeoJSONSource['setData']>[0])
           ;(current.getSource('dep') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: depFeatures } as unknown as Parameters<maplibregl.GeoJSONSource['setData']>[0])
           ;(current.getSource('hot') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: hotFeatures } as unknown as Parameters<maplibregl.GeoJSONSource['setData']>[0])
-          try { current.setPaintProperty('dep', 'fill-opacity', depDensityOpacity(deptCounts)) } catch { /* style pas prête */ }
+          try { current.setPaintProperty('dep', 'fill-extrusion-height', depExtrusionHeight(deptCounts)) } catch { /* style pas prête */ }
           dataCache.orgs = orgs
           dataCache.events = events
           dataCache.families = familiesKey
@@ -1096,7 +1112,23 @@ export default function Map3D(props: Map3DProps) {
         <span>{CITY_LABELS.map(([name]) => name).join(' · ')}</span>
       </Card>
     ) : null}
-    {props.live && !MOCK_MODE ? <Card variant="transparent" padding={0} className="live-map-badge" role="status">LIVE · {liveStatus?.count ?? 0} attacks · {liveStatus?.fps ?? 0} fps</Card> : null}
-    <Badge label="Nouvelle-Aquitaine" className="map3d__badge" style={{ position: 'absolute', bottom: 8, left: 8, zIndex: 2, pointerEvents: 'none' }} />
+    {props.live && !MOCK_MODE && liveStatus && liveStatus.count > 0 ? (
+      <Card variant="transparent" padding={0} className="live-map-badge" role="status">
+        En direct · {liveStatus.count} signaux 3D
+      </Card>
+    ) : null}
+    <button
+      type="button"
+      className="map3d__tilt"
+      aria-label="Basculer la vue 3D / 2D"
+      onClick={() => {
+        const m = mapRef.current
+        if (!m) return
+        const flat = (m.getPitch?.() ?? 0) > 10
+        m.easeTo({ pitch: flat ? 0 : 50, bearing: flat ? 0 : -14, duration: 450 })
+      }}
+    >
+      3D / 2D
+    </button>
   </Card>
 }

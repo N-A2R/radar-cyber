@@ -197,8 +197,11 @@ export default function DirectoryView({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [urlKey]);
 
+	const fallbackToLocal = server && Boolean(remoteError) && orgs.length > 0;
+	const useServer = server && !fallbackToLocal;
+
 	const local = useMemo(() => {
-		if (server) return null;
+		if (useServer) return null;
 		const q = debouncedQuery.trim().toLowerCase();
 		const filtered = orgs.filter((org) => {
 			if (kind && org.kind !== kind) return false;
@@ -230,18 +233,18 @@ export default function DirectoryView({
 			truncated: false,
 			tookMs: 0,
 		};
-	}, [server, orgs, debouncedQuery, kind, sector, dept, withEvents, withoutEvents, sort, dir, page, size]);
+	}, [useServer, orgs, debouncedQuery, kind, sector, dept, withEvents, withoutEvents, sort, dir, page, size]);
 
-	const rows = server ? remote?.rows ?? [] : local?.rows ?? [];
+	const rows = useServer ? remote?.rows ?? [] : local?.rows ?? [];
 	useScreenExport("directory", rows.map((row) => ({
 		id: row.id, organisation: row.name, department: row.dept, sector: row.sector,
 		kind: row.kind, city: row.city, events: row.eventCount,
 	})));
-	const total = server ? remote?.total ?? 0 : local?.total ?? 0;
-	const facets = server ? remote?.facets : local?.facets;
-	const truncated = server ? remote?.truncated ?? false : false;
-	const busy = server ? remoteLoading : loading;
-	const problem = server ? remoteError : error;
+	const total = useServer ? remote?.total ?? 0 : local?.total ?? 0;
+	const facets = useServer ? remote?.facets : local?.facets;
+	const truncated = useServer ? remote?.truncated ?? false : false;
+	const busy = useServer ? remoteLoading : loading;
+	const problem = useServer ? remoteError : error;
 	const pageCount = Math.max(1, Math.ceil(total / size));
 
 	const virtualized = rows.length > VIRTUALIZE_ABOVE;
