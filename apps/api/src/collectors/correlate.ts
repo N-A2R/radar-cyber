@@ -19,6 +19,7 @@
 import { query, withTransaction } from "../db.js"
 import { designateOrganization, preparerGazetteer } from "./relevance.js"
 import { estTexteFrancais } from "../match/territorial.js"
+import { domaineRacine } from "../match/domaine.js"
 
 /** Suffixes de domaine acceptés comme plausibles dans un texte d'événement. */
 const TLD_SUFFIXES = [
@@ -128,7 +129,9 @@ function registeredDomain(host: string): string | null {
   if (labels.length >= 3 && SECOND_LEVEL_FR[labels[labels.length - 2]]) {
     return labels.slice(-3).join(".")
   }
-  return last2
+  // Suffixes publics composés (.co.uk…) : la liste locale ferait de co.uk une
+  // clé commune et rattacherait tout le .uk à la première organisation.
+  return domaineRacine(host) ?? last2
 }
 
 /** Extrait les domaines plausibles d'une URL (hôte) et d'un texte libre. */
@@ -165,11 +168,21 @@ interface OrgIndex {
 
 export function buildOrgIndex(orgs: OrgRow[], assets: AssetRow[]): OrgIndex {
   const byDomain = new Map<string, DomainIndexEntry>()
+  // Un domaine revendiqué par plusieurs organisations ne désigne personne :
+  // garder le premier dépendait de l'ordre SQL.
+  const ambigus = new Set<string>()
   const addDomain = (domain: string, org: OrgRow) => {
     const key = normalizeDomain(domain)
     if (!key || !key.includes(".")) return
     const reg = registeredDomain(key) ?? key
-    if (!byDomain.has(reg)) byDomain.set(reg, { orgId: org.id, lat: org.lat, lon: org.lon })
+    if (ambigus.has(reg)) return
+    const existant = byDomain.get(reg)
+    if (existant && existant.orgId !== org.id) {
+      byDomain.delete(reg)
+      ambigus.add(reg)
+      return
+    }
+    if (!existant) byDomain.set(reg, { orgId: org.id, lat: org.lat, lon: org.lon })
   }
   for (const o of orgs) if (o.domain) addDomain(o.domain, o)
   for (const a of assets) {
