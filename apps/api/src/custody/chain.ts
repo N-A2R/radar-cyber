@@ -63,7 +63,13 @@ export function iso(value: unknown): string | null {
 }
 
 function proofKeys(payload: Record<string, unknown>): string[] {
-  return PROOF_KEYS.filter((key) => filled(payload[key] as string | null | undefined));
+  if (payload === null || typeof payload !== "object") return [];
+  // `reconstructed: true` (backfill) est une preuve : filled() n'accepte que
+  // des chaînes, un drapeau booléen doit compter explicitement.
+  return PROOF_KEYS.filter((key) => {
+    const value = payload[key];
+    return value === true || filled(value as string | null | undefined);
+  });
 }
 
 export type CustodyLink = {
@@ -93,6 +99,8 @@ export type CustodyChain = {
  */
 export function evaluateCustody(event: CustodyEvent, facts: CustodyFact[]): CustodyChain {
   const missing: string[] = [];
+  // Un sujet vide ne désigne aucun événement : la chaîne n'est pas complète.
+  if (!filled(event.dedupKey)) missing.push("subject-missing");
   if (!event.regional) missing.push("outside-nouvelle-aquitaine");
   if (!filled(event.sourceId)) missing.push("source-missing");
   if (!filled(event.sourceUrl)) missing.push("source-url-missing");
