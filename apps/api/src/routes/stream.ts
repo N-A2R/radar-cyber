@@ -89,7 +89,14 @@ export default async function (app: FastifyInstance) {
       sinceId = Math.max(sinceId, curseur(lei, "Last-Event-ID"));
     }
     const dernierAlert = curseur(url.searchParams.get("sinceAlertId") ?? undefined, "sinceAlertId");
-    let lastAlertId = dernierAlert === 0 ? await latestAlertId() : dernierAlert;
+    // Un curseur client dans le futur ouvrirait un flux muet à vie (`id > futur`
+    // ne matche jamais) : on le plafonne au réel, comme la branche sans curseur.
+    const maxAlert = await latestAlertId();
+    let lastAlertId = dernierAlert === 0 ? maxAlert : Math.min(dernierAlert, maxAlert);
+    if (sinceId > 0) {
+      const maxRes = await query<{ m: string }>("SELECT COALESCE(MAX(id),0)::text AS m FROM event");
+      sinceId = Math.min(sinceId, Number(maxRes.rows[0]?.m ?? 0));
+    }
     let lastId = sinceId;
 
     const cle = cleClient(req);
