@@ -470,7 +470,19 @@ export const collector: Collector = {
 		// illisibles gardent un ordre stable d'un cycle à l'autre.
 		const triees = [...entrees].sort((a, b) =>
 			a.date < b.date ? 1 : a.date > b.date ? -1 : a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0);
-		const aLire = triees.slice(0, MAX_EVENTS);
+		// Reprise après le dernier UUID traité au cycle précédent (persisté dans
+		// le curseur) : sans cela, la deadline coupe toujours le même préfixe du
+		// manifeste et sa queue n'est jamais atteinte. UUID introuvable (manifeste
+		// renouvelé) ou curseur hérité sans lastUuid → repart du début ; départ
+		// au-delà de la fin → rotation au début.
+		const curseur = (ctx.cursor ?? {}) as { lastUuid?: unknown };
+		const dernierUuidConnu = typeof curseur.lastUuid === "string" ? curseur.lastUuid : null;
+		const indexConnu = dernierUuidConnu === null ? -1 : triees.findIndex((e) => e.uuid === dernierUuidConnu);
+		let depart = indexConnu >= 0 ? indexConnu + 1 : 0;
+		if (depart >= triees.length) depart = 0;
+		let dernierUuidTraite = dernierUuidConnu;
+		let offset = depart;
+		const aLire = triees.slice(depart, depart + MAX_EVENTS);
 		for (const [index, entree] of aLire.entries()) {
 			if (ctx.now().getTime() >= deadline) {
 				ctx.log(
@@ -485,6 +497,12 @@ export const collector: Collector = {
 				illisibles.push(entree.uuid);
 				ctx.log(`certfr_misp : événement ${entree.uuid} illisible — ${String(error)}`);
 			}
+			// Avancer après chaque tentative (succès ou échec) : un corps
+			// durablement illisible ne doit pas bloquer la queue du manifeste ;
+			// il sera revu à la rotation. Un item coupé par la deadline avant
+			// son fetch n'est pas compté et sera repris au cycle suivant.
+			dernierUuidTraite = entree.uuid;
+			offset = triees.indexOf(entree) + 1;
 		}
 		// Seuls les UUID réellement fetchés entrent dans le corpus : une entrée
 		// sans corps (deadline, illisible) serait enregistrée vide et l'upsert
@@ -500,6 +518,8 @@ export const collector: Collector = {
 			cursor: {
 				lastRun: ctx.now().toISOString(),
 				manifestEntries: entrees.length,
+				lastUuid: dernierUuidTraite,
+				offset,
 				read: Object.keys(bodies).length,
 				admitted: corpus.length,
 				unreadable: illisibles.length,

@@ -5,7 +5,7 @@
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import type { CollectContext } from "@radar/shared";
+import type { CollectContext, NormalizedEvent } from "@radar/shared";
 import { closePools, query } from "../src/db.js";
 import { admitEvent } from "../src/contract/admit.js";
 import {
@@ -141,6 +141,80 @@ test("collecteur : manifeste et corps lus via le contexte, corpus écrit sans r�
 		"SELECT count(*)::int AS n FROM indicator WHERE value ILIKE '%@%'",
 	);
 	assert.equal(personnels.rows[0]?.n, 0, "aucune adresse personnelle n'entre dans indicator");
+});
+
+test("collecteur : la deadline ne rejoue pas le même préfixe — reprise après le curseur, rotation en fin de manifeste", async () => {
+	// Manifeste plus long que la fenêtre de deadline : 5 entrées, dates distinctes,
+	// insérées du plus ancien au plus récent (le tri décroissant doit inverser).
+	const uuids = Array.from({ length: 5 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+	const manifeste: Record<string, unknown> = {};
+	for (let i = 0; i < uuids.length; i += 1) {
+		manifeste[uuids[i]!] = {
+			uuid: uuids[i], date: `2026-11-1${i}`, info: `Événement ${i}`,
+			Orgc: { name: "CERT-FR" }, Tag: [{ name: "tlp:clear" }],
+		};
+	}
+	// Horloge cadencée : deadline à +20 s, contrôle toutes les 7 s → 2 fetchs/run.
+	// `appeles` = UUID réellement fetchés du manifeste (les événements sans
+	// corps restent dans le corpus avec 0 indicateur, ils ne prouvent rien).
+	const ctxPour = (cursor: Record<string, unknown>) => {
+		let t = Date.parse("2026-11-22T12:00:00Z");
+		const appeles: string[] = [];
+		const ctx: CollectContext = {
+			fetchJson: async <T>(url: string) => {
+				if (url === CERTFR_MISP_MANIFEST_URL) return manifeste as T;
+				const uuid = url.split("/").pop()?.replace(/\.json$/, "") ?? "";
+				appeles.push(uuid);
+				const i = uuids.indexOf(uuid);
+				return {
+					Event: {
+						uuid, date: `2026-11-1${i >= 0 ? i : 0}`,
+						info: "Événement", Orgc: { name: "CERT-FR" }, Tag: [{ name: "tlp:clear" }],
+						Attribute: [{ type: "domain", value: `item-${uuid.slice(-4)}.example.test` }],
+					},
+				} as T;
+			},
+			fetchText: async () => { throw new Error("réseau interdit"); },
+			cursor,
+			log: () => {},
+			now: () => { const d = new Date(t); t += 7_000; return d; },
+		};
+		return { ctx, appeles };
+	};
+	const uuidsDe = (events: NormalizedEvent[]) =>
+		events.map((e) => e.evidence.mispUuid as string);
+
+	const r1 = ctxPour({});
+	const run1 = await collector.run(r1.ctx);
+	assert.deepEqual(r1.appeles, [uuids[4], uuids[3]], "run 1 : les deux plus récents (tri par date)");
+	assert.deepEqual(uuidsDe(run1.events.filter((e) => e.evidence.indicatorCount === 1)), [uuids[3], uuids[4]]);
+	assert.equal(run1.cursor?.lastUuid, uuids[3]);
+	assert.equal(run1.cursor?.offset, 2);
+
+	const r2 = ctxPour(run1.cursor!);
+	const run2 = await collector.run(r2.ctx);
+	assert.deepEqual(r2.appeles, [uuids[2], uuids[1]], "run 2 : progression sur de nouveaux UUID, pas le même préfixe");
+	assert.equal(r2.appeles.some((u) => r1.appeles.includes(u)), false);
+	assert.equal(run2.cursor?.lastUuid, uuids[1]);
+	assert.equal(run2.cursor?.offset, 4);
+
+	const r3 = ctxPour(run2.cursor!);
+	const run3 = await collector.run(r3.ctx);
+	assert.deepEqual(r3.appeles, [uuids[0]], "run 3 : la queue du manifeste est atteinte");
+	assert.equal(run3.cursor?.offset, 5);
+	assert.equal(run3.cursor?.lastUuid, uuids[0]);
+
+	const r4 = ctxPour(run3.cursor!);
+	await collector.run(r4.ctx);
+	assert.deepEqual(r4.appeles, [uuids[4], uuids[3]], "run 4 : rotation au début du manifeste");
+
+	// Curseur hérité (ancien format sans lastUuid) ou UUID disparu : repart au début, sans planter.
+	const rLegacy = ctxPour({ lastRun: "2026-11-21T00:00:00.000Z", admitted: 9 });
+	await collector.run(rLegacy.ctx);
+	assert.deepEqual(rLegacy.appeles, [uuids[4], uuids[3]]);
+	const rUuidAbsent = ctxPour({ lastUuid: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
+	await collector.run(rUuidAbsent.ctx);
+	assert.deepEqual(rUuidAbsent.appeles, [uuids[4], uuids[3]]);
 });
 
 test("corrélation : fenêtre temporelle, UUID MISP en preuve, critère de sortie à 0", async () => {
