@@ -43,7 +43,9 @@ test("deadline : un corps qui ne se résout jamais passe à la clé suivante", {
 			fetch: async (_url, init) => {
 				const auth = String((init?.headers as Record<string, string>).Authorization).replace("Bearer ", "");
 				seen.push(auth);
-				return auth === keys[0] ? hangingBodyResponse() : okResponse({ answers: { ok: true } });
+				return auth === keys[0]
+					? hangingBodyResponse()
+					: okResponse({ answers: { scope: { choice: "REGIONAL", confidence: 0.95 } } });
 			},
 		});
 
@@ -51,7 +53,11 @@ test("deadline : un corps qui ne se résout jamais passe à la clé suivante", {
 		mock.timers.tick(4_000);
 		const payload = await pending;
 
-		assert.deepEqual(payload, { answers: { ok: true } }, "la clé saine répond après l'abandon de la première");
+		assert.deepEqual(
+			payload,
+			{ answers: { scope: { choice: "REGIONAL", confidence: 0.95 } } },
+			"la clé saine répond après l'abandon de la première",
+		);
 		assert.deepEqual(seen, keys, "les deux clés sont essayées dans l'ordre");
 		assert.equal(decisionApiKey(), keys[1], "seule la clé ayant répondu devient preferred");
 	} finally {
