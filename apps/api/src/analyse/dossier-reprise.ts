@@ -37,7 +37,7 @@ export type EtatSysteme = {
 	journalEvenements: number;
 	archives: number;
 	regles: number;
-	migrations: number;
+	migrations: number | null;
 	derniereMigration: string | null;
 	domainesConnus: number;
 };
@@ -54,7 +54,7 @@ export function construireDossier(etat: EtatSysteme, maintenant: string = new Da
 			`${etat.sources} sources déclarées, ${etat.sourcesActives} actives ; ${etat.sourcesMuettes} n'ont rien rendu sur les dernières 24 h.`,
 			`${etat.evenements} événements en base, dont ${etat.evenements30j} sur 30 jours ; ${etat.indicateurs} indicateurs techniques.`,
 			`${etat.alertes} alertes ouvertes, ${etat.journalEvenements} entrées de journal, ${etat.archives} événements archivés.`,
-			`${etat.migrations} migrations appliquées ; la dernière est ${etat.derniereMigration ?? "inconnue"}.`,
+			`${etat.migrations ?? "non mesuré"} migrations appliquées ; la dernière est ${etat.derniereMigration ?? "inconnue"}.`,
 		],
 	});
 

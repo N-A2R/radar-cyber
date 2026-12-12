@@ -72,10 +72,10 @@ async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSys
 		}
 	})();
 
-	const mig = await single<{ n: number; derniere: string | null }>(
+	const mig = await single<{ n: number | null; derniere: string | null }>(
 		`SELECT (SELECT count(*)::int FROM schema_migrations) AS n,
 		        (SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1) AS derniere`,
-		{ n: 0, derniere: null },
+		{ n: null, derniere: null },
 	);
 
 	return {
