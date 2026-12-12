@@ -54,6 +54,7 @@ export default async function (app: FastifyInstance) {
   app.get("/live-map/stream", async (req, reply) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     let sinceId = curseur(url.searchParams.get("sinceId") ?? undefined);
+    sinceId = Math.max(sinceId, curseur(req.headers["last-event-id"]));
     if (clients >= MAX_CLIENTS) throw serviceUnavailable("live map stream is full");
     clients++;
     let closed = false;
