@@ -285,6 +285,11 @@ export function currentRelevanceConfig(): RelevanceConfig {
 	return cachedConfig;
 }
 
+/** Oublie la configuration en cache : le prochain appel relit `process.env`. */
+export function invalidateRelevanceConfig(): void {
+	cachedConfig = null;
+}
+
 const WEIGHT_BY_KEY: Readonly<Record<string, number>> = Object.fromEntries(
 	Object.entries(WEIGHTS).map(([term, weight]) => [termKey(term), weight]),
 );
