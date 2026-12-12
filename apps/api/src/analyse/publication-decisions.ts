@@ -112,6 +112,8 @@ function canonical(decision: Omit<PublicationDecision, "hash">): string {
     decision.sequence,
     decision.victimHash,
     decision.identifiant,
+    // Le verdict était omis : il pouvait être réécrit sans casser la chaîne.
+    decision.verdict,
     decision.decisionAt,
     decision.firstClaimAt,
     decision.nommer,
@@ -149,7 +151,10 @@ export function buildPublicationJournal(
   const decisions: PublicationDecision[] = [];
   for (const [index, incident] of ordered.entries()) {
     const identifiant = `${incident.victimHash}@${incident.firstClaimAt}`;
-    const sourcePrimaire = sources ? (sources.get(identifiant) ?? null) : undefined;
+    const brute = sources ? (sources.get(identifiant) ?? null) : undefined;
+    // Une source vide n'est pas une source : elle comptait comme présente et
+    // autorisait le nommage sans preuve.
+    const sourcePrimaire = brute !== undefined && brute !== null && brute.trim() === "" ? null : brute;
     const sansSource = sourcePrimaire === null;
     const nommer = incident.verdict !== "pending" && !sansSource;
     const base: Omit<PublicationDecision, "hash"> = {
