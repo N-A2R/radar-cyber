@@ -52,6 +52,9 @@ beforeAll(async () => {
   await writeFile(join(dist, ".env"), "DOTFILE_SECRET_SENTINEL=env-secret");
   await mkdir(join(dist, ".git"), { recursive: true });
   await writeFile(join(dist, ".git", "config"), "DOTFILE_SECRET_SENTINEL=git-secret");
+  await writeFile(join(dist, "assets", "app-AbC12345.js"), "export const hashed = 1;");
+  await mkdir(join(dist, "assets", "nested"), { recursive: true });
+  await writeFile(join(dist, "assets", "nested", "app-AbC12345.js"), "export const nested = 1;");
   await writeFile(secretFile, "secret");
   api = createServer((req, res) => {
     apiPath = req.url ?? "";
@@ -99,9 +102,17 @@ describe("serveur statique de production", () => {
     const asset = await fetch(url("/assets/app.js"));
     expect(asset.status).toBe(200);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
-    expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(asset.headers.get("cache-control")).toBe("public, max-age=300");
     // La CSP ne concerne que le HTML : un asset n'en reçoit pas.
     expect(asset.headers.get("content-security-policy")).toBeNull();
+
+    const hashed = await fetch(url("/assets/app-AbC12345.js"));
+    expect(hashed.status).toBe(200);
+    expect(hashed.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+
+    const nested = await fetch(url("/assets/nested/app-AbC12345.js"));
+    expect(nested.status).toBe(200);
+    expect(nested.headers.get("cache-control")).toBe("public, max-age=300");
   });
 
   it("repli SPA sans hash uniquement pour les routes sans extension", async () => {

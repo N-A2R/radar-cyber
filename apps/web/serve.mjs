@@ -11,8 +11,8 @@
  *   accès au disque ; les liens symboliques sont vérifiés après realpath.
  */
 import { createServer as createHttpServer } from "node:http";
-import { promises as fs } from "node:fs";
-import { dirname, extname, resolve, sep } from "node:path";
+import { createReadStream, promises as fs } from "node:fs";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -176,6 +176,7 @@ async function servirFichier(req, res, chemin, racineReelle) {
   if (!servable) return false;
   const { handle, info, reelle: fichier } = servable;
   const estIndex = fichier.endsWith(`${sep}index.html`);
+  const relatif = relative(racineReelle, fichier).split(sep).join("/");
   const type = TYPES.get(extname(fichier).toLowerCase()) ?? "application/octet-stream";
   res.writeHead(200, {
     ...entetesCommuns(type),
@@ -183,7 +184,7 @@ async function servirFichier(req, res, chemin, racineReelle) {
     "Content-Length": info.size,
     "Cache-Control": estIndex
       ? "no-store"
-      : chemin.includes(`${sep}assets${sep}`)
+      : /^assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[^/]+$/.test(relatif)
         ? "public, max-age=31536000, immutable"
         : "public, max-age=300",
   });
