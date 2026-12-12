@@ -758,8 +758,8 @@ export default function Map3D(props: Map3DProps) {
       liveAbort = new AbortController()
       void fetchLiveAttacks('/api/live-map', liveAbort.signal).then((list) => {
         if (disposed || !liveWanted || map !== target) return
-        liveAttacks = list
-        liveLayer?.setAttacks(list)
+        liveAttacks = mergeAttacks(list, liveAttacks)
+        liveLayer?.setAttacks(liveAttacks)
       }).catch(() => {})
       liveCloseFeed = connectAttackStream('/api/live-map/stream', (attack) => {
         if (disposed || !liveWanted || map !== target) return
