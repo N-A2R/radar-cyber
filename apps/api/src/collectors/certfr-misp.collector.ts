@@ -498,8 +498,25 @@ export const collector: Collector = {
 				// précédent (upsert ON CONFLICT).
 				const race = record(corps);
 				const evenement = record(race?.Event ?? race);
-				if (!evenement || Object.keys(evenement).length === 0) {
-					throw new Error("corps vide ou sans objet Event");
+				// Forme réellement exploitable exigée : un Event non vide ne suffit
+				// pas ({foo: 1}, {Event: {foo: 1}} passeraient, puis le corpus
+				// retomberait sur uuid/date/tags du manifeste et l'upsert écrirait
+				// 0 attribut). Il faut un champ Attribute/Object, l'uuid porté par
+				// le corps cohérent avec l'entrée du manifeste, et — pour un
+				// événement qui serait admis en TLP:CLEAR — au moins un attribut
+				// lu (attributsPlats, hors supprimés). Un événement classifié sans
+				// attribut n'est pas illisible : il est simplement non admis.
+				const uuidCorps = typeof evenement?.uuid === "string"
+					? evenement.uuid.trim().toLowerCase()
+					: "";
+				const aChampContenu = Array.isArray(evenement?.Attribute)
+					|| Array.isArray(evenement?.Object);
+				const tagsEffectifs = Array.isArray(evenement?.Tag) && evenement.Tag.length > 0
+					? evenement.Tag
+					: entree.tags;
+				if (!evenement || uuidCorps !== entree.uuid.toLowerCase() || !aChampContenu
+					|| (attributsPlats(evenement).length === 0 && estTlpClear(tagsEffectifs))) {
+					throw new Error("corps sans Event exploitable (Attribute/Object ou uuid incohérent)");
 				}
 				bodies[entree.uuid] = corps;
 			} catch (error) {
