@@ -186,6 +186,50 @@ test("geoType inconnu et evidence non-objet : réparés", () => {
 	if (array.ok) assert.deepEqual(array.event.evidence, {});
 });
 
+test("evidence : NUL retirés récursivement, entrée intacte, réparation tracée", () => {
+	const evidence = {
+		note: "a\u0000b",
+		nested: { arr: ["x\u0000y", 1, true, null], deep: { s: "\u0000fin" } },
+		count: 42,
+	};
+	const result = admitEvent({ ...valid, evidence });
+	assert.equal(result.ok, true);
+	if (!result.ok) return;
+	assert.deepEqual(result.event.evidence, {
+		note: "ab",
+		nested: { arr: ["xy", 1, true, null], deep: { s: "fin" } },
+		count: 42,
+	});
+	assert.ok(!JSON.stringify(result.event.evidence).includes("\u0000"));
+	assert.ok(result.repairs.includes("texte-nul-retire"));
+	assert.equal(evidence.note, "a\u0000b", "l'evidence d'entrée ne doit pas être mutée");
+});
+
+test("clé de déduplication trop longue : rejet au-delà de 256 caractères", () => {
+	const tooLong = admitEvent({ ...valid, dedupKey: "k".repeat(257) });
+	assert.equal(tooLong.ok, false);
+	if (!tooLong.ok) assert.ok(tooLong.rejections.includes("cle-dedup-trop-longue"));
+	assert.equal(admitEvent({ ...valid, dedupKey: "k".repeat(256) }).ok, true, "256 caractères : borne acceptée");
+});
+
+test("sévérité et types non canoniques : jamais de passe-plat silencieux", () => {
+	for (const severity of [true, {}, [], "high"]) {
+		const result = admitEvent({ ...valid, severity });
+		assert.equal(result.ok, true, `sévérité ${String(severity)} ne doit pas faire perdre l'événement`);
+		if (!result.ok) continue;
+		assert.equal(result.event.severity, 3);
+		assert.ok(result.repairs.includes("severite-illisible"));
+	}
+
+	const family = admitEvent({ ...valid, family: "VULN" });
+	assert.equal(family.ok, false);
+	if (!family.ok) assert.ok(family.rejections.includes("famille-inconnue"));
+
+	const assertion = admitEvent({ ...valid, assertionType: "TECHNICAL_INDICATOR" });
+	assert.equal(assertion.ok, false);
+	if (!assertion.ok) assert.ok(assertion.rejections.includes("assertion-inconnue"));
+});
+
 test("les champs hors contrat sont ignorés, pas rejetés", () => {
 	const result = admitEvent({ ...valid, org_id: 42, date_source: "feed", admission_rule: "org" });
 	assert.equal(result.ok, true);
