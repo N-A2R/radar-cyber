@@ -13,6 +13,7 @@
  * --max-pages=N      : pages max par requête API (25 résultats/page, défaut 10).
  */
 import { closePools, ingestQuery } from "../apps/api/src/db.js";
+import { fetchBorne } from "./sirene-commun.mts";
 
 const DEFAULT_DEPTS = ["16", "17", "19", "23", "24", "33", "40", "47", "64", "79", "86", "87"];
 const API_BASE = "https://recherche-entreprises.api.gouv.fr/search";
@@ -117,17 +118,15 @@ async function fetchNaf(dept: string, naf: string, maxPages: number): Promise<Ap
   const out: ApiResult[] = [];
   for (let page = 1; page <= maxPages; page++) {
     const url = `${API_BASE}?departement=${encodeURIComponent(dept)}&activite_principale=${encodeURIComponent(naf)}&page=${page}&per_page=25`;
+    // Retry borné : 429/5xx réessayés avec Retry-After ou backoff plafonné,
+    // puis abandon de la page. L'ancien `page--; continue;` bouclait sans
+    // fin si le 429 persistait.
     let res: Response;
     try {
-      res = await fetch(url);
+      res = await fetchBorne<Response>(url, { maxTentatives: 5, delaiBaseMs: 1500, delaiMaxMs: 30_000 });
     } catch (e) {
       console.error(`fetch error ${url}:`, e);
       break;
-    }
-    if (res.status === 429) {
-      await sleep(1500);
-      page--;
-      continue;
     }
     if (!res.ok) {
       console.error(`HTTP ${res.status} ${url}`);
@@ -176,6 +175,7 @@ async function main(): Promise<void> {
   const existing = await existingMaps();
   const seenSlugs = new Set<string>();
   const seenNames = new Set<string>();
+  const seenSirens = new Set<string>();
 
   console.log(dryRun ? "MODE: --dry-run (aucune écriture)" : "MODE: --apply (écriture idempotente)");
   console.log(`Départements: ${depts.join(",")} | per-naf=${perNaf} | max-pages=${maxPages}`);
@@ -200,9 +200,6 @@ async function main(): Promise<void> {
           stats.rejetees_filtre++;
           continue;
         }
-        keptForNaf++;
-        stats.retenues++;
-        stats.par_naf[rule.code] = (stats.par_naf[rule.code] ?? 0) + 1;
 
         const slug = slugify(name);
         const nname = normName(name);
@@ -211,14 +208,20 @@ async function main(): Promise<void> {
           continue;
         }
 
+        // Dédup intra-lot : même slug, même nom normalisé ou même SIREN déjà
+        // vu dans ce passage ne compte qu'une fois.
         const dupExisting = existing.slugs.has(slug) || existing.names.has(nname);
-        const dupSeen = seenSlugs.has(slug) || seenNames.has(nname);
+        const dupSeen = seenSlugs.has(slug) || seenNames.has(nname) || seenSirens.has(r.siren);
         if (dupExisting || dupSeen) {
           stats.deja_presentes++;
           continue;
         }
+        keptForNaf++;
+        stats.retenues++;
+        stats.par_naf[rule.code] = (stats.par_naf[rule.code] ?? 0) + 1;
         seenSlugs.add(slug);
         seenNames.add(nname);
+        seenSirens.add(r.siren);
 
         const city = (r.siege?.libelle_commune ?? r.siege?.commune ?? "").trim() || null;
         const cp = (r.siege?.code_postal ?? "").trim() || null;

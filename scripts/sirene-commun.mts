@@ -108,3 +108,126 @@ export function slugifier(nom: string, identifiant: string): string {
 		.replace(/^-+|-+$/g, "")
 		.slice(0, 48)}-${identifiant}`;
 }
+
+/** Normalise un SIREN : 9 chiffres, séparateurs d'affichage retirés, sinon null. */
+export function normaliserSiren(siren: string): string | null {
+	const chiffres = siren.replace(/[\s.]/g, "");
+	return /^\d{9}$/.test(chiffres) ? chiffres : null;
+}
+
+/**
+ * Dédoublonne un lot par la clé fournie (première occurrence gardée).
+ * Une clé null ne dédoublonne jamais : on ne peut pas prouver l'égalité
+ * de deux lignes sans identifiant. Les doublons écartés sont comptés.
+ */
+export function dedouillerParCle<T>(
+	items: readonly T[],
+	cle: (item: T) => string | null,
+): { uniques: T[]; doublons: number } {
+	const vus = new Set<string>();
+	const uniques: T[] = [];
+	let doublons = 0;
+	for (const item of items) {
+		const k = cle(item);
+		if (k !== null) {
+			if (vus.has(k)) { doublons++; continue; }
+			vus.add(k);
+		}
+		uniques.push(item);
+	}
+	return { uniques, doublons };
+}
+
+/** Dédoublonne un lot d'organisations par SIREN normalisé. */
+export function dedouillerParSiren<T>(
+	items: readonly T[],
+	sirenDe: (item: T) => string | null | undefined,
+): { uniques: T[]; doublons: number } {
+	return dedouillerParCle(items, (item) => {
+		const s = sirenDe(item);
+		return s === null || s === undefined ? null : normaliserSiren(s);
+	});
+}
+
+/** Réponse HTTP minimale que le retry borné sait lire (fetch réel ou doublure de test). */
+export interface ReponseHttpBorne {
+	status: number;
+	ok: boolean;
+	headers: { get(nom: string): string | null };
+}
+
+export interface OptionsRetryBorne {
+	/** Nombre total de tentatives (1 = aucun retry). Défaut 5. */
+	maxTentatives?: number;
+	/** Premier délai de backoff, en ms. Défaut 500. */
+	delaiBaseMs?: number;
+	/** Plafond de tout délai, Retry-After compris, en ms. Défaut 30 000. */
+	delaiMaxMs?: number;
+	fetchImpl?: (url: string) => Promise<ReponseHttpBorne>;
+	sleep?: (ms: number) => Promise<void>;
+	maintenant?: () => number;
+}
+
+const sansEntetes = { get: (): string | null => null };
+
+const sleepParDefaut = (ms: number): Promise<void> =>
+	new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Délai avant la prochaine tentative : `Retry-After` (secondes ou date HTTP)
+ * plafonné s'il est présent, sinon backoff exponentiel plafonné.
+ */
+export function delaiRetryMs(
+	headers: { get(nom: string): string | null },
+	tentative: number,
+	options: { delaiBaseMs?: number; delaiMaxMs?: number; maintenant?: () => number } = {},
+): number {
+	const plafond = options.delaiMaxMs ?? 30_000;
+	const brut = headers.get("retry-after")?.trim();
+	if (brut) {
+		if (/^\d+$/.test(brut)) return Math.min(Number(brut) * 1000, plafond);
+		const date = Date.parse(brut);
+		if (!Number.isNaN(date)) {
+			return Math.min(Math.max(date - (options.maintenant?.() ?? Date.now()), 0), plafond);
+		}
+	}
+	const exponentiel = (options.delaiBaseMs ?? 500) * 2 ** Math.max(tentative - 1, 0);
+	return Math.min(exponentiel, plafond);
+}
+
+/**
+ * GET borné : 429, 5xx et erreurs réseau sont réessayés jusqu'à
+ * `maxTentatives` tentatives au total, jamais en boucle infinie. Au-delà,
+ * une erreur explicite est levée ; les autres statuts (dont les 4xx
+ * définitifs) sont renvoyés tels quels à l'appelant.
+ */
+export async function fetchBorne<R extends ReponseHttpBorne>(
+	url: string,
+	options: OptionsRetryBorne = {},
+): Promise<R> {
+	const maxTentatives = Math.max(options.maxTentatives ?? 5, 1);
+	const fetchImpl = options.fetchImpl ?? ((u: string) => fetch(u) as unknown as Promise<ReponseHttpBorne>);
+	const sleep = options.sleep ?? sleepParDefaut;
+	let derniereErreur: unknown = null;
+	for (let tentative = 1; tentative <= maxTentatives; tentative++) {
+		let res: R;
+		try {
+			res = (await fetchImpl(url)) as R;
+		} catch (e) {
+			derniereErreur = e;
+			if (tentative >= maxTentatives) break;
+			await sleep(delaiRetryMs(sansEntetes, tentative, options));
+			continue;
+		}
+		const reessayable = res.status === 429 || res.status >= 500;
+		if (!reessayable) return res;
+		if (tentative >= maxTentatives) {
+			throw new Error(`${url}: HTTP ${res.status} persistant après ${maxTentatives} tentatives`);
+		}
+		await sleep(delaiRetryMs(res.headers, tentative, options));
+	}
+	throw new Error(
+		`${url}: échec réseau après ${maxTentatives} tentatives (${String(derniereErreur)})`,
+		derniereErreur ? { cause: derniereErreur } : undefined,
+	);
+}
