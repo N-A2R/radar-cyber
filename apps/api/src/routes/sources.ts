@@ -36,11 +36,11 @@ export function installRelanceSource(app: FastifyInstance): void {
       if (!source) throw notFound("source introuvable");
       if (!source.enabled) throw conflict("source désactivée");
       if (source.pret_a_collecter === false) throw conflict("source en attente de branchement");
-      if (!app.lanceurCollecte) throw serviceUnavailable("collecte indisponible dans cette composition");
-      if (!app.lanceurCollecte(id, source)) throw conflict("collecte déjà en cours");
-      // Même patron que morte/reactiver : le journal est la condition du
-      // succès, s'il refuse la transaction est annulée et le 202 n'est pas
-      // envoyé (la relance n'est jamais acquittée sans trace).
+      const lanceur = app.lanceurCollecte;
+      if (!lanceur) throw serviceUnavailable("collecte indisponible dans cette composition");
+      // Journal d'abord, dans la transaction, puis le lancement : un refus du
+      // journal ne lance jamais de collecte, et un refus du lanceur annule la
+      // trace. Même patron que morte/reactiver.
       await withTransaction(async (client) => {
         const trace = await consignerAvec(
           (sql, params) => client.query(sql, params as unknown[]),
@@ -53,6 +53,7 @@ export function installRelanceSource(app: FastifyInstance): void {
           },
         );
         if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
+        if (!lanceur(id, source)) throw conflict("collecte déjà en cours");
       });
       return reply.code(202).send({ id, lancee: true });
     },
