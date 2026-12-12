@@ -147,11 +147,13 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
       // Le run est ouvert avant la lecture : chaque événement écrit ci-dessous
       // le cite dans `evidence.run_id` (migration 206).
       let runId: number | null = null;
+      let runClosed = false;
       try {
         runId = await openRun(source.id);
         const response = await fetchResilient(source.url, { timeoutMs: 8000, maxAttempts: 1, source: source.id });
         if (response.notModified) {
           await closeRun(runId, { itemsIn: 0, itemsNew: 0 });
+          runClosed = true;
           await markSourceOk(source.id);
           continue;
         }
@@ -212,10 +214,18 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
           }
         }
         await closeRun(runId, { itemsIn: items.length, itemsNew });
+        runClosed = true;
         await markSourceOk(source.id);
         log(`live source ${source.id}: ${items.length} item(s), ${itemsNew} new`);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        if (runClosed) {
+          // Le run est déjà clôturé en succès : un échec d'une étape suivante
+          // (marquage de la source, log) ne doit pas la déclarer en erreur ni
+          // tenter une seconde clôture.
+          log(`live source ${source.id} post-close step failed: ${message.slice(0, 160)}`);
+          continue;
+        }
         await ingestQuery(
           "UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2",
           [message.slice(0, 500), source.id],
