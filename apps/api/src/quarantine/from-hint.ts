@@ -86,7 +86,8 @@ export type CreateOrgFromHintResult = {
   matchedBy: "domaine" | "nom" | null;
   /** Alias insérés lors de la création (0 si l'organisation existait). */
   aliases: number;
-  /** Le journal n'interrompt jamais la création ; son état est rendu à l'appelant. */
+  /** Journal `org.created` écrit dans la même transaction : un échec lève
+   *  (l'appelant annule) au lieu de rendre une création fantôme. */
   journal: { ok: boolean; ecrit: boolean; error?: string };
 };
 
@@ -245,9 +246,13 @@ export async function createOrgFromHintTx(
       },
     },
   );
+  // Dans la même transaction, une instruction refusée par PostgreSQL avorte
+  // la transaction : un simple drapeau serait défait au COMMIT en silence,
+  // alors que l'organisation « créée » serait déjà rendue à l'appelant.
+  if (!ecrit.ok) throw new Error(`journal org.created indisponible : ${ecrit.error ?? "erreur inconnue"}`);
   return {
     ...result,
-    journal: { ok: ecrit.ok, ecrit: true, ...(ecrit.error ? { error: ecrit.error } : {}) },
+    journal: { ok: true, ecrit: true },
   };
 }
 
