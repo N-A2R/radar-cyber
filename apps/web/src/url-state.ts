@@ -198,10 +198,18 @@ function parseReview(params: URLSearchParams, prefix: string): ReviewUrlState {
 
 export function parseHash(hash: string): AppUrlState {
 	const clean = hash.replace(/^#\/?/, "");
-	const [path, search = ""] = clean.split("?");
+	// Seul le premier `?` sépare chemin et query : un `?` littéral dans une
+	// valeur (`?q=a?b`) ne doit pas tronquer la recherche.
+	const sep = clean.indexOf("?");
+	const path = sep >= 0 ? clean.slice(0, sep) : clean;
+	const search = sep >= 0 ? clean.slice(sep + 1) : "";
 	const params = new URLSearchParams(search);
 	// `#/sources` et `#/journal` sont des destinations : leur `?tab=` fait foi.
-	const legacy = isView(path) ? undefined : LEGACY_ROUTES[path];
+	// Propriété propre uniquement : `#/toString` ou `#/constructor` héritées de
+	// Object.prototype ne sont pas des routes.
+	const legacy = isView(path) || !Object.prototype.hasOwnProperty.call(LEGACY_ROUTES, path)
+		? undefined
+		: LEGACY_ROUTES[path];
 	const view: ViewId = legacy ? legacy.view : (isView(path) ? path : DEFAULT_STATE.view);
 
 	// `panel`/`tab` ne font foi que dans la destination ouverte ; pour les
