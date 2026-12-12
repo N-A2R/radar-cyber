@@ -187,7 +187,9 @@ test("collecteur : la deadline ne rejoue pas le même préfixe — reprise aprè
 	const r1 = ctxPour({});
 	const run1 = await collector.run(r1.ctx);
 	assert.deepEqual(r1.appeles, [uuids[4], uuids[3]], "run 1 : les deux plus récents (tri par date)");
-	assert.deepEqual(uuidsDe(run1.events.filter((e) => e.evidence.indicatorCount === 1)), [uuids[3], uuids[4]]);
+	// Seuls les UUID fetchés sont émis : un événement non fetché (deadline) ne
+	// doit pas partir vide vers l'upsert qui écraserait son enregistrement complet.
+	assert.deepEqual(uuidsDe(run1.events), [uuids[3], uuids[4]]);
 	assert.equal(run1.cursor?.lastUuid, uuids[3]);
 	assert.equal(run1.cursor?.offset, 2);
 

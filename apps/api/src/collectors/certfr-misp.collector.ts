@@ -504,9 +504,9 @@ export const collector: Collector = {
 			dernierUuidTraite = entree.uuid;
 			offset = triees.indexOf(entree) + 1;
 		}
-		// Seuls les UUID réellement fetchés entrent dans le corpus : une entrée
-		// sans corps (deadline, illisible) serait enregistrée vide et l'upsert
-		// ON CONFLICT écraserait l'enregistrement complet d'un cycle précédent.
+		// Seuls les corps réellement fetchés entrent dans le corpus : une entrée
+		// du manifeste sans corps (deadline, illisible) serait enregistrée vide et
+		// l'upsert écraserait l'enregistrement complet d'un cycle précédent.
 		const corpus = corpusDepuisFluxMisp(
 			{ Event: parserManifeste(manifeste).filter((e) => Object.hasOwn(bodies, e.uuid)) },
 			bodies,
