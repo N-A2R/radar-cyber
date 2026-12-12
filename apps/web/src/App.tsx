@@ -294,6 +294,10 @@ export default function App() {
   const [portee, setPortee] = useState<"region" | "toutes" | "vulnerabilites">("region");
   // Le fil d'événements change sans relancer les endpoints du shell.
   const porteeRef = useRef(portee);
+  // Sépare les écritures : un tick de polling en vol ne doit pas écraser un
+  // load initial plus récent, ni l'inverse. Incrémentée par chaque effet qui
+  // reload (initial, changement de périmètre).
+  const generationRef = useRef(0);
   const porteeInitiale = useRef(true);
   const orgsRef = useRef<Org[]>([]);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -467,6 +471,8 @@ export default function App() {
     // son `statement_timeout` — le `Promise.all` rejetait, et organisations,
     // événements et sources n'étaient jamais posés en état.
     const load = async () => {
+      const generation = ++generationRef.current;
+      const isCurrent = () => generation === generationRef.current;
       const labels = ["organisations", "événements", "sources", "graphe", "vue NA", "état détaillé", "causes des sources rouges", "graphe temporel"] as const;
       const results = await Promise.allSettled([
         api.orgs(),
@@ -478,6 +484,7 @@ export default function App() {
         api.healthCauses(),
         api.graphTemporal(),
       ]);
+      if (!isCurrent()) return;
       const [o, e, s, g, na, hd, hc, tg] = results;
       if (o.status === "fulfilled") setOrgs(o.value);
       if (e.status === "fulfilled") setEvents(e.value);
@@ -499,7 +506,8 @@ export default function App() {
       setError(failed.length > 0 ? `indisponible : ${failed.join(", ")}` : null);
       setLoading(false);
       try {
-        setFlows(await loadFlows());
+        const arcs = await loadFlows();
+        if (isCurrent()) setFlows(arcs);
       } catch (err) {
         console.error("chargement des flux échoué", err);
       }
@@ -516,10 +524,11 @@ export default function App() {
       return;
     }
     porteeRef.current = portee;
+    const generation = ++generationRef.current;
     const controller = new AbortController();
     api.events(FEED_LIMIT, "regional", portee, controller.signal)
       .then((nouveaux) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || generation !== generationRef.current) return;
         setEvents(nouveaux);
         const orgsConnues = orgsRef.current;
         if (orgsConnues.length > 0) {
