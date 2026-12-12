@@ -132,7 +132,7 @@ export async function loadOrgReportInput(
     query<CountItem>(
       `SELECT s.family AS label, count(DISTINCT s.id)::int AS count
        FROM event e JOIN source s ON s.id=e.source_id
-       WHERE e.org_id=$1 GROUP BY s.family ORDER BY count DESC, s.family`, [orgId],
+       WHERE e.org_id=$1 AND ${evenementPublicSql("e")} GROUP BY s.family ORDER BY count DESC, s.family`, [orgId],
     ),
     query<{ n: number }>(
       "SELECT count(*)::int AS n FROM quarantine_raw WHERE lower(org_hint) = ANY($1::text[])",
