@@ -252,28 +252,42 @@ export type ResultatCycle = {
  * Exécute un plan en isolant chaque source. Une erreur de lecture, de parsing
  * ou d'écriture n'interrompt jamais la suite du cycle. Les deux mesures de
  * mémoire encadrent le cycle complet tel qu'il s'est réellement déroulé.
+ *
+ * Pool borné de workers (`concurrence`, défaut 4, clampée >= 1) : le curseur
+ * synchrone sur le plan trié par `planifierCycle` conserve l'ordre de
+ * dispatch (jamais-collectées d'abord) — seule la complétion devient
+ * parallèle. Les compteurs restent incrémentés après `await`, comme avant.
  */
 export async function executerPlan(
 	plan: PlanCycle,
 	traiter: (etape: EtapeCycle) => Promise<void>,
-	options: { log?: (msg: string) => void } = {},
+	options: { log?: (msg: string) => void; concurrence?: number } = {},
 ): Promise<ResultatCycle> {
 	const avantMo = mesurerMemoireMo();
 	const resultat: ResultatCycle = {
 		tentatives: plan.aExecuter.length, reussis: 0, echecs: 0, erreurs: [],
 		memoire: { avantMo, apresMo: avantMo, deltaMo: 0 },
 	};
-	for (const etape of plan.aExecuter) {
-		try {
-			await traiter(etape);
-			resultat.reussis++;
-		} catch (e) {
-			const message = e instanceof Error ? e.message : String(e);
-			resultat.echecs++;
-			resultat.erreurs.push(`${etape.collecteur.id}: ${message}`);
-			options.log?.(`cycle : ${etape.collecteur.id} en échec, on continue — ${message}`);
+	const concurrenceDemandee = options.concurrence ?? 4;
+	const concurrence = Number.isFinite(concurrenceDemandee)
+		? Math.max(1, Math.floor(concurrenceDemandee))
+		: 1;
+	let curseur = 0;
+	const workers = Array.from({ length: Math.min(concurrence, plan.aExecuter.length) }, async () => {
+		while (curseur < plan.aExecuter.length) {
+			const etape = plan.aExecuter[curseur++] as EtapeCycle;
+			try {
+				await traiter(etape);
+				resultat.reussis++;
+			} catch (e) {
+				const message = e instanceof Error ? e.message : String(e);
+				resultat.echecs++;
+				resultat.erreurs.push(`${etape.collecteur.id}: ${message}`);
+				options.log?.(`cycle : ${etape.collecteur.id} en échec, on continue — ${message}`);
+			}
 		}
-	}
+	});
+	await Promise.all(workers);
 	const apresMo = mesurerMemoireMo();
 	resultat.memoire = { avantMo, apresMo, deltaMo: apresMo - avantMo };
 	return resultat;
