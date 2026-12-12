@@ -19,7 +19,7 @@ import { promoteMatches } from "./quarantine/promote.js";
 import { fetchResilient } from "./collectors/http.js";
 import { collectors, executerCollecteur, executerPlan, planifierCycle } from "./collectors/index.js";
 import { enregistrerCycleCollecte } from "./collecte/supervision.js";
-import { ecrireEvenementCollecteur } from "./collecte/ingestion-collecteur.js";
+import { ecrireEvenementCollecteur, type ResultatIngestionCollecteur } from "./collecte/ingestion-collecteur.js";
 import { startLiveStream } from "./collecte/live.js";
 import { closeRun, openRun } from "./collecte/runs.js";
 import { consignerLot, type JournalEntry } from "./journal/index.js";
@@ -212,6 +212,9 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 		let itemsIn = 0;
 		let itemsNew = 0;
 		let langueSkipped = 0;
+		let ecrituresTentees = 0;
+		let ecrituresRejetees = 0;
+		let dernierRejet: unknown = null;
 		// Le run est ouvert avant l'exécution : les événements écrits par
 		// l'orchestrateur le citent dans `evidence.run_id` (migration 206).
 		let runId: number | null = null;
@@ -239,15 +242,26 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
-				const ecrit = await ecrireEvenementCollecteur(event, {
-					runId,
-					langue: langue.language,
-					regional: portee.regional,
-					regionalMotif: portee.motif,
-					pertinenceScore: pertinence.score,
-					pertinenceRule: pertinence.rule,
-					sourceUrlParDefaut: `urn:source:${c.id}`,
-				});
+				ecrituresTentees++;
+				let ecrit: ResultatIngestionCollecteur;
+				try {
+					ecrit = await ecrireEvenementCollecteur(event, {
+						runId,
+						langue: langue.language,
+						regional: portee.regional,
+						regionalMotif: portee.motif,
+						pertinenceScore: pertinence.score,
+						pertinenceRule: pertinence.rule,
+						sourceUrlParDefaut: `urn:source:${c.id}`,
+					});
+				} catch (e: unknown) {
+					const code = (e as { code?: unknown } | null)?.code;
+					if (!(e instanceof TypeError) && code !== "23514" && code !== "23503" && code !== "22003" && code !== "22001") throw e;
+					ecrituresRejetees++;
+					dernierRejet = e;
+					app.log.warn(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${e instanceof Error ? e.message : String(e)}`);
+					continue;
+				}
 				const champs = ecrit.champs ?? [];
 				if (ecrit.inserted_id !== null) {
 					itemsNew++;
@@ -269,6 +283,19 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 						validAt: event.observedAt ?? null,
 					});
 				}
+			}
+			if (ecrituresTentees > 0 && ecrituresRejetees >= ecrituresTentees) {
+				const motif = dernierRejet instanceof Error ? dernierRejet.message : String(dernierRejet);
+				const err = new Error(`${ecrituresRejetees}/${ecrituresTentees} événement(s) rejeté(s) à l'ingestion — ${motif}`);
+				// constaterEchec (collectors/index.ts) n'est pas exporté : on
+				// rejoue son cœur — compteur d'échecs + dernière erreur — puis
+				// le throw fait fermer le run en 'error' par le catch externe,
+				// sans avancer le curseur ni poser last_ok_at.
+				await ingestQuery("UPDATE source SET echecs_consecutifs = echecs_consecutifs + 1, last_error=$1, last_error_at=now() WHERE id=$2 AND statut='active'", [err.message, c.id]).catch(() => {});
+				throw err;
+			}
+			if (ecrituresRejetees > 0) {
+				app.log.warn(`collecteur ${c.id} : ${ecrituresRejetees}/${ecrituresTentees} événement(s) rejeté(s) à l'ingestion, lot toléré`);
 			}
 			// Une lacune de journal est visible et réparable ; une collecte
 			// perdue ne l'est pas. On signale, on ne bloque pas.
