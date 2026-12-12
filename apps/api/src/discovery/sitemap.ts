@@ -73,6 +73,22 @@ export function normalizeHost(input: string): string | null {
 	}
 }
 
+/**
+ * Forme canonique d'une URL de feed : hôte minuscule, slash final retiré,
+ * fragment ignoré. `/feed` et `/feed/` désignent le même feed.
+ */
+export function canonicalFeedUrl(url: string): string {
+	try {
+		const parsed = new URL(url);
+		parsed.hostname = parsed.hostname.toLowerCase();
+		if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+		parsed.hash = "";
+		return parsed.toString();
+	} catch {
+		return url;
+	}
+}
+
 /** A discovered URL stays inside the seed domain or one of its subdomains. */
 export function isSameSite(candidate: string, seedDomain: string): boolean {
 	const host = normalizeHost(candidate);
@@ -196,8 +212,12 @@ export function feedCandidatesFromUrls(
 	pageLimit = 4,
 ): string[] {
 	const candidates: string[] = [];
+	const vus = new Set<string>();
 	const push = (url: string) => {
-		if (isSameSite(url, seedDomain) && !candidates.includes(url)) candidates.push(url);
+		const canonique = canonicalFeedUrl(url);
+		if (!isSameSite(url, seedDomain) || vus.has(canonique)) return;
+		vus.add(canonique);
+		candidates.push(url);
 	};
 	for (const url of urls) {
 		if (FEED_HINT.test(url)) push(url);
@@ -230,7 +250,7 @@ export function detectFeedFormat(body: string): "rss" | "atom" | null {
 /** Stable across runs, so a rediscovery never duplicates a feed. */
 export function stableFeedId(url: string): string {
 	const host = normalizeHost(url)?.replace(/\./g, "-") ?? "unknown";
-	const hash = createHash("sha256").update(url).digest("base64url").slice(0, 12);
+	const hash = createHash("sha256").update(canonicalFeedUrl(url)).digest("base64url").slice(0, 12);
 	return `sitemap:${host}:${hash}`;
 }
 
@@ -248,7 +268,7 @@ export function toSourceRecord(feed: DiscoveredFeed, discoveredAt: string): Sour
 		url: feed.url,
 		license: null,
 		kind: "narrative",
-		format: "rss",
+		format: feed.format,
 		parser: {
 			discovery: {
 				method: "sitemap",
@@ -267,5 +287,5 @@ export function toSourceRecord(feed: DiscoveredFeed, discoveredAt: string): Sour
 
 /** Count distinct feed URLs, the metric published by the measurement script. */
 export function countUniqueFeeds(feeds: DiscoveredFeed[]): number {
-	return new Set(feeds.map((feed) => feed.url)).size;
+	return new Set(feeds.map((feed) => canonicalFeedUrl(feed.url))).size;
 }

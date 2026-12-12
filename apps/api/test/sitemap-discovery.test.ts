@@ -18,6 +18,7 @@ import {
 	parseRobotsSitemaps,
 	parseSitemap,
 	sitemapCandidates,
+	canonicalFeedUrl,
 	stableFeedId,
 	toSourceRecord,
 } from "../src/discovery/sitemap.js";
@@ -152,4 +153,18 @@ test("run: index, alternate link and validation yield two distinct feeds", async
 	assert.equal(report.sitemapsFetched, 2);
 	assert.equal(report.outsideNaSkipped, 1, "foreign sitemap is refused");
 	assert.equal(report.errors, 0);
+});
+
+test("un feed Atom découvert garde son format et /feed/ ne compte pas double", () => {
+	const record = toSourceRecord({ url: "https://exemple.test/atom.xml", seedDomain: "exemple.test", orgId: null, format: "atom" }, "2026-12-12T00:00:00Z");
+	assert.equal(record.format, "atom");
+	assert.equal((record.parser as { detectedFormat?: string }).detectedFormat, "atom");
+	assert.equal(stableFeedId("https://exemple.test/feed/"), stableFeedId("https://exemple.test/feed"));
+	const feeds = [
+		{ url: "https://exemple.test/feed", seedDomain: "exemple.test", orgId: null, format: "rss" as const },
+		{ url: "https://exemple.test/feed/", seedDomain: "exemple.test", orgId: null, format: "rss" as const },
+	];
+	assert.equal(countUniqueFeeds(feeds), 1);
+	const candidats = feedCandidatesFromUrls(["https://exemple.test/"], "exemple.test");
+	assert.equal(new Set(candidats.map(canonicalFeedUrl)).size, candidats.length, "aucun candidat en double");
 });
