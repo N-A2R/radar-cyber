@@ -164,7 +164,7 @@ Alternative temps réel : `GET /api/stream` (SSE, « pousse chaque nouvel
 ### Alerte livrée
 
 Aucune diffusion externe sans **canal complet** (`docs/architecture.md`
-§ Incidents connus ; `apps/api/src/notify/alert-delivery.ts:102-105`).
+§ Incidents connus ; `apps/api/src/notify/alert-delivery.ts:117-125`).
 Configurez exactement un canal, par variables d'environnement de l'API
 (terminal 2, redémarrage de l'API requis) :
 
@@ -174,16 +174,16 @@ Configurez exactement un canal, par variables d'environnement de l'API
 | Telegram | `RADAR_ALERT_TELEGRAM_BOT_TOKEN` **et** `RADAR_ALERT_TELEGRAM_CHAT_ID` |
 | SMTP | `RADAR_ALERT_EMAIL_HOST`, `RADAR_ALERT_EMAIL_FROM`, `RADAR_ALERT_EMAIL_TO` |
 
-Source : `apps/api/src/notify/alert-delivery.ts:70-84` (lecture de la
+Source : `apps/api/src/notify/alert-delivery.ts:85-109` (lecture de la
 configuration) et `:102-105` (canal incomplet = pas de diffusion). Un webhook
-sans secret est refusé (`alert-delivery.ts:102`). `RADAR_WEB_BASE_URL`
-(optionnel) préfixe les liens dans les messages (`alert-delivery.ts:75`).
+sans secret est refusé (`alert-delivery.ts:120`). `RADAR_WEB_BASE_URL`
+(optionnel) préfixe les liens dans les messages (`alert-delivery.ts:90`).
 
 La diffusion tourne sur un tick dédié (`RADAR_ALERT_DELIVERY_TICK_MS`,
 défaut 120 000 ms, `apps/api/src/server.ts:59`). Une alerte n'existe que si la
 détection en a créé une à partir des événements collectés : configurer le
 canal ne fabrique pas d'alerte. Preuve de livraison, colonnes écrites par
-`alert-delivery.ts:39-41,256-262` :
+`alert-delivery.ts:54-56,335-342` :
 
 ```bash
 psql "$DATABASE_URL" -At -c \
@@ -240,7 +240,7 @@ Canal d'alerte (cf. §6) : `RADAR_ALERT_WEBHOOK_URL`,
 `RADAR_ALERT_EMAIL_HOST`, `RADAR_ALERT_EMAIL_PORT` (défaut 25),
 `RADAR_ALERT_EMAIL_FROM`, `RADAR_ALERT_EMAIL_TO`, `RADAR_ALERT_EMAIL_USER`,
 `RADAR_ALERT_EMAIL_PASSWORD`, `RADAR_ALERT_EMAIL_SECURE`,
-`RADAR_ALERT_EMAIL_TIMEOUT_MS` — `apps/api/src/notify/alert-delivery.ts:71-84`.
+`RADAR_ALERT_EMAIL_TIMEOUT_MS` — `apps/api/src/notify/alert-delivery.ts:86-109`.
 
 Côté sources externes, des clés par fournisseur sont lues dans les
 collecteurs concernés (ex. `VT_API_KEY`, `ABUSECH_AUTH_KEY`, `NVD_API_KEY`,
