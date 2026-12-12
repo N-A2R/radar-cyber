@@ -88,14 +88,31 @@ export default async function (app: FastifyInstance) {
     if (typeof lei === "string" && /^\d+$/.test(lei)) {
       sinceId = Math.max(sinceId, curseur(lei, "Last-Event-ID"));
     }
-    const dernierAlert = curseur(url.searchParams.get("sinceAlertId") ?? undefined, "sinceAlertId");
+    // Les alertes portent `id: alert-<n>` : en retry natif d'EventSource,
+    // Last-Event-ID arrive sous cette forme et le curseur ne doit pas être jeté.
+    const leiAlert = typeof lei === "string" ? /^alert-(\d+)$/.exec(lei) : null;
+    const dernierAlert = Math.max(
+      curseur(url.searchParams.get("sinceAlertId") ?? undefined, "sinceAlertId"),
+      leiAlert ? curseur(leiAlert[1], "Last-Event-ID") : 0,
+    );
     // Un curseur client dans le futur ouvrirait un flux muet à vie (`id > futur`
     // ne matche jamais) : on le plafonne au réel, comme la branche sans curseur.
+    // Départ client pendant les lectures ci-dessous : les listeners de cleanup
+    // ne sont pas encore attachés, on le note pour ne pas garder un compteur et
+    // des timers sur une socket morte.
+    let parti = false;
+    const noterDepart = () => { parti = true; };
+    req.raw.once("close", noterDepart);
+    req.raw.once("error", noterDepart);
     const maxAlert = await latestAlertId();
     let lastAlertId = dernierAlert === 0 ? maxAlert : Math.min(dernierAlert, maxAlert);
     if (sinceId > 0) {
       const maxRes = await query<{ m: string }>("SELECT COALESCE(MAX(id),0)::text AS m FROM event");
       sinceId = Math.min(sinceId, Number(maxRes.rows[0]?.m ?? 0));
+    }
+    if (parti) {
+      reply.hijack();
+      return;
     }
     let lastId = sinceId;
 
