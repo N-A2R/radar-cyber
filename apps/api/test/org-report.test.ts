@@ -83,7 +83,7 @@ async function install(): Promise<void> {
                           source_url, evidence)
        VALUES ($1, 'ransomware', 'third_party_claim', $2, $3, $4, 4,
                '2026-11-20T10:00:00Z', '2026-11-20T12:00:00Z', $5, 'CLEAR', true,
-               'https://example.invalid/org-report', '{"run_id":"1"}'::jsonb)
+               'https://example.invalid/org-report', '{"run_id":"1","tlp":"CLEAR"}'::jsonb)
        ON CONFLICT (dedup_key) DO NOTHING`,
       [`${PREFIX}-event-${suffix}`, `Victime ${PERSONAL_NAME}`, `Contact ${PERSONAL_NAME} au 06...`, orgId, source],
     );

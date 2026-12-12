@@ -79,7 +79,7 @@ const ROUGES_SQL = `
     SELECT s.id FROM source s
     LEFT JOIN (SELECT source_id, max(COALESCE(observed_at, collected_at)) AS dernier
                  FROM event GROUP BY source_id) e ON e.source_id = s.id
-    WHERE e.dernier IS NULL OR e.dernier < now() - interval '7 days'
+    WHERE s.enabled AND (e.dernier IS NULL OR e.dernier < now() - interval '7 days')
   )`;
 
 test("la route porte les six causes, trois exemples au plus et le champ proposé", async () => {

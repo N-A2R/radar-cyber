@@ -344,7 +344,7 @@ export async function reviewQueue(params: QueueParams = {}): Promise<QueueResult
 		for (const row of rows) {
 			const donnees = contextes.get(row.id);
 			row.titre = donnees?.titre ?? null;
-			row.extrait = donnees?.debut ?? null;
+			row.extrait = donnees?.contexte?.extrait ?? null;
 			row.contexte = donnees?.contexte ?? null;
 		}
 	}

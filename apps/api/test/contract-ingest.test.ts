@@ -17,7 +17,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyInstance } from "fastify";
 import { query, closePools } from "../src/db.js";
-import ingestRoute from "../src/routes/ingest.js";
+import ingestRoute, { ingestBodySchema } from "../src/routes/ingest.js";
+import eventsRoute from "../src/routes/events.js";
 import { hashSessionToken } from "../src/auth.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
 
@@ -57,6 +58,7 @@ before(async () => {
 	);
 	app = Fastify();
 	await app.register(ingestRoute);
+	await app.register(eventsRoute);
 	await app.ready();
 });
 
@@ -213,6 +215,61 @@ test("provenance inconnue : refus lisible, pas une violation de clé étrangère
 	assert.equal(stored.rows[0].source_id, "hermes_radar_cyber");
 });
 
+// Les bornes par champ se vérifient sur le schéma seul : en HTTP, le
+// rate-limit de la route (20/min) masquerait les cas suivants derrière des 429.
+test("schéma : les champs sans borne raisonnable sont rejetés par le schéma", () => {
+	const cas: Array<[string, Record<string, unknown>]> = [
+		["title", { title: "x".repeat(2_001) }],
+		["dedup_key", { dedup_key: "k".repeat(513) }],
+		["summary", { summary: "s".repeat(16_001) }],
+		["evidence", { evidence: { blob: "e".repeat(17_000) } }],
+		["severity", { severity: 1_001 }],
+		["severity", { severity: -1_001 }],
+		["confidence", { confidence: "C".repeat(17) }],
+		["source_id", { source_id: "src-".repeat(40) }],
+		["source_url", { source_url: "u".repeat(2_049) }],
+		["org_name", { org_name: "o".repeat(513) }],
+		["observed_at", { observed_at: "2026-01-01T00:00:00.000Z".repeat(3) }],
+		["family", { family: "f".repeat(65) }],
+	];
+	for (const [champ, overrides] of cas) {
+		const parsed = ingestBodySchema.safeParse({ events: [{ dedup_key: "cle-de-test-1234", title: "Titre valide", ...overrides }] });
+		assert.equal(parsed.success, false, `${champ} hors borne doit être rejeté`);
+		assert.ok(
+			parsed.error.issues.some((issue) => issue.path.join(".") === `events.0.${champ}`),
+			`${champ} : issue attendue sur events.0.${champ}`,
+		);
+	}
+	const corps = ingestBodySchema.safeParse({
+		profile: "p".repeat(257),
+		generated_at: "g".repeat(65),
+		items_in: 1_000_001,
+		events: [],
+	});
+	assert.equal(corps.success, false, "le corps lui-même est borné");
+});
+
+test("schéma : un champ hors borne part en 400 à la porte HTTP, rien en base", async () => {
+	const r = await post([item("too-long-http", { title: "x".repeat(2_001) })]);
+	assert.equal(r.statusCode, 400);
+	assert.equal(r.json().error.code, "BAD_REQUEST");
+	const stored = await query("SELECT id FROM event WHERE dedup_key = $1", [`${PREFIX}too-long-http`]);
+	assert.equal(stored.rowCount, 0, "rien ne doit atteindre la base");
+});
+
+test("schéma : un titre exactement à la borne externe est admis (tronqué par le contrat)", async () => {
+	const titreLimite = "Alerte cyber ".repeat(200).slice(0, 2_000);
+	assert.equal(titreLimite.length, 2_000);
+	const r = await post([item("limite-titre", { title: titreLimite })]);
+	assert.equal(r.statusCode, 200);
+	assert.equal(r.json().inserted, 1, "la borne externe ne doit pas durcir la réparation du contrat");
+	const stored = await query<{ title: string }>(
+		"SELECT title FROM event WHERE dedup_key = $1",
+		[`${PREFIX}limite-titre`],
+	);
+	assert.equal(stored.rows[0].title.length, 400);
+});
+
 test("le defaut de la route existe au catalogue, sans base", () => {
 	// C'est le verrou du bug trouve ici : `/ingest` utilisait `hermes`, absent
 	// de db/sources.sql, et tout bot sans source_id violait la cle etrangere.
@@ -222,4 +279,30 @@ test("le defaut de la route existe au catalogue, sans base", () => {
 	const route = readFileSync(fileURLToPath(new URL("../src/routes/ingest.ts", import.meta.url)), "utf8");
 	assert.ok(route.includes('DEFAULT_SOURCE_ID = "' + DEFAULT_SOURCE + '"'), "la route doit pointer sur la source du catalogue");
 	assert.ok(!route.includes('?? "hermes"'), "l'ancien defaut casse ne doit pas revenir");
+});
+
+test("l'événement ingéré porte la déclaration TLP canonique et reste lisible", async () => {
+	const r = await post([item("tlp-clair", { evidence: { source: "test" } })]);
+	assert.equal(r.statusCode, 200);
+	assert.equal(r.json().inserted, 1);
+	const stored = await query<{ tlp: string; declaree: string | null }>(
+		"SELECT tlp, evidence->>'tlp' AS declaree FROM event WHERE dedup_key = $1",
+		[`${PREFIX}tlp-clair`],
+	);
+	assert.equal(stored.rows[0]?.tlp, "CLEAR");
+	assert.equal(stored.rows[0]?.declaree, "CLEAR", "déclaration au niveau exigé par le prédicat public");
+	const lu = await app.inject({ method: "GET", url: "/events?limit=200&portee=toutes" });
+	assert.ok(
+		(lu.json() as { dedupKey?: string }[]).some((e) => e.dedupKey === `${PREFIX}tlp-clair`),
+		"l'événement apparaît dans la lecture publique",
+	);
+});
+
+test("une déclaration TLP restreinte est rejetée, jamais rétrogradée", async () => {
+	const r = await post([item("tlp-amber", { evidence: { tlp: "TLP:AMBER" } })]);
+	assert.equal(r.statusCode, 200);
+	assert.equal(r.json().inserted, 0);
+	assert.deepEqual(r.json().rejected[0]?.reasons, ["tlp_amber"]);
+	const stored = await query("SELECT id FROM event WHERE dedup_key = $1", [`${PREFIX}tlp-amber`]);
+	assert.equal(stored.rows.length, 0, "aucun événement restreint n'est écrit");
 });

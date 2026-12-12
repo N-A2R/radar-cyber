@@ -18,6 +18,14 @@ import { appliquerEnTetes, scellerExport, scellementHttpActif } from "../export/
 export default async function (app: FastifyInstance) {
 	app.get("/export/misp", async (req, reply) => {
 		const q = req.query as Record<string, string | undefined>;
+		// Un paramètre répété arrive en tableau, pas en chaîne : le cast
+		// ci-dessus le masque, et `source` planterait plus bas (`trim`).
+		for (const cle of ["limit", "since", "until", "source", "regional", "cursor"] as const) {
+			const valeur = q[cle];
+			if (valeur !== undefined && typeof valeur !== "string") {
+				throw badRequest(`${cle} doit être une valeur unique`);
+			}
+		}
 
 		let limit: number | undefined;
 		if (q.limit !== undefined) {

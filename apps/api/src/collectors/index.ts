@@ -17,8 +17,15 @@ import { query, withTransaction } from "../db.js";
 // collecteurs dédiés, appelés depuis server.ts.
 export const collectors: Collector[] = [certfr, kev, ransomlook, epss, nvd, ctlog, poc, fuites, certfrMisp];
 
-/** Sources dont le flux est lu par un collecteur dédié, jamais par le moteur générique. */
-export const COLLECTEURS_DEDIES_IDS: readonly string[] = collectors.map((c) => c.id);
+/**
+ * Sources dont le flux est lu par un collecteur dédié, jamais par le moteur
+ * générique. `poc_github` est l'ancien identifiant, conservé pour les événements
+ * historiques et désactivé : il ne doit être ni ratissé ni relancé.
+ */
+export const COLLECTEURS_DEDIES_IDS: readonly string[] = [...new Set([
+	...collectors.map((c) => c.id),
+	"poc_github",
+])];
 
 /** Nombre d'échecs consécutifs au-delà duquel une source est déclarée morte. */
 export const SEUIL_ECHECS_MORTE = 5;
@@ -252,28 +259,48 @@ export type ResultatCycle = {
  * Exécute un plan en isolant chaque source. Une erreur de lecture, de parsing
  * ou d'écriture n'interrompt jamais la suite du cycle. Les deux mesures de
  * mémoire encadrent le cycle complet tel qu'il s'est réellement déroulé.
+ *
+ * Pool borné de workers (`concurrence`, défaut 4, clampée >= 1) : le curseur
+ * synchrone sur le plan trié par `planifierCycle` conserve l'ordre de
+ * dispatch (jamais-collectées d'abord) — seule la complétion devient
+ * parallèle. Les compteurs restent incrémentés après `await`, comme avant.
+ * `resultat.erreurs` est ensuite trié par position dans le plan : le pool
+ * fait achever les étapes dans le désordre, le rapport, lui, suit le plan.
  */
 export async function executerPlan(
 	plan: PlanCycle,
 	traiter: (etape: EtapeCycle) => Promise<void>,
-	options: { log?: (msg: string) => void } = {},
+	options: { log?: (msg: string) => void; concurrence?: number } = {},
 ): Promise<ResultatCycle> {
 	const avantMo = mesurerMemoireMo();
 	const resultat: ResultatCycle = {
 		tentatives: plan.aExecuter.length, reussis: 0, echecs: 0, erreurs: [],
 		memoire: { avantMo, apresMo: avantMo, deltaMo: 0 },
 	};
-	for (const etape of plan.aExecuter) {
-		try {
-			await traiter(etape);
-			resultat.reussis++;
-		} catch (e) {
-			const message = e instanceof Error ? e.message : String(e);
-			resultat.echecs++;
-			resultat.erreurs.push(`${etape.collecteur.id}: ${message}`);
-			options.log?.(`cycle : ${etape.collecteur.id} en échec, on continue — ${message}`);
+	const concurrenceDemandee = options.concurrence ?? 4;
+	const concurrence = Number.isFinite(concurrenceDemandee)
+		? Math.max(1, Math.floor(concurrenceDemandee))
+		: 1;
+	let curseur = 0;
+	const erreursIndexees: { index: number; erreur: string }[] = [];
+	const workers = Array.from({ length: Math.min(concurrence, plan.aExecuter.length) }, async () => {
+		while (curseur < plan.aExecuter.length) {
+			const index = curseur++;
+			const etape = plan.aExecuter[index] as EtapeCycle;
+			try {
+				await traiter(etape);
+				resultat.reussis++;
+			} catch (e) {
+				const message = e instanceof Error ? e.message : String(e);
+				resultat.echecs++;
+				erreursIndexees.push({ index, erreur: `${etape.collecteur.id}: ${message}` });
+				options.log?.(`cycle : ${etape.collecteur.id} en échec, on continue — ${message}`);
+			}
 		}
-	}
+	});
+	await Promise.all(workers);
+	erreursIndexees.sort((a, b) => a.index - b.index);
+	resultat.erreurs = erreursIndexees.map(({ erreur }) => erreur);
 	const apresMo = mesurerMemoireMo();
 	resultat.memoire = { avantMo, apresMo, deltaMo: apresMo - avantMo };
 	return resultat;
@@ -336,10 +363,21 @@ type ResultatCollecte = { events: NormalizedEvent[]; cursor?: Record<string, unk
  * seulement, comme pour la décision admin, et le fait est écrit dans le journal
  * dans la même transaction que le changement d'état.
  */
-export async function executerCollecteur(c: Collector, ctx: CollectContext): Promise<ResultatCollecte> {
+export async function executerCollecteur(
+	c: Collector,
+	ctx: CollectContext,
+	options?: { santeDifferee?: boolean },
+): Promise<ResultatCollecte> {
 	try {
 		const resultat = await c.run(ctx);
-		await constaterSucces(c.id, ctx.log);
+		// `santeDifferee` : l'appelant ingère les événements *après* ce retour
+		// (server.ts) et ne veut le succès constaté qu'une fois l'ingestion
+		// admise — sinon un lot 100 % rejeté repartait d'un compteur à 0,
+		// d'un last_ok_at frais et d'erreurs effacées, et le seuil « morte »
+		// n'était jamais atteint. L'appelant doit alors appeler
+		// constaterSucces après ingestion, et constaterEchec en cas d'échec
+		// d'ingestion (voir le catch de server.ts).
+		if (!options?.santeDifferee) await constaterSucces(c.id, ctx.log);
 		return resultat;
 	} catch (e) {
 		await constaterEchec(c.id, e, ctx.log);
@@ -355,7 +393,7 @@ async function tracer(client: {
 	if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
 }
 
-async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
+export async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
 	try {
 		const { rows: avant } = await query<{ echecs: number }>(
 			"SELECT echecs_consecutifs AS echecs FROM source WHERE id = $1", [sourceId],
@@ -383,7 +421,7 @@ async function constaterSucces(sourceId: string, log: (msg: string) => void): Pr
 	}
 }
 
-async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
+export async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
 	const message = erreur instanceof Error ? erreur.message : String(erreur);
 	try {
 		const constat = await withTransaction(async (client) => {

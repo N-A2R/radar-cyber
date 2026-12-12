@@ -14,6 +14,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { closePools, query, withTransaction } from "../src/db.js";
 import {
+  delaiClotureJours,
   instruireDemandesDroitReponse,
   mesurerDelaisDroitReponse,
 } from "../src/domain/rectification-delais.js";
@@ -200,4 +201,19 @@ test("mesure : les retards et les histoires manquantes sont à zéro", async () 
   // Les clôtures rétroactives (import d'une demande déjà ancienne) peuvent
   // dépasser le délai : la mesure le dit, elle ne le masque pas.
   assert.ok(mesure.closesSousDelai <= mesure.closes);
+});
+
+test("une variable de délai vide ou invalide retombe sur 29 jours, pas 1", () => {
+  const initiale = process.env.RADAR_DROIT_REPONSE_DELAI_JOURS;
+  try {
+    for (const valeur of ["", "   ", "abc"]) {
+      process.env.RADAR_DROIT_REPONSE_DELAI_JOURS = valeur;
+      assert.equal(delaiClotureJours(), 29, `valeur ${JSON.stringify(valeur)}`);
+    }
+    process.env.RADAR_DROIT_REPONSE_DELAI_JOURS = "5";
+    assert.equal(delaiClotureJours(), 5, "une valeur valide reste respectée");
+  } finally {
+    if (initiale === undefined) delete process.env.RADAR_DROIT_REPONSE_DELAI_JOURS;
+    else process.env.RADAR_DROIT_REPONSE_DELAI_JOURS = initiale;
+  }
 });

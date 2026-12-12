@@ -28,6 +28,11 @@ export interface TelegramMessage {
 	link?: string
 }
 
+/** Plafonds alignés sur les autres parseurs bornés (ex. `formats.ts` : 5000 items). */
+const MAX_STAMPS = 5000
+const MAX_MESSAGES = 1000
+const MAX_TEXT_CHARS = 4000
+
 const TEXT_RE = /class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/gi
 const DATE_BEFORE_RE =
 	/class="tgme_widget_message_date"[^>]*href="(https:\/\/t\.me\/[^"]+)"[\s\S]{0,400}?<time[^>]*datetime="([^"]+)"/gi
@@ -78,6 +83,7 @@ export function parseTelegramMessages(html: string): TelegramMessage[] | null {
 	// Les liens et dates de tous les messages, dans l'ordre du document.
 	const stamps: { index: number; link: string; datetime: string }[] = []
 	for (const match of html.matchAll(DATE_BEFORE_RE)) {
+		if (stamps.length >= MAX_STAMPS) break
 		stamps.push({
 			index: match.index ?? 0,
 			link: match[1] ?? "",
@@ -86,14 +92,24 @@ export function parseTelegramMessages(html: string): TelegramMessage[] | null {
 	}
 
 	const messages: TelegramMessage[] = []
+	// Curseur monotone : stamps et messages sont en ordre documentaire, donc
+	// un seul passage O(m+s) suffit — pas de copie ni de recherche par message.
+	let stampCursor = 0
+	let stamp: { index: number; link: string; datetime: string } | undefined
 	for (const match of html.matchAll(TEXT_RE)) {
-		const text = plainText(match[1] ?? "")
+		if (messages.length >= MAX_MESSAGES) break
+		const rawText = plainText(match[1] ?? "")
+		const text = rawText.length > MAX_TEXT_CHARS ? rawText.slice(0, MAX_TEXT_CHARS) : rawText
 		// Un message trop court est une réaction ou un fragment de compteur.
 		if (text.length < 12) continue
 		if (isInterfaceLabel(text)) continue
 		const at = match.index ?? 0
-		// La date qui précède le texte dans le document est celle du message.
-		const stamp = [...stamps].reverse().find((candidate) => candidate.index < at)
+		// La date qui précède le texte dans le document est celle du message :
+		// avancer tant que le stamp précède le message, garder le dernier.
+		while (stampCursor < stamps.length && (stamps[stampCursor]?.index ?? Infinity) < at) {
+			stamp = stamps[stampCursor]
+			stampCursor++
+		}
 		messages.push({ text, datetime: stamp?.datetime, link: stamp?.link })
 	}
 

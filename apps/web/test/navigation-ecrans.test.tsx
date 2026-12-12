@@ -176,7 +176,9 @@ describe("four destinations", () => {
     const push = vi.spyOn(window.history, "pushState");
 
     await clickRail("Sources");
-    await waitForHash("#/sources");
+    // Nouveau format : les filtres de la Carte quittée restent dans l'URL
+    // (préfixes d'inactives), ils ne sont plus perdus au rechargement.
+    await waitForHash("#/sources?mp=directory&dq=acme");
     expect(push).toHaveBeenCalled();
 
     await act(async () => { window.history.back(); });

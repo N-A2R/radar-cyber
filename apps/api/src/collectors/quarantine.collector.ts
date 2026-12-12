@@ -1,7 +1,20 @@
 import { createHash } from "node:crypto";
 import { query } from "../db.js";
+import { fetchBoundedJson } from "../security/network.js";
 
 const UA = "RadarCyberNA/0.2 (+https://github.com/j0ltdevv/radar-cyber)";
+const FETCH_TIMEOUT_MS = 20_000;
+const FETCH_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Date distante -> ISO, ou null si absente/invalide. Ne lève jamais :
+ *  un seul élément empoisonné ne doit pas avorter tout le lot. */
+function toIsoOrNull(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = String(value).trim();
+  if (!s) return null;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex");
@@ -24,18 +37,26 @@ export async function runQuarantineCollector(log: (msg: string) => void): Promis
   const now = Date.now();
   if (Number.isNaN(lastRun) || now - lastRun >= 30 * 60 * 1000) {
     try {
-      const res = await fetch("https://api.ransomware.live/v2/recentvictims", {
-        headers: { "User-Agent": UA, "Attribution": "radar-cyber (internal use, no republish)" },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as Array<Record<string, unknown>>;
+      const data = await fetchBoundedJson<Array<Record<string, unknown>>>(
+        "https://api.ransomware.live/v2/recentvictims",
+        {
+          headers: { "User-Agent": UA, "Attribution": "radar-cyber (internal use, no republish)" },
+          timeoutMs: FETCH_TIMEOUT_MS,
+          maxBytes: FETCH_MAX_BYTES,
+        },
+      );
+      {
         let inserted = 0, ignored = 0;
         for (const v of data ?? []) {
           const sourceUrl = String(v.url ?? "").trim();
           if (!sourceUrl) { ignored++; continue; }
           const group = String(v.group ?? "").trim() || null;
           const orgHint = String(v.domain ?? v.post_title ?? "").trim() || null;
-          const claimedAt = v.discovered ? new Date(String(v.discovered)).toISOString() : null;
+          const discovered = v.discovered == null ? "" : String(v.discovered).trim();
+          const claimedAt = toIsoOrNull(discovered);
+          // Date présente mais invalide : élément ignoré, le lot continue
+          // (une date absente reste insérée avec claimedAt=null, comme avant).
+          if (discovered && claimedAt === null) { ignored++; continue; }
           const contentHash = sha256(`ransomware.live${sourceUrl}${orgHint ?? ""}${claimedAt ?? ""}`);
           const extracted = {
             activity: v.activity ?? null,
@@ -59,8 +80,6 @@ export async function runQuarantineCollector(log: (msg: string) => void): Promis
         }
         log(`ransomware.live: ${inserted} inséré(s), ${ignored} ignoré(s)`);
         await setCursor(srcA, { lastRun: new Date(now).toISOString(), done: false });
-      } else {
-        log(`ransomware.live: HTTP ${res.status}`);
       }
     } catch (e) {
       log(`ransomware.live: erreur ${String(e)}`);
@@ -74,15 +93,18 @@ export async function runQuarantineCollector(log: (msg: string) => void): Promis
   const cursorB = await getCursor(srcB);
   if (!cursorB.done) {
     try {
-      const res = await fetch("https://raw.githubusercontent.com/joshhighet/ransomwatch/main/posts.json");
-      if (res.ok) {
-        const data = (await res.json()) as Array<Record<string, unknown>>;
+      const data = await fetchBoundedJson<Array<Record<string, unknown>>>(
+        "https://raw.githubusercontent.com/joshhighet/ransomwatch/main/posts.json",
+        { timeoutMs: FETCH_TIMEOUT_MS, maxBytes: FETCH_MAX_BYTES },
+      );
+      {
         let inserted = 0, ignored = 0;
         for (const p of data ?? []) {
           const postTitle = String(p.post_title ?? "").trim();
           const groupName = String(p.group_name ?? "").trim() || null;
           const discovered = String(p.discovered ?? "").trim();
-          const claimedAt = discovered ? new Date(discovered).toISOString() : null;
+          const claimedAt = toIsoOrNull(discovered);
+          if (discovered && claimedAt === null) { ignored++; continue; }
           const sourceUrl = "https://raw.githubusercontent.com/joshhighet/ransomwatch/main/posts.json";
           const orgHint = postTitle || null;
           const contentHash = sha256(`ransomwatch${sourceUrl}${orgHint ?? ""}${claimedAt ?? ""}`);
@@ -96,8 +118,6 @@ export async function runQuarantineCollector(log: (msg: string) => void): Promis
         }
         log(`ransomwatch: ${inserted} inséré(s), ${ignored} ignoré(s)`);
         await setCursor(srcB, { done: true });
-      } else {
-        log(`ransomwatch: HTTP ${res.status}`);
       }
     } catch (e) {
       log(`ransomwatch: erreur ${String(e)}`);

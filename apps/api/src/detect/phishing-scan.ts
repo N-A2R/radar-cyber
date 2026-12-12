@@ -122,6 +122,37 @@ function texteHtml(html: string): string {
     .slice(0, 10_000);
 }
 
+const CAP_PAGE_OCTETS = 200_000;
+const CAP_CORPS_OCTETS = 2_000_000;
+
+/** Lit un corps borné : annule le flux dès que le cap est dépassé, sans jamais matérialiser le reste. */
+async function lireCorpsBorne(res: Response, capOctets: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let texte = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > capOctets) {
+        const conserve = value.byteLength - (total - capOctets);
+        if (conserve > 0) texte += decoder.decode(value.subarray(0, conserve), { stream: true });
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      texte += decoder.decode(value, { stream: true });
+    }
+    texte += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  return texte;
+}
+
 /** Sonde réelle : DNS direct, crt.sh, page publique et flux publics. */
 export const sondeReelle: Sonde = {
   async dns(domain) {
@@ -139,7 +170,7 @@ export const sondeReelle: Sonde = {
         headers: { accept: "application/json" },
       });
       if (!res.ok) return null;
-      const rows = (await res.json()) as {
+      const rows = JSON.parse(await lireCorpsBorne(res, CAP_CORPS_OCTETS)) as {
         issuer_name?: string;
         name_value?: string;
         not_before?: string;
@@ -170,7 +201,7 @@ export const sondeReelle: Sonde = {
         },
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) return null;
-      const html = (await res.text()).slice(0, 200_000);
+      const html = await lireCorpsBorne(res, CAP_PAGE_OCTETS);
       return { status: res.status, url: res.url, title: titreHtml(html), text: texteHtml(html) };
     } catch {
       return null;
@@ -181,7 +212,7 @@ export const sondeReelle: Sonde = {
     try {
       const res = await fetch(feed.url, { signal: AbortSignal.timeout(25_000) });
       if (!res.ok) return [];
-      return (await res.text()).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^https?:\/\//i.test(l));
+      return (await lireCorpsBorne(res, CAP_CORPS_OCTETS)).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^https?:\/\//i.test(l));
     } catch {
       return [];
     }
@@ -379,7 +410,9 @@ export async function enregistrerResultats(resultat: ResultatScan): Promise<{ ev
   };
   const closeAll = async (status: "ok" | "error", error?: string) => {
     for (const run of runs.values()) {
-      await closeRun(run.id, { status, itemsIn: run.itemsIn, itemsNew: run.itemsNew, ...(error ? { error } : {}) }).catch(() => {});
+      await closeRun(run.id, { status, itemsIn: run.itemsIn, itemsNew: run.itemsNew, ...(error ? { error } : {}) }).catch((e) => {
+        console.warn(JSON.stringify({ detect: "phishing_close_run_failed", runId: run.id, error: e instanceof Error ? e.message : String(e) }));
+      });
     }
   };
   try {

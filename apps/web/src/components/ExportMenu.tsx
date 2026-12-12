@@ -3,21 +3,26 @@
  * Les écrans publient leurs lignes via `useScreenExport` ; le rail lit le
  * registre, ainsi chaque écran offre les deux mêmes formats sans doublon d'UI.
  */
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   downloadBlob, exportFilename, EXPORT_TITLES, prepareRows, toCsv, toPdfBlob, workspaceFor,
   type DataRow, type ExportFormat,
 } from "../export";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { Card } from "@astryxdesign/core/Card";
 
 type Snapshot = { view: string; title: string; rows: DataRow[] };
-const PublishContext = createContext<((snapshot: Snapshot) => void) | null>(null);
+type Publish = (snapshot: Snapshot | null, owner?: Snapshot) => void;
+const PublishContext = createContext<Publish | null>(null);
 const SnapshotContext = createContext<Snapshot | null>(null);
 
 export function ExportProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const publish = useCallback<Publish>((s, owner) => {
+    setSnapshot((prev) => (s === null && owner ? (prev === owner ? null : prev) : s));
+  }, []);
   return (
-    <PublishContext.Provider value={setSnapshot}>
+    <PublishContext.Provider value={publish}>
       <SnapshotContext.Provider value={snapshot}>{children}</SnapshotContext.Provider>
     </PublishContext.Provider>
   );
@@ -38,7 +43,9 @@ export function useScreenExport(
   latest.current = rows;
   const signature = JSON.stringify(enabled ? rows : []);
   useEffect(() => {
-    if (enabled && publish) publish({ view, title, rows: latest.current });
+    const mine: Snapshot = { view, title, rows: latest.current };
+    if (enabled && publish) publish(mine);
+    return () => publish?.(null, mine);
   }, [publish, view, title, enabled, signature]);
 }
 
@@ -63,7 +70,7 @@ export default function ExportMenu() {
   };
 
   return (
-    <div className="export" role="group" aria-label="Exporter l'écran courant">
+    <Card variant="transparent" padding={0} className="export" role="group" aria-label="Exporter l'écran courant">
       <DropdownMenu
         button={{ label: "Exporter", className: "export__format" }}
         items={[
@@ -72,6 +79,6 @@ export default function ExportMenu() {
         ]}
       />
       {status ? <span className="export__status" role="status">{status}</span> : null}
-    </div>
+    </Card>
   );
 }

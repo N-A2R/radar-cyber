@@ -132,7 +132,11 @@ export async function matchOrgDetailed(
 		}
 	}
 
-	if (resultCache.size >= MAX_CACHED_TEXTS) resultCache.clear();
-	resultCache.set(cacheKey, diagnosis);
+	// Le verdict du modèle n'est pas déterministe : il ne doit pas être servi
+	// aux lectures strictes suivantes comme un résultat établi.
+	if (!opts?.arbitrate) {
+		if (resultCache.size >= MAX_CACHED_TEXTS) resultCache.clear();
+		resultCache.set(cacheKey, diagnosis);
+	}
 	return diagnosis;
 }

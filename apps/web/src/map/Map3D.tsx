@@ -28,13 +28,16 @@
 // bibliothèque hors du chunk initial.
 import '../maplibre-worker'
 import { useEffect, useRef, useState } from 'react'
+import { Card } from '@astryxdesign/core/Card'
 import * as maplibregl from 'maplibre-gl'
 import type { ExpressionSpecification } from 'maplibre-gl'
 import { FAMILY_HEX, familyHexFallback, resolveTokenColor, clearTokenCache, type FlowArc } from './arcs.js'
 import { connectAttackStream, fetchLiveAttacks, LiveAttackLayer, mergeAttacks, type LiveAttack } from './live3d.js'
 import DEP_GEOJSON_RAW from './departements-na.geojson?raw'
 import { styleSecours } from '../offline'
-import { FAMILY_LABELS, ORG_KIND_LABELS } from './libelles'
+import { FAMILY_LABELS } from './libelles'
+import { ensurePopupStyles, eventPopupContent, cellPopupContent, orgPopupContent, el, type FeatureProperties } from './popups'
+import { MAX_POINTS, buildEventFeatures, cellSizeDeg, orgCollection, type OrgCollection } from './features'
 import { Badge } from '@astryxdesign/core/Badge'
 import './map-timeline.css'
 
@@ -185,14 +188,6 @@ const OFM_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf'
 /** La démo ne doit jamais dépendre d'un service de tuiles externe. */
 const MOCK_MODE = import.meta.env.VITE_DATA_MODE === 'mock'
 
-/** En deçà, chaque point est dessiné ; au-delà, agrégation par cellule. */
-const MAX_POINTS = 5000
-/** Taille cible d'une cellule à l'écran, en pixels. */
-const CELL_PX = 16
-const MIN_CELL_DEG = 0.0002
-/** Rayon (px) d'un point selon sa sévérité (1-5). */
-const SEVERITY_RADII: Record<number, number> = { 1: 4, 2: 6, 3: 8, 4: 11, 5: 14 }
-
 const CITY_LABELS: [string, number, number][] = [
   ['Bordeaux', -0.5792, 44.8378], ['La Rochelle', -1.152, 46.1591], ['Poitiers', 0.3404, 46.5802],
   ['Limoges', 1.2611, 45.8336], ['Pau', -0.3708, 43.2951], ['Bayonne', -1.4748, 43.4929],
@@ -316,295 +311,6 @@ function arcPoints(from: [number, number], to: [number, number], segments = 32):
 
 const debugWindow = window as unknown as Record<string, unknown>
 
-// ── Géographie / agrégation ─────────────────────────────────────────────
-
-/** Taille de cellule (en degrés) pour que la cellule fasse ~`CELL_PX` px à l'équateur. */
-function cellSizeDeg(zoom: number): number {
-  const degPerPx = 360 / (256 * Math.pow(2, zoom))
-  return Math.max(degPerPx * CELL_PX, MIN_CELL_DEG)
-}
-
-function severityRadius(severity: number | undefined): number {
-  const raw = typeof severity === 'number' && Number.isFinite(severity) ? severity : 3
-  const s = Math.min(5, Math.max(1, Math.round(raw)))
-  return SEVERITY_RADII[s]
-}
-
-function countRadius(count: number): number {
-  if (count <= 2) return 12
-  if (count <= 5) return 15
-  if (count <= 20) return 20
-  if (count <= 100) return 26
-  return 34
-}
-
-type OrgCollection = { type: 'FeatureCollection'; features: { type: 'Feature'; geometry: { type: 'Point'; coordinates: [number, number] }; properties: Record<string, unknown> }[] }
-
-function orgCollection(orgs: MapOrg[]): OrgCollection {
-  return {
-    type: 'FeatureCollection',
-    features: orgs.flatMap((o) => {
-      if (o.lat == null || o.lon == null || !Number.isFinite(o.lat) || !Number.isFinite(o.lon)) return []
-      return [{
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [o.lon, o.lat] as [number, number] },
-        properties: { id: o.id, name: o.name, kind: o.kind, city: o.city },
-      }]
-    }),
-  }
-}
-
-type CellAccum = {
-  lon: number
-  lat: number
-  count: number
-  families: Map<string, number>
-  severity: number
-  sample: MapEvent | null
-}
-
-function pointFeature(e: MapEvent, stroke: string): Record<string, unknown> {
-  return {
-    type: 'Feature' as const,
-    id: e.id,
-    geometry: { type: 'Point' as const, coordinates: [e.lon, e.lat] },
-    properties: {
-      id: e.id,
-      kind: 'point',
-      family: e.family,
-      color: FAMILY_COLORS[e.family] ?? familyColorFallback(),
-      radius: severityRadius(e.severity),
-      severity: e.severity ?? 3,
-      title: e.title,
-      sourceId: e.sourceId ?? null,
-      sourceUrl: e.sourceUrl ?? null,
-      observedAt: e.observedAt ?? null,
-      summary: e.summary ?? null,
-      stroke,
-    },
-  }
-}
-
-function cellFeature(key: string, cell: CellAccum, stroke: string): Record<string, unknown> {
-  const families = [...cell.families.entries()].sort((a, b) => b[1] - a[1])
-  const dominant = families[0]?.[0] ?? 'cti'
-  return {
-    type: 'Feature' as const,
-    id: `cell:${key}`,
-    geometry: { type: 'Point' as const, coordinates: [cell.lon / cell.count, cell.lat / cell.count] },
-    properties: {
-      id: `cell:${key}`,
-      kind: 'cell',
-      family: dominant,
-      color: FAMILY_COLORS[dominant] ?? familyColorFallback(),
-      radius: countRadius(cell.count),
-      severity: cell.severity,
-      count: cell.count,
-      families: families.slice(0, 4),
-      stroke,
-    },
-  }
-}
-
-/**
- * Construit les entités de la couche `events` : points individuels, ou — au-delà
- * de `MAX_POINTS` — cellules géo agrégées (compteur + famille dominante). Les
- * points isolés dans leur cellule restent des points individuels.
- */
-function buildEventFeatures(events: MapEvent[], cellDeg: number, aggregate: boolean, stroke: string): Record<string, unknown>[] {
-  if (!aggregate) {
-    return events.flatMap((e) => {
-      if (e.lat == null || e.lon == null || !Number.isFinite(e.lat) || !Number.isFinite(e.lon)) return []
-      return [pointFeature(e, stroke)]
-    })
-  }
-
-  const cells = new Map<string, CellAccum>()
-  for (const e of events) {
-    if (e.lat == null || e.lon == null || !Number.isFinite(e.lat) || !Number.isFinite(e.lon)) continue
-    const key = `${Math.floor(e.lon / cellDeg)}:${Math.floor(e.lat / cellDeg)}`
-    let cell = cells.get(key)
-    if (!cell) {
-      cell = { lon: 0, lat: 0, count: 0, families: new Map(), severity: 1, sample: null }
-      cells.set(key, cell)
-    }
-    cell.lon += e.lon
-    cell.lat += e.lat
-    cell.count += 1
-    cell.families.set(e.family, (cell.families.get(e.family) ?? 0) + 1)
-    cell.severity = Math.max(cell.severity, e.severity ?? 3)
-    if (!cell.sample) cell.sample = e
-  }
-
-  return [...cells.entries()].flatMap(([key, cell]) => {
-    if (cell.count === 1 && cell.sample) return [pointFeature(cell.sample, stroke)]
-    return [cellFeature(key, cell, stroke)]
-  })
-}
-
-// ── Popups ──────────────────────────────────────────────────────────────
-
-const POPUP_STYLE_ID = 'radar-map-popup-style'
-const POPUP_STYLE = `
-.radar-popup .maplibregl-popup-content {
-  background: var(--surface-3);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-4);
-  box-shadow: var(--shadow-popup);
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  font: inherit;
-  font-size: var(--text-xs);
-  line-height: var(--line-snug);
-  max-width: 320px;
-}
-.radar-popup .maplibregl-popup-tip {
-  border-top-color: var(--surface-3);
-  border-bottom-color: var(--surface-3);
-  border-left-color: var(--surface-3);
-  border-right-color: var(--surface-3);
-}
-.radar-popup .maplibregl-popup-close-button {
-  color: var(--muted);
-  font-size: var(--text-md);
-  line-height: 1;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-2);
-}
-.radar-popup .maplibregl-popup-close-button:hover { color: var(--text); background: var(--surface-2); }
-.radar-popup-body { display: flex; flex-direction: column; gap: var(--space-2); }
-.radar-popup-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.radar-popup-chip {
-  color: var(--accent-ink);
-  font-size: var(--text-micro);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.01em;
-  padding: 1px var(--space-2);
-  border-radius: var(--radius-full);
-  text-transform: lowercase;
-}
-.radar-popup-sev { color: var(--muted); font-size: var(--text-micro); font-variant-numeric: tabular-nums; }
-.radar-popup-title { font-size: var(--text-sm); font-weight: var(--font-weight-semibold); line-height: var(--line-snug); }
-.radar-popup-meta { display: flex; flex-direction: column; gap: 1px; color: var(--muted); font-size: var(--text-micro); }
-.radar-popup-summary { margin: 0; color: var(--muted); font-size: var(--text-xs); }
-.radar-popup-link { color: var(--accent); font-size: var(--text-xs); text-decoration: none; }
-.radar-popup-link:hover { text-decoration: underline; }
-.radar-popup-fams { display: flex; flex-direction: column; gap: var(--space-1); }
-.radar-popup-fam { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--text-micro); }
-.radar-popup-fam .dot { width: 8px; height: 8px; border-radius: var(--radius-full); flex: none; }
-.radar-popup-hint { color: var(--faint); font-size: var(--text-micro); }
-`
-
-function ensurePopupStyles(): void {
-  if (document.getElementById(POPUP_STYLE_ID)) return
-  const style = document.createElement('style')
-  style.id = POPUP_STYLE_ID
-  style.textContent = POPUP_STYLE
-  document.head.appendChild(style)
-}
-
-function el(tag: string, className: string, text?: string): HTMLElement {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text != null) node.textContent = text
-  return node
-}
-
-function formatDate(value: unknown): string {
-  if (typeof value !== 'string' || value === '') return 'inconnue'
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? 'inconnue' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
-function familyChip(family: unknown): HTMLElement {
-  const key = typeof family === 'string' ? family : ''
-  const chip = el('span', 'radar-popup-chip', FAMILY_LABELS[key] ?? key)
-  chip.style.background = FAMILY_COLORS[key] ?? familyColorFallback()
-  return chip
-}
-
-function eventPopupContent(p: FeatureProperties): HTMLElement {
-  const root = el('div', 'radar-popup-body')
-  const head = el('div', 'radar-popup-head')
-  head.appendChild(familyChip(p.family))
-  head.appendChild(el('span', 'radar-popup-sev', `Sévérité ${p.severity ?? '—'}/5`))
-  root.appendChild(head)
-  root.appendChild(el('div', 'radar-popup-title', String(p.title ?? 'Événement')))
-  const meta = el('div', 'radar-popup-meta')
-  meta.appendChild(el('span', '', `Source : ${p.sourceId ?? 'inconnue'}`))
-  meta.appendChild(el('span', '', `Date : ${formatDate(p.observedAt)}`))
-  root.appendChild(meta)
-  if (typeof p.summary === 'string' && p.summary !== '') {
-    root.appendChild(el('p', 'radar-popup-summary', p.summary))
-  }
-  if (typeof p.sourceUrl === 'string' && p.sourceUrl !== '') {
-    const link = document.createElement('a')
-    link.className = 'radar-popup-link'
-    link.href = p.sourceUrl
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.textContent = 'Ouvrir la source ↗'
-    root.appendChild(link)
-  }
-  return root
-}
-
-function cellPopupContent(p: FeatureProperties): HTMLElement {
-  const root = el('div', 'radar-popup-body')
-  const head = el('div', 'radar-popup-head')
-  head.appendChild(familyChip(p.family))
-  head.appendChild(el('span', 'radar-popup-sev', `Sévérité max ${p.severity ?? '—'}/5`))
-  root.appendChild(head)
-  root.appendChild(el('div', 'radar-popup-title', `${p.count ?? 0} événements agrégés`))
-  const fams = Array.isArray(p.families) ? p.families : []
-  if (fams.length > 0) {
-    const list = el('div', 'radar-popup-fams')
-    for (const entry of fams) {
-      if (!Array.isArray(entry)) continue
-      const key = String(entry[0])
-      const row = el('span', 'radar-popup-fam')
-      const dot = el('span', 'dot')
-      dot.style.background = FAMILY_COLORS[key] ?? familyColorFallback()
-      row.appendChild(dot)
-      row.appendChild(el('span', '', `${FAMILY_LABELS[key] ?? key} · ${entry[1]}`))
-      list.appendChild(row)
-    }
-    root.appendChild(list)
-  }
-  root.appendChild(el('div', 'radar-popup-hint', 'Zoomez pour détailler'))
-  return root
-}
-
-interface FeatureProperties {
-  kind?: string;
-  id?: string | number;
-  family?: string;
-  severity?: number;
-  title?: string;
-  sourceId?: string;
-  observedAt?: string | null;
-  summary?: string | null;
-  sourceUrl?: string | null;
-  count?: number;
-  families?: Array<[string, number]>;
-  name?: string;
-  city?: string | null;
-}
-
-// Les fonctions de popup acceptent FeatureProperties (champs optionnels,
-// accessibles en toute sécurité avec ?? et typeof).
-
-function orgPopupContent(p: FeatureProperties): HTMLElement {
-  const root = el('div', 'radar-popup-body')
-  root.appendChild(el('div', 'radar-popup-title', String(p.name ?? 'Organisation')))
-  const meta = el('div', 'radar-popup-meta')
-  const kind = typeof p.kind === 'string' ? ORG_KIND_LABELS[p.kind] ?? p.kind : '—'
-  meta.appendChild(el('span', '', `Type : ${kind}`))
-  if (p.city) meta.appendChild(el('span', '', `Ville : ${p.city}`))
-  root.appendChild(meta)
-  return root
-}
-
 // ── Composant ───────────────────────────────────────────────────────────
 
 export default function Map3D(props: Map3DProps) {
@@ -632,7 +338,6 @@ export default function Map3D(props: Map3DProps) {
     let popup: maplibregl.Popup | null = null
     let pulseRaf = 0
     let pulsing = false
-    let pulseFrame = 0
     let liveLayer: LiveAttackLayer | null = null
     let liveRaf = 0
     let liveCloseFeed: (() => void) | null = null
@@ -684,12 +389,13 @@ export default function Map3D(props: Map3DProps) {
       pulsing = true
       const step = () => {
         if (disposed || !pulsing) return
-        pulseFrame += 0.06
         const current = map
         if (current?.getLayer('hot')) {
+          // Phase from wall clock (0.06/frame @60Hz = 3.6 rad/s): same speed at 60/120Hz.
+          const sine = Math.sin(performance.now() * 0.0036)
           try {
-            current.setPaintProperty('hot', 'circle-radius', 12 + Math.sin(pulseFrame) * 4)
-            current.setPaintProperty('hot', 'circle-opacity', 0.16 + (Math.sin(pulseFrame) + 1) * 0.06)
+            current.setPaintProperty('hot', 'circle-radius', 12 + sine * 4)
+            current.setPaintProperty('hot', 'circle-opacity', 0.16 + (sine + 1) * 0.06)
           } catch { /* style pas encore prêt */ }
         }
         pulseRaf = requestAnimationFrame(step)
@@ -723,7 +429,7 @@ export default function Map3D(props: Map3DProps) {
 
     /** One WebGL2 layer, one draw call per frame, a single rAF loop. */
     const attachLive = (target: maplibregl.Map) => {
-      if (disposed || !liveWanted || map !== target || liveLayer) return
+      if (MOCK_MODE || disposed || !liveWanted || map !== target || liveLayer) return
       try {
         const layer = new LiveAttackLayer()
         target.addLayer(layer as unknown as maplibregl.CustomLayerInterface)
@@ -758,8 +464,8 @@ export default function Map3D(props: Map3DProps) {
       liveAbort = new AbortController()
       void fetchLiveAttacks('/api/live-map', liveAbort.signal).then((list) => {
         if (disposed || !liveWanted || map !== target) return
-        liveAttacks = list
-        liveLayer?.setAttacks(list)
+        liveAttacks = mergeAttacks(list, liveAttacks)
+        liveLayer?.setAttacks(liveAttacks)
       }).catch(() => {})
       liveCloseFeed = connectAttackStream('/api/live-map/stream', (attack) => {
         if (disposed || !liveWanted || map !== target) return
@@ -768,6 +474,7 @@ export default function Map3D(props: Map3DProps) {
       })
     }
     const startLive = () => {
+      if (MOCK_MODE) return
       liveWanted = true
       const target = map
       if (disposed || !target || liveLayer) return
@@ -1041,6 +748,7 @@ export default function Map3D(props: Map3DProps) {
       options: { center?: [number, number]; zoom?: number } = {},
     ) => {
       if (disposed || !ref.current) return
+      const relancerLive = liveWanted
       stopLive()
       stopPulse()
       clearCityMarkers()
@@ -1068,7 +776,7 @@ export default function Map3D(props: Map3DProps) {
         })
         map.on('error', onMapError)
         map.on('move', placeCityMarkers)
-        if (liveWanted) startLive()
+        if (relancerLive) startLive()
         setupMap()
       } catch (error) {
         showStaticFallback(error instanceof Error ? error.message : 'initialisation MapLibre')
@@ -1282,9 +990,10 @@ export default function Map3D(props: Map3DProps) {
      * handlers et boucle de rendu que la carte normale.
      */
     const degrade = (motif: string, silencieux = false) => {
-      if (disposed || !ref.current || webglFailed) return
+      if (disposed || !ref.current || webglFailed || degraded) return
       if (!silencieux) console.warn(`[carte] service de tuiles indisponible (${motif}) : fond vectoriel embarqué`)
       degraded = true
+      tileAbort?.abort()
       const centre = map?.getCenter?.() ?? { lng: 0.6, lat: 45.2 }
       const zoom = map?.getZoom?.() ?? 5.4
       const style = styleSecours(
@@ -1349,7 +1058,7 @@ export default function Map3D(props: Map3DProps) {
   // Démarrage et arrêt complets du flux live, indépendamment de la création
   // de la carte (le TileJSON peut arriver après un changement de prop).
   useEffect(() => {
-    if (props.live) liveControlRef.current?.start()
+    if (props.live && !MOCK_MODE) liveControlRef.current?.start()
     else liveControlRef.current?.stop()
     return () => { liveControlRef.current?.stop() }
   }, [props.live])
@@ -1369,9 +1078,11 @@ export default function Map3D(props: Map3DProps) {
     renderRef.current?.()
   }, [props.orgs, props.events, props.families, props.flows])
 
-  return <div ref={ref} style={{ width: '100%', height: '100%', position: 'relative' }}>
+  return <Card variant="transparent" padding={0} ref={ref} style={{ width: '100%', height: '100%', position: 'relative' }}>
     {mapUnavailable ? (
-      <div
+      <Card
+        variant="transparent"
+        padding={0}
         className="radar-map-unavailable"
         role="status"
         aria-live="polite"
@@ -1380,9 +1091,9 @@ export default function Map3D(props: Map3DProps) {
         <strong>Carte interactive indisponible</strong>
         <span>Cet appareil ne prend pas en charge WebGL2. Les données restent consultables dans les autres panneaux.</span>
         <span>{CITY_LABELS.map(([name]) => name).join(' · ')}</span>
-      </div>
+      </Card>
     ) : null}
-    {props.live ? <div className="live-map-badge" role="status">LIVE · {liveStatus?.count ?? 0} attacks · {liveStatus?.fps ?? 0} fps</div> : null}
+    {props.live && !MOCK_MODE ? <Card variant="transparent" padding={0} className="live-map-badge" role="status">LIVE · {liveStatus?.count ?? 0} attacks · {liveStatus?.fps ?? 0} fps</Card> : null}
     <Badge label="Nouvelle-Aquitaine" className="map3d__badge" style={{ position: 'absolute', bottom: 8, left: 8, zIndex: 2, pointerEvents: 'none' }} />
-  </div>
+  </Card>
 }

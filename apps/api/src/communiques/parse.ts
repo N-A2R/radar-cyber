@@ -13,10 +13,16 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = {
   ecirc: "ê", hellip: "…", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”",
 };
 
+/** Entité numérique hors Unicode, NUL ou demi-surrogate : caractère de remplacement. */
+function codePointOrReplacement(code: number): string {
+  if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return "\uFFFD";
+  return String.fromCodePoint(code);
+}
+
 function decodeHtml(value: string): string {
   return value
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d+);/g, (_, n: string) => codePointOrReplacement(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => codePointOrReplacement(parseInt(n, 16)))
     .replace(/&([a-z]+);/gi, (full, name: string) => HTML_ENTITIES[name.toLowerCase()] ?? full);
 }
 
@@ -47,7 +53,14 @@ export function parsePublishedDate(value: string | null | undefined): Date | nul
     return dateFromParts(Number(textual[3]), MONTHS[textual[2]!.toLowerCase()]!, Number(textual[1]));
   }
   const rfc = Date.parse(raw);
-  return Number.isFinite(rfc) ? new Date(rfc) : null;
+  if (!Number.isFinite(rfc)) return null;
+  // Le repli RFC ne doit pas contourner les bornes de dateFromParts : date
+  // complète exigée, même plage d'années que les formats explicites.
+  if (!/(\d{1,2}[\s/-][A-Za-z]{3,9}[\s/-]\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}[\s/-]\d{1,2}[\s/-]\d{4})/.test(raw)) return null;
+  const parsed = new Date(rfc);
+  const year = parsed.getUTCFullYear();
+  if (year < 2015 || year > new Date().getUTCFullYear() + 1) return null;
+  return parsed;
 }
 
 /**

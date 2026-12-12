@@ -15,6 +15,9 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const salt = parts[1];
   const hash = Buffer.from(parts[2], "hex");
   const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  // Un hash stocké illisible ne doit pas lever (500 qui distingue ce compte) :
+  // c'est simplement un mot de passe invalide.
+  if (hash.length !== derived.length) return false;
   return timingSafeEqual(hash, derived);
 }
 

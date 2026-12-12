@@ -103,9 +103,26 @@ function sansNul(valeur: string): string {
 	return valeur.replace(/\u0000/g, "");
 }
 
-/** Idem sur du texte JSON déjà sérialisé, où le nul est une séquence d'échappement. */
-function sansNulJson(json: string): string {
-	return json.replace(/\\u0000/g, "");
+/** Nettoie les NUL d'une valeur arbitraire (chaînes, clés, tableaux, objets plans).
+ *  Un remplacement sur le texte JSON sérialisé casserait un payload contenant
+ *  littéralement la séquence \u0000 (JSON invalide). */
+function sansNulPayload(valeur: unknown, vus = new Set<object>()): unknown {
+	if (typeof valeur === "string") return sansNul(valeur);
+	if (Array.isArray(valeur)) {
+		if (vus.has(valeur)) return valeur;
+		vus.add(valeur);
+		return valeur.map((v) => sansNulPayload(v, vus));
+	}
+	if (typeof valeur === "object" && valeur !== null) {
+		const proto = Object.getPrototypeOf(valeur);
+		if (proto !== Object.prototype && proto !== null) return valeur;
+		if (vus.has(valeur)) return valeur;
+		vus.add(valeur);
+		return Object.fromEntries(
+			Object.entries(valeur as Record<string, unknown>).map(([cle, v]) => [sansNul(cle), sansNulPayload(v, vus)]),
+		);
+	}
+	return valeur;
 }
 
 /**
@@ -131,8 +148,8 @@ export async function consignerAvec(run: JournalRunner, entry: JournalEntry): Pr
 				entry.kind,
 				sansNul(entry.subject),
 				sansNul(entry.summary).slice(0, 500),
-				sansNulJson(JSON.stringify(entry.payload ?? {})),
-				entry.actor,
+				JSON.stringify(sansNulPayload(entry.payload ?? {})),
+				sansNul(entry.actor),
 				toTimestamp(entry.validAt),
 			],
 		);
@@ -174,8 +191,8 @@ async function insererPaquet(run: JournalRunner, paquet: readonly JournalEntry[]
 			entry.kind,
 			sansNul(entry.subject),
 			sansNul(entry.summary).slice(0, 500),
-			sansNulJson(JSON.stringify(entry.payload ?? {})),
-			entry.actor,
+			JSON.stringify(sansNulPayload(entry.payload ?? {})),
+			sansNul(entry.actor),
 			toTimestamp(entry.validAt),
 		);
 		return `($${base + 1},$${base + 2},$${base + 3},$${base + 4}::jsonb,$${base + 5},$${base + 6})`;
@@ -324,9 +341,16 @@ export async function lireJournal(options: {
 	};
 	if (options.kind) ajouter("kind = ?", options.kind);
 	if (options.subject) ajouter("subject = ?", options.subject);
-	if (options.depuis) ajouter("recorded_at >= ?", toTimestamp(options.depuis));
-	if (options.jusqua) ajouter("recorded_at <= ?", toTimestamp(options.jusqua));
-	if (options.asOf) ajouter("recorded_at <= ?", toTimestamp(options.asOf));
+	// Une borne illisible ne doit pas devenir NULL (0 ligne = « rien n'était
+	// connu ») : on refuse la lecture au lieu de mentir.
+	const borne = (valeur: Date | string, nom: string): string => {
+		const ts = toTimestamp(valeur);
+		if (ts === null) throw new Error(`borne de lecture invalide (${nom}) : ${String(valeur)}`);
+		return ts;
+	};
+	if (options.depuis) ajouter("recorded_at >= ?", borne(options.depuis, "depuis"));
+	if (options.jusqua) ajouter("recorded_at <= ?", borne(options.jusqua, "jusqua"));
+	if (options.asOf) ajouter("recorded_at <= ?", borne(options.asOf, "asOf"));
 	const limite = Math.min(Math.max(options.limite ?? 200, 1), 5000);
 	valeurs.push(limite);
 	const { rows } = await ingestQuery<JournalRow>(

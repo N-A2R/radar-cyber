@@ -182,8 +182,8 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 		} catch (e: unknown) {
 			const err = messageErreur(e);
 			log(`collecteur ${c.id} en échec : ${err}`);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
-			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch(() => {});
+			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch((e: unknown) => { log(`collecteur ${c.id} : échec enregistrement last_error : ${messageErreur(e).slice(0, 500)}`); });
+			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch((e: unknown) => { log(`collecteur ${c.id} : échec enregistrement collector_run : ${messageErreur(e).slice(0, 500)}`); });
 		}
 	}, { log });
 

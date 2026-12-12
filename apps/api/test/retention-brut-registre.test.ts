@@ -116,3 +116,33 @@ test("le journal porte une trace de purge datée par source sur le dernier trime
     assert.ok(trace.payload.dureeJours === 90 || trace.payload.dureeJours === 30);
   }
 });
+
+test("si la trace de purge est refusée, les lignes ne sont pas supprimées", async () => {
+	const source = `${SOURCE_A}`;
+	const marqueur = `${TAG}:rollback`;
+	await query(
+		`INSERT INTO quarantine_raw (source, source_url, content_hash, received_at, org_hint)
+		 VALUES ($1,$2,$3,$4,NULL)`,
+		[source, `https://exemple.invalid/${TAG}/a`, marqueur, ilYA(120)],
+	);
+	// Trigger de test : toute trace event.purge pour cette source échoue.
+	await query(
+		`CREATE OR REPLACE FUNCTION refus_purge_${TAG.replace(/\W/g, "")}() RETURNS trigger AS $$
+		 BEGIN IF NEW.subject = '${source}' THEN RAISE EXCEPTION 'journal refusé (test)'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+	);
+	const fn = `refus_purge_${TAG.replace(/\W/g, "")}`;
+	await query(`CREATE TRIGGER refus_purge BEFORE INSERT ON journal FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+	let erreur: unknown = null;
+	try {
+		await runRetention(() => {}, { tables: ["quarantine_raw"] });
+	} catch (e) {
+		erreur = e;
+	} finally {
+		await query("DROP TRIGGER refus_purge ON journal");
+		await query(`DROP FUNCTION ${fn}()`);
+	}
+	assert.ok(erreur instanceof Error, "la purge remonte l'échec de trace au lieu de le logguer");
+	const restant = await query("SELECT 1 FROM quarantine_raw WHERE content_hash = $1", [marqueur]);
+	assert.equal(restant.rows.length, 1, "la ligne est intacte après rollback");
+	await query("DELETE FROM quarantine_raw WHERE content_hash = $1", [marqueur]);
+});

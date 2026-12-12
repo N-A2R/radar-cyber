@@ -179,7 +179,8 @@ export async function detecterRupturesDepuisBase(maintenant: number = Date.now()
 		   FROM org o
 		   JOIN event e ON e.org_id = o.id
 		  GROUP BY o.id, o.created_at
-		 HAVING min(e.observed_at) >= $2::timestamptz - make_interval(days => $1)`,
+		 HAVING min(e.observed_at) >= $2::timestamptz - make_interval(days => $1)
+		 LIMIT 500`,
 		[FENETRE_NOUVEAUTE_JOURS, instant],
 	);
 	for (const n of nouvelles.rows) {
@@ -202,7 +203,8 @@ export async function detecterRupturesDepuisBase(maintenant: number = Date.now()
 		   FROM event e JOIN org o ON o.id = e.org_id
 		  WHERE e.observed_at >= $2::timestamptz - make_interval(days => $1) AND o.dept IS NOT NULL
 		  GROUP BY o.dept, e.family
-		 HAVING count(*) >= $3`,
+		 HAVING count(*) >= $3
+		 LIMIT 500`,
 		[FENETRE_RAFLE_JOURS, instant, SEUIL_RAFLE_MIN],
 	);
 	for (const r of rafales.rows) {
@@ -213,7 +215,9 @@ export async function detecterRupturesDepuisBase(maintenant: number = Date.now()
 			`SELECT e.id, e.org_id AS "orgId", e.family, e.severity, e.observed_at AS date, o.dept AS zone
 			   FROM event e JOIN org o ON o.id = e.org_id
 			  WHERE o.dept = $1 AND e.family = $2
-			    AND e.observed_at >= $3::timestamptz - make_interval(days => $4)`,
+			    AND e.observed_at >= $3::timestamptz - make_interval(days => $4)
+			  ORDER BY e.observed_at DESC, e.id DESC
+			  LIMIT 500`,
 			[r.dept, r.family, instant, FENETRE_RAFLE_JOURS],
 		);
 		// Historique : nombre de faits par fenêtre de même durée, sur 12 fenêtres.
@@ -222,6 +226,7 @@ export async function detecterRupturesDepuisBase(maintenant: number = Date.now()
 			   FROM event e JOIN org o ON o.id = e.org_id
 			  WHERE o.dept = $1 AND e.family = $2
 			    AND e.observed_at < $3::timestamptz - make_interval(days => $4)
+			    AND e.observed_at >= $3::timestamptz - make_interval(days => $4 * 13)
 			  GROUP BY width_bucket(
 			           extract(epoch FROM ($3::timestamptz - e.observed_at)),
 			           extract(epoch FROM make_interval(days => $4)),
@@ -271,7 +276,8 @@ export async function detecterRupturesDepuisBase(maintenant: number = Date.now()
 		                     WHERE e2.org_id = d.org_id AND e2.family = d.family
 		                       AND (e2.observed_at < d.observed_at
 		                            OR (e2.observed_at = d.observed_at AND e2.id < d.id)))
-		    AND d.severity >= h.max_prev + $1`,
+		    AND d.severity >= h.max_prev + $1
+		 LIMIT 500`,
 		[ECART_GRAVITE],
 	);
 	for (const c of candidats.rows) {

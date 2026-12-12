@@ -3,6 +3,7 @@ import { query } from "../db.js";
 import { likeLiteral } from "../directory/query.js";
 import { normalizeSearchText, searchTokens } from "../search/tokens.js";
 import { evenementPublicSql, indicateurPublicSql } from "../security/tlp.js";
+import { badRequest } from "../errors.js";
 
 const SEARCH_LIMIT = 50;
 /**
@@ -59,7 +60,10 @@ const EVENT_SQL = `
 
 export default async function (app: FastifyInstance) {
   app.get("/search", async (req) => {
-    const q = ((req.query as Record<string, string | undefined>).q ?? "").trim();
+    // `?q=a&q=b` arrive en tableau : `.trim()` lèverait un 500.
+    const qBrut = (req.query as Record<string, unknown> | undefined)?.q;
+    if (qBrut !== undefined && typeof qBrut !== "string") throw badRequest("q invalide");
+    const q = (qBrut ?? "").trim();
     if (q.length < 3) {
       return { orgs: [], events: [], indicators: [] };
     }
