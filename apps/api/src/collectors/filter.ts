@@ -120,6 +120,13 @@ function canonicalIpv4(raw: string): string | null {
  * deux derniers mots. Précondition : `isIP(v) === 6` (déjà validé par l'appelant).
  */
 function canonicalIpv6(v: string): string {
+	// IPv4-mapped (::ffff:a.b.c.d) : c'est l'IPv4 qui compte, sinon elle ne
+	// rejoint jamais l'index IPv4 (ni /24) de l'organisation désignée.
+	const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
+	if (mapped) {
+		const v4 = canonicalIpv4(mapped[1] as string);
+		if (v4) return v4;
+	}
 	const parse = (part: string): number[] | null => {
 		if (!part) return [];
 		const words: number[] = [];
