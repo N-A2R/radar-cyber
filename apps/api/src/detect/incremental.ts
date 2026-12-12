@@ -28,9 +28,22 @@ export type DetectionPass = {
 	indicators: number;
 	late: number;
 	alerts: number;
+	errors: number;
 	lastEventId: number;
 	lastIndicatorId: number;
 };
+
+/** Journalise l'échec d'un élément sans interrompre la passe : même format
+ *  JSON que decision-log.ts, avec l'id de l'élément fautif. */
+function logEvaluationError(kind: "event" | "indicator", id: number, err: unknown): void {
+	console.warn(
+		JSON.stringify({
+			detect: kind === "event" ? "event_evaluation_failed" : "indicator_evaluation_failed",
+			[`${kind}Id`]: id,
+			error: err instanceof Error ? err.message : String(err),
+		}),
+	);
+}
 
 let eventCursor: number | null = null;
 let indicatorCursor: number | null = null;
@@ -91,6 +104,7 @@ export async function runDetectionPass(opts?: {
 	const corroboration = await loadCorroborationContext();
 	const detectionConfig = await loadDetectionConfig();
 	let alerts = 0;
+	let errors = 0;
 
 	const fresh = await query<{ id: number }>(
 		"SELECT id FROM event WHERE id > $1 ORDER BY id LIMIT $2",
@@ -98,16 +112,13 @@ export async function runDetectionPass(opts?: {
 	);
 	for (const row of fresh.rows) {
 		const id = Number(row.id);
-		// Un événement empoisonné ne bloque ni les suivants ni le curseur : on
-		// journalise et on avance, la passe reste bornée.
+		// Isolation par événement : un élément empoisonné est journalisé puis
+		// sauté — le curseur avance quand même, les suivants sont traités.
 		try {
 			alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
 		} catch (err) {
-			console.warn(JSON.stringify({
-				detect: "event_evaluation_failed",
-				eventId: id,
-				error: err instanceof Error ? err.message : String(err),
-			}));
+			errors++;
+			logEvaluationError("event", id, err);
 		}
 		eventCursor = Math.max(eventCursor ?? 0, id);
 	}
@@ -118,7 +129,12 @@ export async function runDetectionPass(opts?: {
 	);
 	for (const row of freshIndicators.rows) {
 		const id = Number(row.id);
-		alerts += await evaluateIndicator(id, detectionConfig.rules);
+		try {
+			alerts += await evaluateIndicator(id, detectionConfig.rules);
+		} catch (err) {
+			errors++;
+			logEvaluationError("indicator", id, err);
+		}
 		indicatorCursor = Math.max(indicatorCursor ?? 0, id);
 	}
 
@@ -138,7 +154,14 @@ export async function runDetectionPass(opts?: {
 			const id = Number(row.id);
 			if (lateEvaluated.has(id)) continue;
 			late++;
-			alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
+			try {
+				alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
+			} catch (err) {
+				errors++;
+				logEvaluationError("event", id, err);
+			}
+			// Mémorisé même en échec : un élément empoisonné ne doit pas
+			// être réévalué (ni faire échouer) à chaque passe.
 			lateEvaluated.add(id);
 			// Set conserve l'ordre d'insertion : on oublie les plus anciens.
 			while (lateEvaluated.size > LATE_REMEMBERED) {
@@ -156,6 +179,7 @@ export async function runDetectionPass(opts?: {
 		indicators: freshIndicators.rows.length,
 		late,
 		alerts,
+		errors,
 		lastEventId: eventCursor ?? 0,
 		lastIndicatorId: indicatorCursor ?? 0,
 	};

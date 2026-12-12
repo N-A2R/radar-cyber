@@ -40,7 +40,17 @@ let rulesLoadedAt = 0;
 export async function loadRules(force = false): Promise<Rule[]> {
   if (cachedRules && !force && Date.now() - rulesLoadedAt < CACHE_TTL_MS) return cachedRules;
   const r = await query<{ id: string; name: string; description: string | null; severity: number; enabled: boolean; match: unknown; action: string }>("SELECT id, name, description, severity, enabled, match, action FROM detection_rule WHERE enabled = true");
-  cachedRules = r.rows.map((row) => ({ id: row.id, name: row.name, description: row.description, severity: row.severity, enabled: row.enabled, match: (typeof row.match === "string" ? JSON.parse(row.match as string) : row.match) as RuleMatch, action: row.action }));
+  let parsed: Rule[];
+  try {
+    parsed = r.rows.map((row) => ({ id: row.id, name: row.name, description: row.description, severity: row.severity, enabled: row.enabled, match: (typeof row.match === "string" ? JSON.parse(row.match as string) : row.match) as RuleMatch, action: row.action }));
+  } catch (err) {
+    // JSON invalide : journaliser et garder le cache intact, comme une
+    // erreur DB (query ci-dessus, qui laisse cachedRules inchangé) — jamais
+    // un cache empoisonné ni un crash de la passe de détection.
+    console.warn(JSON.stringify({ detect: "rules_parse_failed", error: err instanceof Error ? err.message : String(err) }));
+    return cachedRules ?? [];
+  }
+  cachedRules = parsed;
   rulesLoadedAt = Date.now();
   return cachedRules;
 }
@@ -197,7 +207,7 @@ export async function evaluateEvent(
   eventId: number,
   ctx?: { corroboration?: CorroborationContext; force?: boolean; rules?: readonly Rule[]; ruleThresholds?: Map<string, number> },
 ): Promise<number> {
-  const rules = ctx?.rules ?? await loadRules();
+  const rules = ctx?.rules ?? await loadRules(true);
   const er = await query<Record<string, unknown>>("SELECT * FROM event WHERE id=$1", [eventId]);
   const e = er.rows[0];
   if (!e) return 0;
@@ -289,7 +299,7 @@ export async function evaluateEvent(
     });
     return 0;
   }
-  const ruleThresholds = ctx?.ruleThresholds ?? await loadRuleThresholds();
+  const ruleThresholds = ctx?.ruleThresholds ?? await loadRuleThresholds(true);
 
   let created = 0;
   for (const rule of matched) {
@@ -354,7 +364,7 @@ export async function evaluateIndicator(indicatorId: number, preloadedRules?: re
   // assertion, ni corroboration : leur note de confiance structurelle reste
   // sous le seuil de revue. Le seuil d'admission porte ici sur les événements
   // (revendications) ; on conserve la création d'alerte sur indicateur.
-  const rules = preloadedRules ?? await loadRules();
+  const rules = preloadedRules ?? await loadRules(true);
   const ir = await query<Record<string, unknown>>("SELECT * FROM indicator WHERE id=$1", [indicatorId]);
   const ind = ir.rows[0];
   if (!ind) return 0;
@@ -379,7 +389,21 @@ export async function evaluateAll(): Promise<{ events: number; indicators: numbe
   const corroboration = await loadCorroborationContext();
   const detectionConfig = await loadDetectionConfig();
   let alerts = 0;
-  for (const e of events.rows) alerts += await evaluateEvent(e.id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
-  for (const i of inds.rows)       alerts += await evaluateIndicator(i.id, detectionConfig.rules);
+  // Même isolation par élément que la boucle incrémentale : un élément
+  // empoisonné est journalisé avec son id, les suivants sont traités.
+  for (const e of events.rows) {
+    try {
+      alerts += await evaluateEvent(e.id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
+    } catch (err) {
+      console.warn(JSON.stringify({ detect: "event_evaluation_failed", eventId: e.id, error: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+  for (const i of inds.rows) {
+    try {
+      alerts += await evaluateIndicator(i.id, detectionConfig.rules);
+    } catch (err) {
+      console.warn(JSON.stringify({ detect: "indicator_evaluation_failed", indicatorId: i.id, error: err instanceof Error ? err.message : String(err) }));
+    }
+  }
   return { events: events.rows.length, indicators: inds.rows.length, alerts };
 }
