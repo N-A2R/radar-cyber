@@ -161,10 +161,15 @@ export default async function (app: FastifyInstance) {
 				  WHERE kind='review.decided'
 				    AND (payload->>'decision'='accepter' OR payload->>'action'='promote')`,
 			),
+			// Les refus groupés ne partagent qu'un sujet : compter les sujets
+			// distincts sous-estimait les faits réellement refusés (1 au lieu de N).
 			query<{ n: number }>(
-				`SELECT count(DISTINCT subject)::int AS n FROM journal
-				  WHERE kind='review.decided'
-				    AND (payload->>'decision'='refuser' OR payload->>'action'='reject')`,
+				`SELECT ((SELECT count(DISTINCT subject)::int FROM journal
+				           WHERE kind='review.decided' AND subject <> 'review.batch:refuser-sans-indice'
+				             AND (payload->>'decision'='refuser' OR payload->>'action'='reject'))
+				        + COALESCE((SELECT sum(COALESCE((payload->>'traites')::int, 1))::int FROM journal
+				                     WHERE kind='review.decided' AND subject='review.batch:refuser-sans-indice'
+				                       AND (payload->>'decision'='refuser' OR payload->>'action'='reject')), 0)) AS n`,
 			),
 			query<{ n: number }>("SELECT count(*)::int AS n FROM quarantine_raw WHERE promoted=true"),
 		]);
