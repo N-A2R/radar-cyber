@@ -81,7 +81,7 @@ const SOURCE_TOTALS_SQL = `SELECT count(*)::int AS total,
   count(*) FILTER (WHERE relevance='context')::int AS gray,
   (SELECT count(DISTINCT e.source_id)::int
      FROM event e JOIN org o ON o.id=e.org_id
-    WHERE o.dept = ANY($1::text[])) AS na
+    WHERE o.dept = ANY($1::text[]) AND ${evenementPublicSql("e")}) AS na
   FROM source`;
 
 const EVENT_TOTALS_SQL = `SELECT count(*)::int AS total,
@@ -96,7 +96,7 @@ const EVENT_TOTALS_BY_ORG_SQL = `SELECT org_id, count(*)::int AS total,
   count(*) FILTER (WHERE family IN ('exposition', 'vuln'))::int AS exposure,
   max(observed_at) AS last,
   count(DISTINCT source_id)::int AS used
-  FROM event WHERE org_id IS NOT NULL GROUP BY org_id`;
+  FROM event WHERE org_id IS NOT NULL AND ${evenementPublicSql("event")} GROUP BY org_id`;
 
 /** Full input for one organisation. Returns null for an unknown identifier. */
 export async function loadOrgReportInput(
