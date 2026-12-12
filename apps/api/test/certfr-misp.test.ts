@@ -244,6 +244,97 @@ test("collecteur : la deadline ne rejoue pas le même préfixe — reprise aprè
 	assert.deepEqual(rUuidAbsent.appeles, [uuids[4], uuids[3]]);
 });
 
+test("collecteur : un corps MISP vide ou sans Event ne remplace pas l'enregistrement complet", async () => {
+	// Manifeste plus long que la fenêtre de deadline : 5 entrées, dates distinctes,
+	// insérées du plus ancien au plus récent (le tri décroissant doit inverser).
+	const uuids = Array.from({ length: 5 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+	const manifeste: Record<string, unknown> = {};
+	for (let i = 0; i < uuids.length; i += 1) {
+		manifeste[uuids[i]!] = {
+			uuid: uuids[i], date: `2026-11-1${i}`, info: `Événement ${i}`,
+			Orgc: { name: "CERT-FR" }, Tag: [{ name: "tlp:clear" }],
+		};
+	}
+	// Horloge cadencée : budget de run 6 × 20 s (borne par fetch), contrôle
+	// toutes les 50 s → 2 fetchs/run.
+	// `appeles` = UUID réellement fetchés du manifeste (les événements sans
+	// corps restent dans le corpus avec 0 indicateur, ils ne prouvent rien).
+	const ctxPour = (cursor: Record<string, unknown>) => {
+		let t = Date.parse("2026-11-22T12:00:00Z");
+		const appeles: string[] = [];
+		const ctx: CollectContext = {
+			fetchJson: async <T>(url: string) => {
+				if (url === CERTFR_MISP_MANIFEST_URL) return manifeste as T;
+				const uuid = url.split("/").pop()?.replace(/\.json$/, "") ?? "";
+				appeles.push(uuid);
+				const i = uuids.indexOf(uuid);
+				return {
+					Event: {
+						uuid, date: `2026-11-1${i >= 0 ? i : 0}`,
+						info: "Événement", Orgc: { name: "CERT-FR" }, Tag: [{ name: "tlp:clear" }],
+						Attribute: [{ type: "domain", value: `item-${uuid.slice(-4)}.example.test` }],
+					},
+				} as T;
+			},
+			fetchText: async () => { throw new Error("réseau interdit"); },
+			cursor,
+			log: () => {},
+			now: () => { const d = new Date(t); t += 50_000; return d; },
+		};
+		return { ctx, appeles };
+	};
+	// Un corps fetché mais vide (ou sans Event) ne doit pas écraser en base
+	// l'enregistrement complet écrit par un cycle antérieur (upsert ON CONFLICT).
+	await query("DELETE FROM certfr_misp_event WHERE uuid = ANY($1::text[])", [uuids]);
+	const rComplet = ctxPour({});
+	await collector.run(rComplet.ctx);
+	const cible = rComplet.appeles[0]!;
+	const avant = await query<{ n: number }>(
+		"SELECT attribute_count::int AS n FROM certfr_misp_event WHERE uuid = $1", [cible],
+	);
+	assert.ok((avant.rows[0]?.n ?? 0) > 0, "premier cycle : enregistrement complet");
+	// Curseur inconnu → repart au début ; le corps de `cible` est malformé, celui
+	// de l'autre événement reste valide pour que le run ait un corpus non vide.
+	// {foo: 1} et {Event: {foo: 1}} ont un objet non vide mais aucun Attribute/
+	// Object exploitable ni uuid porté : sans garde stricte, le corpus retombe
+	// sur le manifeste et l'upsert écrase l'enregistrement complet par 0 attribut.
+	const corpsMalformes: Array<[string, unknown]> = [
+		["corps vide", {}],
+		["corps hors Event", { foo: 1 }],
+		["Event vide", { Event: {} }],
+		["Event sans Attribute/Object ni uuid", { Event: { foo: 1 } }],
+		["Event avec Attribute mais uuid incohérent", {
+			Event: {
+				uuid: "00000000-0000-4000-8000-000000000099", date: "2026-11-14",
+				info: "Événement", Tag: [{ name: "tlp:clear" }],
+				Attribute: [{ type: "domain", value: "piege.example.test" }],
+			},
+		}],
+	];
+	for (const [nom, corpsMalforme] of corpsMalformes) {
+		const rMal = ctxPour({ lastUuid: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
+		const fetchOriginal = rMal.ctx.fetchJson;
+		rMal.ctx.fetchJson = async <T>(url: string) => {
+			if (url.split("/").pop()?.replace(/\.json$/, "") === cible) return corpsMalforme as T;
+			return fetchOriginal<T>(url);
+		};
+		const resultatMal = await collector.run(rMal.ctx);
+		assert.ok((resultatMal.cursor?.unreadable ?? 0) >= 1, `${nom} : traité comme illisible`);
+		const apres = await query<{ n: number }>(
+			"SELECT attribute_count::int AS n FROM certfr_misp_event WHERE uuid = $1", [cible],
+		);
+		assert.equal(apres.rows[0]?.n, avant.rows[0]?.n, `${nom} : n'écrase pas l'enregistrement complet`);
+	}
+
+	// Curseur hérité (ancien format sans lastUuid) ou UUID disparu : repart au début, sans planter.
+	const rLegacy = ctxPour({ lastRun: "2026-11-21T00:00:00.000Z", admitted: 9 });
+	await collector.run(rLegacy.ctx);
+	assert.deepEqual(rLegacy.appeles, [uuids[4], uuids[3]]);
+	const rUuidAbsent = ctxPour({ lastUuid: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
+	await collector.run(rUuidAbsent.ctx);
+	assert.deepEqual(rUuidAbsent.appeles, [uuids[4], uuids[3]]);
+});
+
 test("corrélation : fenêtre temporelle, UUID MISP en preuve, critère de sortie à 0", async () => {
 	const maintenant = new Date("2026-11-22T15:00:00.000Z");
 	const { rows: source } = await query<{ id: string; region: string }>(
