@@ -29,7 +29,10 @@ export function installRelanceSource(app: FastifyInstance): void {
       const parsed = parseBody(EmptyBody, req.body);
       if (!parsed.success) return invalidBody(reply, parsed.error);
       const id = req.params.id;
-      if (!/^\d+$/.test(id)) throw badRequest("identifiant invalide");
+      // Les ids de sources sont textuels : numériques pour le registre
+      // générique, mais aussi `cert_fr`, `cisa_kev`, `hermes_radar_cyber`…
+      // pour les collecteurs dédiés (cf. server.ts, lanceurCollecte).
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) throw badRequest("identifiant invalide");
       const acteur = `humain:${req.user?.email ?? "admin"}`;
       const { rows } = await query<SourceRelance>("SELECT id, enabled, kind, pret_a_collecter FROM source WHERE id=$1", [id]);
       const source = rows[0];
@@ -234,9 +237,12 @@ export default async function (app: FastifyInstance) {
       )) {
         valeur.set(v.sourceId, v);
       }
-    } catch {
+    } catch (e) {
       // Une base sans événements ne doit pas faire tomber l'écran Sources : la
       // valeur reste inconnue, ce qui est exact, plutôt que l'écran vide.
+      // L'erreur est consignée : sinon une panne durable de cette requête est
+      // indiscernable d'une source sans valeur.
+      app.log.error(e, "valeur des sources indisponible : champs de valeur omis");
     }
 
     return r.rows.map((s) => {
@@ -286,11 +292,13 @@ export default async function (app: FastifyInstance) {
   // (quelques centaines de ms) et on sert un court cache pour absorber les
   // chargements concurrents de l'UI.
   let statsCache: { at: number; body: unknown } | null = null
+  // Calcul en cours partagé : sans lui, des requêtes concurrentes à cache
+  // froid/expiré lançaient chacune les six comptages (le cache ne les absorbe
+  // qu'une fois le premier calcul terminé).
+  let statsEnCours: Promise<unknown> | null = null
   const STATS_TTL_MS = 20_000
 
-  app.get("/stats", async () => {
-    if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return statsCache.body
-
+  const calculerStats = async () => {
     const orgs = await query<{ n: number }>("SELECT count(*)::int AS n FROM org")
     const events = await query<{ n: number }>("SELECT count(*)::int AS n FROM event")
     const indicators = await query<{ n: number }>("SELECT count(*)::int AS n FROM indicator")
@@ -319,6 +327,12 @@ export default async function (app: FastifyInstance) {
     }
     statsCache = { at: Date.now(), body }
     return body
+  }
+
+  app.get("/stats", async () => {
+    if (statsCache && Date.now() - statsCache.at < STATS_TTL_MS) return statsCache.body
+    statsEnCours ??= calculerStats().finally(() => { statsEnCours = null })
+    return statsEnCours
   })
 
   /**
