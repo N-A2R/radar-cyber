@@ -1,5 +1,5 @@
-import { ingestQuery } from "../db.js";
-import { consigner, MOTEURS } from "../journal/index.js";
+import { ingestQuery, withIngestTransaction } from "../db.js";
+import { consigner, consignerAvec, MOTEURS } from "../journal/index.js";
 
 type Table = "event" | "indicator" | "collector_run" | "collecte_cycle" | "quarantine_raw";
 
@@ -96,47 +96,56 @@ async function purgerBrutParRegistre(
 
   let total = 0;
   let purgedSources = 0;
+  const purgeLe = new Date().toISOString();
   for (const source of sources) {
-    let purged = 0;
-    while (true) {
-      const { rowCount } = await ingestQuery(
-        `WITH cible AS (
-           SELECT q.id
-             FROM quarantine_raw q
-             JOIN registre_traitement r ON r.source_id = q.source_id
-            WHERE q.source_id = $1
-              AND q.collected_at < now() - (r.duree_jours || ' days')::interval
-            LIMIT ${BATCH}
-         )
-         DELETE FROM quarantine_raw q USING cible c WHERE q.id = c.id`,
-        [source.source_id],
+    // Suppression et trace dans la même transaction : si le journal refuse la
+    // trace, les lignes reviennent (rollback) au lieu de disparaître en silence.
+    const purged = await withIngestTransaction(async (client) => {
+      let nPurgees = 0;
+      while (true) {
+        const { rowCount } = await client.query(
+          `WITH cible AS (
+             SELECT q.id
+               FROM quarantine_raw q
+               JOIN registre_traitement r ON r.source_id = q.source_id
+              WHERE q.source_id = $1
+                AND q.collected_at < now() - (r.duree_jours || ' days')::interval
+              LIMIT ${BATCH}
+           )
+           DELETE FROM quarantine_raw q USING cible c WHERE q.id = c.id`,
+          [source.source_id],
+        );
+        const n = rowCount ?? 0;
+        nPurgees += n;
+        if (n < BATCH) break;
+      }
+      if (nPurgees === 0) return 0;
+      const trace = await consignerAvec(
+        (sql, params) => client.query(sql, params ? [...params] : undefined),
+        {
+          kind: "event.purge",
+          subject: source.source_id,
+          summary: `purge du brut : ${nPurgees} ligne(s) de ${source.source_id} au-delà de ${source.duree_jours} j — purge du ${purgeLe}`,
+          actor: "moteur:retention@1",
+          payload: {
+            table: "quarantine_raw",
+            sourceId: source.source_id,
+            purged: nPurgees,
+            dureeJours: source.duree_jours,
+            purgeLe,
+          },
+          validAt: purgeLe,
+        },
       );
-      const n = rowCount ?? 0;
-      purged += n;
-      if (n < BATCH) break;
-    }
+      if (!trace.ok) {
+        throw new Error(`journal : purge du brut ${source.source_id} non consignée (${trace.error ?? "erreur inconnue"})`);
+      }
+      return nPurgees;
+    });
     if (purged === 0) continue;
     total += purged;
     purgedSources++;
-    const purgeLe = new Date().toISOString();
     log(`quarantine_raw ${source.source_id} : ${purged} ligne(s) purgée(s) (${source.duree_jours} j)`);
-    const trace = await consigner({
-      kind: "event.purge",
-      subject: source.source_id,
-      summary: `purge du brut : ${purged} ligne(s) de ${source.source_id} au-delà de ${source.duree_jours} j — purge du ${purgeLe}`,
-      actor: "moteur:retention@1",
-      payload: {
-        table: "quarantine_raw",
-        sourceId: source.source_id,
-        purged,
-        dureeJours: source.duree_jours,
-        purgeLe,
-      },
-      validAt: purgeLe,
-    });
-    if (!trace.ok) {
-      log(`journal : purge du brut ${source.source_id} non consignée (${trace.error ?? "erreur inconnue"})`);
-    }
   }
   return { rows: total, sources: purgedSources };
 }
