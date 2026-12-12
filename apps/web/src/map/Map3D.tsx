@@ -338,7 +338,6 @@ export default function Map3D(props: Map3DProps) {
     let popup: maplibregl.Popup | null = null
     let pulseRaf = 0
     let pulsing = false
-    let pulseFrame = 0
     let liveLayer: LiveAttackLayer | null = null
     let liveRaf = 0
     let liveCloseFeed: (() => void) | null = null
@@ -390,12 +389,13 @@ export default function Map3D(props: Map3DProps) {
       pulsing = true
       const step = () => {
         if (disposed || !pulsing) return
-        pulseFrame += 0.06
         const current = map
         if (current?.getLayer('hot')) {
+          // Phase from wall clock (0.06/frame @60Hz = 3.6 rad/s): same speed at 60/120Hz.
+          const sine = Math.sin(performance.now() * 0.0036)
           try {
-            current.setPaintProperty('hot', 'circle-radius', 12 + Math.sin(pulseFrame) * 4)
-            current.setPaintProperty('hot', 'circle-opacity', 0.16 + (Math.sin(pulseFrame) + 1) * 0.06)
+            current.setPaintProperty('hot', 'circle-radius', 12 + sine * 4)
+            current.setPaintProperty('hot', 'circle-opacity', 0.16 + (sine + 1) * 0.06)
           } catch { /* style pas encore prêt */ }
         }
         pulseRaf = requestAnimationFrame(step)
