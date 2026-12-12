@@ -46,6 +46,7 @@ import { instruireDemandesDroitReponse } from "./domain/rectification-delais.js"
 import exportMispRoute from "./routes/export-misp.js";
 import { serialiseurErreurAcces, serialiseurRequeteAcces } from "./middleware/auth.js";
 import { clientKey } from "./middleware/rate-limit.js";
+import { executerArretBorne } from "./shutdown.js";
 
 
 const port = Number(process.env.PORT ?? 8080);
@@ -132,14 +133,61 @@ if (existsSync(webDist)) {
 } else {
   app.log.warn(`front statique absent (${webDist}) : pnpm -F @radar/web build`);
 }
+/**
+ * Garde de ré-entrance unique, partagée par le cycle planifié, les ticks et
+ * la relance manuelle : sans elle, chaque tick lançait un nouveau balayage
+ * par-dessus le précédent (runGenericSources dépasse la minute), et les runs
+ * empilés saturaient la base jusqu'à rendre l'API muette. La relance
+ * manuelle d'une source dédiée prend la clé `collecte:<id>`, la même que
+ * celle acquise par le cycle planifié dans `runCollectors`. Une fois
+ * l'arrêt engagé, `guarded` ne démarre plus aucun passage.
+ */
+const inFlight = new Set<string>();
+let fermetureEnCours = false;
+async function guarded(name: string, fn: () => Promise<void>): Promise<boolean> {
+  if (fermetureEnCours) return false;
+  if (inFlight.has(name)) {
+    app.log.debug(`${name} : passage précédent encore en cours, on saute ce tick`);
+    return false;
+  }
+  inFlight.add(name);
+  const started = Date.now();
+  try {
+    await fn();
+  } catch (e) {
+    app.log.error(e);
+  } finally {
+    inFlight.delete(name);
+    app.log.info(`${name} : ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  }
+  return true;
+}
+/** Tous les intervalles du processus, pour les arrêter avant `app.close()`. */
+const intervalles: NodeJS.Timeout[] = [];
+function planifierTick(fn: () => void, ms: number): NodeJS.Timeout {
+  const t = setInterval(fn, ms);
+  intervalles.push(t);
+  return t;
+}
 /** Relance manuelle d'une source : le bouton « relancer » du registre. Le
  *  handler HTTP vit dans `routes/sources.ts` pour être couvert par la matrice
- *  RBAC et par le test de couverture ; seule l'exécution est propre au serveur. */
-const relancesEnCours = new Set<string>();
+ *  RBAC et par le test de couverture ; seule l'exécution est propre au serveur.
+ *  Même garde que le cycle planifié : source déjà en cours = refus (false),
+ *  jamais de collecte concurrente sur la même source (curseur écrasé). */
 const lanceurCollecte: LanceurCollecte = (id, source) => {
-  if (relancesEnCours.has(id)) return false;
   const journal = (m: string) => app.log.info(m);
   const dedie = collectors.find((c) => c.id === id);
+  const cle = dedie
+    ? `collecte:${id}`
+    : id === "hermes_radar_cyber"
+      ? "hermes"
+      : source.kind === "quarantine"
+        ? "quarantaine"
+        : "cycle de collecte";
+  if (fermetureEnCours || inFlight.has(cle)) {
+    app.log.warn(`relance ${id} refusée : collecte déjà en cours (${cle})`);
+    return false;
+  }
   const tache = dedie
     ? () => runCollectors({ onlyId: id, force: true })
     : id === "hermes_radar_cyber"
@@ -147,12 +195,7 @@ const lanceurCollecte: LanceurCollecte = (id, source) => {
       : source.kind === "quarantine"
         ? () => runQuarantineCollector(journal)
         : () => runGenericSources(journal, { sourceIds: [id], force: true });
-  relancesEnCours.add(id);
-  void tache().catch((e: unknown) => {
-    app.log.error(e);
-  }).finally(() => {
-    relancesEnCours.delete(id);
-  });
+  void guarded(cle, tache);
   return true;
 };
 app.decorate("lanceurCollecte", lanceurCollecte);
@@ -209,6 +252,19 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 	const resultat = await executerPlan(plan, async (etape) => {
 		const c = etape.collecteur;
 		const cursor = etape.curseur;
+		const cleSource = `collecte:${c.id}`;
+		// Relance manuelle (onlyId) : la garde est déjà détenue par
+		// lanceurCollecte ; le cycle planifié acquiert la même clé par source,
+		// pour qu'une relance pendant le cycle soit refusée/sautée, jamais
+		// concurrente sur la même source.
+		const gardeAcquiseIci = options?.onlyId !== c.id;
+		if (gardeAcquiseIci) {
+			if (fermetureEnCours || inFlight.has(cleSource)) {
+				app.log.warn(`collecteur ${c.id} : étape sautée, collecte déjà en cours ou arrêt en cours`);
+				return;
+			}
+			inFlight.add(cleSource);
+		}
 		let itemsIn = 0;
 		let itemsNew = 0;
 		let langueSkipped = 0;
@@ -304,6 +360,8 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 			} else {
 				await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, now(), 'error', $2, $3, $4)", [c.id, itemsIn, itemsNew, err]).catch(() => {});
 			}
+		} finally {
+			if (gardeAcquiseIci) inFlight.delete(cleSource);
 		}
 	}, { log: (m) => app.log.info(m) });
 
@@ -318,24 +376,6 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
  * par-dessus le précédent (runGenericSources dépasse la minute), et les runs
  * empilés saturaient la base jusqu'à rendre l'API muette.
  */
-const inFlight = new Set<string>();
-async function guarded(name: string, fn: () => Promise<void>): Promise<void> {
-	if (inFlight.has(name)) {
-		app.log.debug(`${name} : passage précédent encore en cours, on saute ce tick`);
-		return;
-	}
-	inFlight.add(name);
-	const started = Date.now();
-	try {
-		await fn();
-	} catch (e) {
-		app.log.error(e);
-	} finally {
-		inFlight.delete(name);
-		app.log.info(`${name} : ${((Date.now() - started) / 1000).toFixed(1)} s`);
-	}
-}
-
 const log = (m: string) => app.log.info(m);
 
 /**
@@ -385,13 +425,16 @@ function messageErreur(reason: unknown): string {
 /** RADAR_COLLECT=0/false/no : API seule, sans boucle de collecte (dev, UI, déploiement séparé). */
 const COLLECT = !["0", "false", "no", ""].includes(process.env.RADAR_COLLECT ?? "");
 
+/** Stop du flux live, conservé pour l'arrêt propre (sinon jamais arrêté). */
+let arreterLive: (() => void) | undefined;
+
 if (COLLECT) {
 	// Un premier passage au démarrage, puis un tick régulier par tâche.
 	// Collecteurs dédiés et génériques forment un seul cycle mesuré.
 	void guarded("cycle de collecte", executerCycleCollecte);
 	// Fast lane: opted-in Nouvelle-Aquitaine sources, polled independently of
 	// the 60-second cycle. The DB trigger records publication-to-record latency.
-	startLiveStream(log);
+	arreterLive = startLiveStream(log);
 	void guarded("corrélation", correler);
 	void guarded("hermes", () => runHermesCollector(log));
 	void guarded("forums", () => runForumCycle(log));
@@ -435,7 +478,7 @@ if (COLLECT) {
 		}
 	};
 
-	setInterval(() => {
+	planifierTick(() => {
 		void guarded("cycle de collecte", executerCycleCollecte);
 		void guarded("corrélation", correler);
 		void guarded("détection", detect);
@@ -457,13 +500,13 @@ if (COLLECT) {
 	}, TICK_MS);
 
 	// Quarantaine : poll 1/30 min max (ToS ransomware.live), donc tick dédié.
-	setInterval(() => {
+	planifierTick(() => {
 		void guarded("quarantaine", () => runQuarantineCollector(log));
 		// Promotion automatique des faits qui matchent une organisation.
 		void guarded("promotion quarantaine", () => promoteMatches().then(() => undefined));
 	}, QUARANTINE_MS);
 
-	setInterval(() => {
+	planifierTick(() => {
 		void guarded("hermes", () => runHermesCollector(log));
 		void guarded("rétention", async () => {
 			const r = await runRetention(log);
@@ -476,7 +519,7 @@ if (COLLECT) {
 	if (isDeliveryConfigured(deliveryCfg)) {
 		const deliver = () => void guarded("diffusion alertes", () => deliverPendingAlerts(log).then(() => undefined));
 		deliver();
-		setInterval(deliver, ALERT_DELIVERY_MS);
+		planifierTick(deliver, ALERT_DELIVERY_MS);
 	}
 }
 
@@ -495,7 +538,7 @@ async function appliquerFatigueAlerte(): Promise<void> {
   );
 }
 void guarded("fatigue alerte", appliquerFatigueAlerte);
-setInterval(() => {
+planifierTick(() => {
   void guarded("fatigue alerte", appliquerFatigueAlerte);
 }, ALERT_FATIGUE_MS);
 
@@ -510,7 +553,7 @@ async function mesurerOrgsLiees(): Promise<void> {
   log("organisations reliées : relevé du jour enregistré");
 }
 void guarded("mesure organisations reliées", mesurerOrgsLiees);
-setInterval(() => {
+planifierTick(() => {
   void guarded("mesure organisations reliées", mesurerOrgsLiees);
 }, MESURE_ORGS_LIEES_MS);
 
@@ -526,7 +569,7 @@ async function mesurerKpiCouverture(): Promise<void> {
   log(`kpi couverture : ${releve.rows.length} indicateur(s) relevé(s)`);
 }
 void guarded("mesure kpi couverture", mesurerKpiCouverture);
-setInterval(() => {
+planifierTick(() => {
   void guarded("mesure kpi couverture", mesurerKpiCouverture);
 }, MESURE_KPI_COUVERTURE_MS);
 
@@ -580,12 +623,12 @@ async function ancrerJournal(): Promise<void> {
 }
 if (process.env.RADAR_ANCRAGE_JOURNAL !== "0") {
 	void guarded("ancrage journal", ancrerJournal);
-	setInterval(() => {
+	planifierTick(() => {
 		void guarded("ancrage journal", ancrerJournal);
 	}, ANCRAGE_JOURNAL_MS);
 }
 
-setInterval(() => void guarded("orientation collectivités", verifierOrientation), ORIENTATION_TICK_MS);
+planifierTick(() => void guarded("orientation collectivités", verifierOrientation), ORIENTATION_TICK_MS);
 
 /**
  * Droit de réponse : instruction puis clôture dans le délai d'un mois.
@@ -605,25 +648,59 @@ async function instruireDroitReponse() {
   }
 }
 void guarded("droit de réponse", instruireDroitReponse);
-setInterval(() => void guarded("droit de réponse", instruireDroitReponse), DROIT_REPONSE_TICK_MS);
+planifierTick(() => void guarded("droit de réponse", instruireDroitReponse), DROIT_REPONSE_TICK_MS);
+
+/** Entier fini > 0 exigé : une valeur négative ferait sauter toute la fermeture gracieuse. */
+const delaiEnv = Number(process.env.RADAR_SHUTDOWN_TIMEOUT_MS ?? 10_000);
+const DELAI_FERMETURE_POOLS_MS = Number.isInteger(delaiEnv) && delaiEnv > 0 ? delaiEnv : 10_000;
+let promesseArret: Promise<void> | undefined;
+/**
+ * Arrêt propre unique (signal ou erreur non interceptée) : aucun tick ne
+ * démarre après fermeture (`fermetureEnCours` + intervalles coupés), le
+ * flux live est arrêté avant `app.close()`, et l'attente de `closePools()`
+ * est bornée par un timeout explicite avant `process.exit`.
+ */
+function arreterProprement(code: number): Promise<void> {
+	if (promesseArret) return promesseArret;
+	promesseArret = (async () => {
+		fermetureEnCours = true;
+		for (const t of intervalles) clearInterval(t);
+		intervalles.length = 0;
+		try {
+			arreterLive?.();
+		} catch (e) {
+			app.log.error(e);
+		}
+		arreterLive = undefined;
+		await executerArretBorne(code, {
+			delaiMs: DELAI_FERMETURE_POOLS_MS,
+			fermerApp: () => app.close(),
+			fermerPools: () => closePools(),
+			sortir: (c) => process.exit(c),
+			erreurApp: (e) => app.log.error(e),
+			erreurPools: (e) => app.log.warn(`fermeture des pools interrompue : ${messageErreur(e)}`),
+		});
+	})();
+	return promesseArret;
+}
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.once(signal, () => {
 		app.log.info(`${signal} reçu : arrêt propre`);
-		void app.close().finally(() => closePools().finally(() => process.exit(0)));
+		void arreterProprement(0);
 	});
 }
 
 /** Arrêt propre sur erreur non interceptée : ferme les pools avant de quitter. */
 process.on("uncaughtException", (error: Error) => {
 	app.log.error({ err: error }, "uncaughtException : arrêt d'urgence");
-	void closePools().finally(() => process.exit(1));
+	void arreterProprement(1);
 });
 
 process.on("unhandledRejection", (reason: unknown) => {
 	const err = reason instanceof Error ? reason : new Error(String(reason));
 	app.log.error({ err }, "unhandledRejection : arrêt d'urgence");
-	void closePools().finally(() => process.exit(1));
+	void arreterProprement(1);
 });
 
 // Écoute locale par défaut : l'API n'a pas à être visible depuis le réseau
