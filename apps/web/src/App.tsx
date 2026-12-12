@@ -106,7 +106,7 @@ export function pageVisible(): boolean {
 
 /** Vue, panneau, onglet et fiche ouverte = navigation ; le reste = filtrage. */
 function urlKey(state: AppUrlState): string {
-  return `${state.view}\u0000${state.mapPanel}\u0000${state.actionTab}\u0000${state.sourcesTab}\u0000${state.journalTab}\u0000${state.org ?? ""}`;
+  return `${state.view}\u0000${state.mapPanel}\u0000${state.actionTab}\u0000${state.sourcesTab}\u0000${state.journalTab}\u0000${state.org ?? ""}\u0000${state.event ?? ""}`;
 }
 
 type AppExportInput = {
@@ -298,11 +298,15 @@ export default function App() {
   const orgsRef = useRef<Org[]>([]);
   const mainRef = useRef<HTMLElement | null>(null);
   const urlKeyRef = useRef<string | null>(null);
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
+  const selectedEventId = urlState.event;
   const sheetOrgId = urlState.org;
   const setSheetOrgId = useCallback((id: number | null) => {
-    setUrlState((prev) => (prev.org === id ? prev : { ...prev, org: id }));
+    setUrlState((prev) =>
+      prev.org === id && prev.event === null ? prev : { ...prev, org: id, event: null });
+  }, []);
+  const closeInspector = useCallback(() => {
+    setUrlState((prev) =>
+      prev.org === null && prev.event === null ? prev : { ...prev, org: null, event: null });
   }, []);
   const [connected, setConnected] = useState(false);
   // Le fond par défaut est le plan sombre : l'imagerie satellite est superbe
@@ -790,10 +794,9 @@ export default function App() {
   const openOrgSheet = useCallback((id: number) => setSheetOrgId(id), [setSheetOrgId]);
 
   const openEventInspector = useCallback((id: string) => {
-    setSelectedEventId(id);
-    setSelectedOrgId(null);
-    setSheetOrgId(null);
-  }, [setSheetOrgId]);
+    setUrlState((prev) =>
+      prev.event === id && prev.org === null ? prev : { ...prev, event: id, org: null });
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -943,8 +946,7 @@ export default function App() {
   }, []);
   useEffect(() => () => affectedController.current?.abort(), []);
 
-  const inspectorOpen =
-    selectedEventId !== null || selectedOrgId !== null || sheetOrgId !== null;
+  const inspectorOpen = selectedEventId !== null || sheetOrgId !== null;
 
   // Le fil n'est utile qu'à la Carte. Ailleurs, chaque destination garde
   // toute la largeur : pas de colonne permanente qui parasite la lecture.
@@ -1117,10 +1119,7 @@ export default function App() {
                 family={family}
                 onFamily={setFamily}
                 selectedEventId={selectedEventId}
-                onSelectEvent={(id) => {
-                  setSelectedEventId(id);
-                  setSelectedOrgId(null);
-                }}
+                onSelectEvent={openEventInspector}
                 loading={loading}
                 error={null}
                 onRetry={recharger}
@@ -1231,17 +1230,13 @@ export default function App() {
           <section className="shell__inspect">
             <Suspense fallback={<ViewSkeleton />}>
             {sheetOrgId !== null ? (
-              <OrgSheet orgId={sheetOrgId} onClose={() => setSheetOrgId(null)} mock={MOCK_MODE} />
+              <OrgSheet orgId={sheetOrgId} onClose={closeInspector} mock={MOCK_MODE} />
             ) : (
               <Inspector
                 eventId={selectedEventId}
-                orgId={selectedOrgId}
+                orgId={null}
                 onOpenOrg={openOrgSheet}
-                onClose={() => {
-                  setSelectedEventId(null);
-                  setSelectedOrgId(null);
-                  setSheetOrgId(null);
-                }}
+                onClose={closeInspector}
               />
             )}
             </Suspense>
