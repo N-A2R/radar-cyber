@@ -18,7 +18,7 @@ import {
 import { query } from "../db.js";
 import { notFound } from "../errors.js";
 
-const Params = z.object({ id: z.coerce.number().int().positive() });
+const Params = z.object({ id: z.coerce.number().int().positive().max(2147483647) });
 
 const SIGNALS_SQL = `
   SELECT coalesce(a.ambient_events, 0)::int AS ambient_events,
@@ -36,7 +36,7 @@ const SIGNALS_SQL = `
       SELECT count(*)::int AS ambient_events,
              count(DISTINCT e.source_id)::int AS ambient_sources,
              coalesce(max(e.severity), 0)::int AS max_severity,
-             max(greatest(0, date_part('day', $2::date - COALESCE(e.observed_at, e.collected_at))))::int AS days_ago
+             min(greatest(0, date_part('day', $2::date - COALESCE(e.observed_at, e.collected_at))))::int AS days_ago
         FROM event e
        WHERE e.org_id = o.id
          AND e.assertion_type <> 'third_party_claim'
