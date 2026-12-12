@@ -183,11 +183,11 @@ La diffusion tourne sur un tick dédié (`RADAR_ALERT_DELIVERY_TICK_MS`,
 défaut 120 000 ms, `apps/api/src/server.ts:59`). Une alerte n'existe que si la
 détection en a créé une à partir des événements collectés : configurer le
 canal ne fabrique pas d'alerte. Preuve de livraison, colonnes écrites par
-`alert-delivery.ts:39-40,256-262` :
+`alert-delivery.ts:39-41,256-262` :
 
 ```bash
 psql "$DATABASE_URL" -At -c \
-  "SELECT id, webhook_delivered_at, telegram_delivered_at FROM alert ORDER BY id DESC LIMIT 5;"
+  "SELECT id, webhook_delivered_at, telegram_delivered_at, email_delivered_at FROM alert ORDER BY id DESC LIMIT 5;"
 ```
 
 « Alerte livrée » = au moins une colonne `*_delivered_at` non nulle pour le
