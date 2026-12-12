@@ -416,6 +416,18 @@ export type JetonObtenu = {
 
 export type FournisseurJeton = (racineSha256: string) => Promise<JetonObtenu>;
 
+/** Réponse TSA en erreur HTTP : statut conservé, retryable seulement sur 429/5xx. */
+export class ErreurStatutTsa extends Error {
+	readonly statut: number;
+	readonly retryable: boolean;
+	constructor(statut: number) {
+		super(`TSA : statut HTTP ${statut}`);
+		this.name = "ErreurStatutTsa";
+		this.statut = statut;
+		this.retryable = statut === 429 || (statut >= 500 && statut <= 599);
+	}
+}
+
 /** Fournisseur réel : nonce aléatoire, vérification complète, retry borné. */
 export function fournisseurRfc3161(options: {
 	url?: string;
@@ -432,7 +444,14 @@ export function fournisseurRfc3161(options: {
 	return async (racineSha256) => {
 		const url = options.url ?? process.env.RADAR_TSA_URL ?? "https://freetsa.org/tsr";
 		const empreinte = empreinteRacine(racineSha256);
-		const tentatives = Math.min(5, Math.max(1, Math.floor(options.tentatives ?? 3)));
+		const delaiPositif = (valeur: number | undefined, defaut: number, plafond: number) =>
+			valeur !== undefined && Number.isFinite(valeur) && valeur > 0 ? Math.min(valeur, plafond) : defaut;
+		const timeoutMs = delaiPositif(options.timeoutMs, 15000, 60000);
+		const delaiBaseMs = delaiPositif(options.delaiBaseMs, 250, 30000);
+		const brutTentatives = options.tentatives ?? 3;
+		const tentatives = Number.isFinite(brutTentatives)
+			? Math.min(5, Math.max(1, Math.floor(brutTentatives)))
+			: 3;
 		const attente = options.attente ?? ((ms: number) => {
 			const { promise, resolve } = Promise.withResolvers<void>();
 			setTimeout(resolve, ms);
@@ -447,8 +466,12 @@ export function fournisseurRfc3161(options: {
 					method: "POST",
 					headers: { "Content-Type": "application/timestamp-query" },
 					body: requeteTimestamp(empreinte, nonce),
-					signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
+					signal: AbortSignal.timeout(timeoutMs),
 				});
+				if (!reponse.ok) {
+					try { await reponse.body?.cancel(); } catch { /* corps d'erreur non consommé */ }
+					throw new ErreurStatutTsa(reponse.status);
+				}
 				const jeton = extraireJeton(await readBoundedBody(reponse, MAX_TSA_RESPONSE_BYTES)).toString("base64");
 				const verifie = verifierJeton(jeton, empreinte, {
 					nonceAttendu: nonce,
@@ -467,12 +490,15 @@ export function fournisseurRfc3161(options: {
 			} catch (erreur) {
 				dernierErreur = erreur;
 				if (tentative === tentatives) break;
-				const delai = (options.delaiBaseMs ?? 250) * 2 ** (tentative - 1);
+				if (erreur instanceof ErreurStatutTsa && !erreur.retryable) break;
+				const delai = delaiBaseMs * 2 ** (tentative - 1);
 				const jitter = Math.floor(alea() * delai * 0.2);
 				await attente(delai + jitter);
 			}
 		}
-		const motif = dernierErreur instanceof Error ? dernierErreur.message : String(dernierErreur);
-		throw new Error(`TSA ${url} : échec après ${tentatives} tentatives — ${motif}`);
+		const motif = dernierErreur instanceof Error
+			? dernierErreur.message
+			: dernierErreur === undefined ? "aucune tentative exécutée" : String(dernierErreur);
+		throw new Error(`TSA ${url} : échec après ${tentatives} tentatives — ${motif}`, { cause: dernierErreur });
 	};
 }

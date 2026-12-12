@@ -19,7 +19,10 @@ export const DELAI_CLOTURE_JOURS = 29;
 
 /** Délai effectif, réglable par `RADAR_DROIT_REPONSE_DELAI_JOURS`, jamais > 29. */
 export function delaiClotureJours(): number {
-	const brut = Number(process.env.RADAR_DROIT_REPONSE_DELAI_JOURS ?? DELAI_CLOTURE_JOURS);
+	// Variable présente mais vide (`.env`) : Number("") vaut 0, clampé à 1 jour
+	// — on retombe sur le défaut au lieu de clore au premier jour.
+	const env = process.env.RADAR_DROIT_REPONSE_DELAI_JOURS?.trim();
+	const brut = env ? Number(env) : DELAI_CLOTURE_JOURS;
 	if (!Number.isFinite(brut)) return DELAI_CLOTURE_JOURS;
 	return Math.min(Math.max(Math.trunc(brut), 1), DELAI_CLOTURE_JOURS);
 }

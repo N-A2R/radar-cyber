@@ -10,14 +10,52 @@ import "@astryxdesign/theme-stone/theme.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { InternationalizationProvider } from "@astryxdesign/core";
 import frFR from "@astryxdesign/core/locales/fr-FR.generated.js";
+import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
 
-createRoot(document.getElementById("root")!).render(
-  <InternationalizationProvider locale="fr-FR" messages={{ "fr-FR": frFR }}>
-    <App />
-  </InternationalizationProvider>,
+// Filet racine, placé HORS InternationalizationProvider : le provider (ou
+// ses locales) peut être la source du crash, il ne doit pas envelopper le
+// filet. Fallback en HTML brut, sans dépendance Astryx/i18n.
+class RootBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: { componentStack?: string | null }): void {
+    console.error("[racine] échec de rendu attrapé par RootBoundary", error, info?.componentStack ?? "");
+  }
+
+  render(): ReactNode {
+    if (this.state.error) {
+      return (
+        <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem", maxWidth: "36rem" }}>
+          <h1>Le radar n'a pas pu démarrer</h1>
+          <p>{this.state.error.message || String(this.state.error)}</p>
+          <button type="button" onClick={() => window.location.reload()}>Recharger</button>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const racine = document.getElementById("root");
+if (!racine) {
+  throw new Error('#root introuvable dans le document : index.html doit contenir un élément id="root".');
+}
+
+// StrictMode volontairement non activé ici : à activer après les correctifs
+// de génération/annulation dans App (double montage en dev → effets dupliqués).
+createRoot(racine).render(
+  <RootBoundary>
+    <InternationalizationProvider locale="fr-FR" messages={{ "fr-FR": frFR }}>
+      <App />
+    </InternationalizationProvider>
+  </RootBoundary>,
 );
 
 /**

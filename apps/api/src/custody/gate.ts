@@ -41,7 +41,7 @@ export const REAL_STATE: Readonly<ProvenanceState> = Object.freeze({
  */
 export const CI_FIXTURE_STATE: Readonly<ProvenanceState> = Object.freeze({
   organisations: 30,
-  sources: 2_757,
+  sources: 2_759,
   events: 340,
 });
 
@@ -116,7 +116,16 @@ export function evaluateProvenanceGate(
   if (artifact.entries.length !== artifact.regionalEvents) reasons.push("ledger-truncated");
 
   let complete = 0;
+  // Le ledger réel compte des sujets distincts : N entrées dupliquant le même
+  // événement complet ne valent pas N événements prouvés.
+  const sujets = new Set<string>();
   for (const entry of artifact.entries) {
+    // Clé normalisée : « feed:x » et « feed:x » (espacé) sont le même sujet.
+    const cleSujet = typeof entry.event?.dedupKey === "string"
+      ? entry.event.dedupKey.trim()
+      : entry.event?.dedupKey;
+    if (sujets.has(cleSujet as string)) reasons.push("duplicate-subject");
+    sujets.add(cleSujet as string);
     if (!sanitized(entry)) reasons.push("unsanitized-ledger");
     const chain = evaluateCustody(entry.event, entry.facts);
     if (chain.complete) {

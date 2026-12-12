@@ -24,11 +24,21 @@ export const ARBITRATION_CONFIDENCE_THRESHOLD = 0.9;
 
 export type OrgCandidate = { id: number; name: string };
 
-type DecisionAnswer = { choice: unknown; confidence: unknown };
+type DecisionAnswer = { choice: string; confidence: number };
+
+/** Choix admissibles : un candidat `org_<id>` ou le refus explicite `aucune`. */
+const CHOICE_PATTERN = /^(?:org_\d+|aucune)$/;
 
 function isDecisionAnswer(value: unknown): value is DecisionAnswer {
 	if (typeof value !== "object" || value === null) return false;
-	return "choice" in value && "confidence" in value;
+	if (!("choice" in value) || !("confidence" in value)) return false;
+	const { choice, confidence } = value;
+	return (
+		typeof choice === "string" &&
+		CHOICE_PATTERN.test(choice) &&
+		typeof confidence === "number" &&
+		Number.isFinite(confidence)
+	);
 }
 
 /** Extrait le choix sans faire confiance à la forme de la réponse. */
@@ -47,8 +57,8 @@ function readNoul(payload: unknown, question: string): number | null {
 	if (typeof answers !== "object" || answers === null || !(question in answers)) return null;
 	const answer = (answers as Record<string, unknown>)[question];
 	if (typeof answer !== "object" || answer === null || !("noul" in answer)) return null;
-	const value = Number((answer as { noul: unknown }).noul);
-	return Number.isFinite(value) ? value : null;
+	const value = answer.noul;
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /** Au-dessus, le modèle affirme ; en dessous de 1 − ce seuil, il nie. */
@@ -128,18 +138,22 @@ async function choisirOrganisationDetaille(
 	);
 	const answer = payload === null ? null : readChoice(payload);
 	if (!answer) return { verdict: "indisponible", orgId: null };
-	const confidence = Number(answer.confidence);
-	if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+	const confidence = answer.confidence;
+	if (confidence < 0 || confidence > 1) {
 		return { verdict: "indisponible", orgId: null };
 	}
-	if (confidence < ARBITRATION_CONFIDENCE_THRESHOLD) return { verdict: "indecis", orgId: null };
-	const choice = String(answer.choice ?? "");
-	if (choice === "aucune") return { verdict: "non", orgId: null };
-	if (!choice.startsWith("org_")) return { verdict: "indisponible", orgId: null };
+	// Le choix est validé avant le seuil : un choix invalide ou hors
+	// candidats est une panne (`indisponible`), jamais un simple `indecis`.
+	const choice = answer.choice;
+	if (choice === "aucune") {
+		if (confidence < ARBITRATION_CONFIDENCE_THRESHOLD) return { verdict: "indecis", orgId: null };
+		return { verdict: "non", orgId: null };
+	}
 	const id = Number(choice.slice(4));
 	if (!Number.isInteger(id) || !candidates.some((candidate) => candidate.id === id)) {
 		return { verdict: "indisponible", orgId: null };
 	}
+	if (confidence < ARBITRATION_CONFIDENCE_THRESHOLD) return { verdict: "indecis", orgId: null };
 	return { verdict: "oui", orgId: id };
 }
 

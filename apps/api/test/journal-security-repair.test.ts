@@ -140,4 +140,7 @@ test("les préfixes de formule CSV sont neutralisés", () => {
 	assert.equal(celluleCsv("texte"), "texte");
 	assert.equal(celluleCsv('=a,"b"'), `"'=a,""b"""`);
 	assert.equal(celluleCsv(null), "");
+	assert.equal(celluleCsv("=cmd|calc"), "'=cmd|calc", "formule avec pipe neutralisée");
+	assert.equal(celluleCsv("a;=cmd"), '"a;=cmd"', "séparateur FR cité");
+	assert.equal(celluleCsv("a\t=cmd"), '"a\t=cmd"', "tabulation citée");
 });

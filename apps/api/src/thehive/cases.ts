@@ -168,11 +168,19 @@ export interface CaseCreationResult {
 	errors: Array<{ alertId: number; error: string }>;
 }
 
+/** Borne globale d'une passe : chaque cas est plafonné à 5 s côté client, mais
+ *  jusqu'à `limit` cas s'enchaînent : sans borne, la requête HTTP durerait
+ *  500 × 5 s. Les cas au-delà de l'échéance sont rapportés en échec. */
+export const THEHIVE_CREATION_DEADLINE_MS = 120_000;
+
 /** Create one TheHive case per eligible alert; transport failures stay local. */
 export async function createCases(
 	alerts: readonly TheHiveAlert[],
 	client: TheHiveClient,
+	options: { deadlineMs?: number } = {},
 ): Promise<CaseCreationResult> {
+	const deadlineMs = options.deadlineMs ?? THEHIVE_CREATION_DEADLINE_MS;
+	const startedAt = Date.now();
 	const plan = planCases(alerts);
 	const result: CaseCreationResult = {
 		eligible: plan.cases.length,
@@ -183,6 +191,11 @@ export async function createCases(
 		errors: [],
 	};
 	for (const { alertId, payload } of plan.cases) {
+		if (Date.now() - startedAt > deadlineMs) {
+			result.failed++;
+			result.errors.push({ alertId, error: "thehive: deadline exceeded" });
+			continue;
+		}
 		try {
 			const caseId = await client.createCase(payload);
 			result.created++;
@@ -220,8 +233,9 @@ export function theHiveClient(config: TheHiveConfig): TheHiveClient {
 				signal: AbortSignal.timeout(5000),
 			});
 			if (!response.ok) {
-				const body = await response.text().catch(() => "");
-				throw new Error(`thehive HTTP ${response.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
+				// Statut seul : le corps amont est un payload brut qui ne doit pas
+				// être recopié dans result.errors (renvoyé à l'appelant).
+				throw new Error(`thehive HTTP ${response.status}`);
 			}
 			const json = (await response.json()) as { id?: unknown } | null;
 			if (typeof json?.id !== "string" && typeof json?.id !== "number") {

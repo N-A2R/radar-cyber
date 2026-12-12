@@ -65,10 +65,13 @@ export function verifierMois(mois: string): string {
 export function bornesMois(mois: string): [string, string] {
   verifierMois(mois);
   const [annee, numero] = mois.split("-").map(Number) as [number, number];
-  return [
-    new Date(Date.UTC(annee, numero - 1, 1)).toISOString(),
-    new Date(Date.UTC(annee, numero, 1)).toISOString(),
-  ];
+  // Date.UTC mappe 0-99 sur 1900-1999 : 0024 deviendrait 1924.
+  const debut = new Date(0);
+  debut.setUTCFullYear(annee, numero - 1, 1);
+  debut.setUTCHours(0, 0, 0, 0);
+  const fin = new Date(debut);
+  fin.setUTCMonth(debut.getUTCMonth() + 1);
+  return [debut.toISOString(), fin.toISOString()];
 }
 
 export function celluleCsv(valeur: string | number | null | undefined): string {
@@ -76,9 +79,11 @@ export function celluleCsv(valeur: string | number | null | undefined): string {
   const texte = String(valeur);
   // Un tableur interprète = + - @ comme une formule : on neutralise avant
   // le calcul du SHA-256 du fichier, pas après.
+  // Même règle que security/csv.ts (F16) : préfixes de formule élargis et
+  // citation du point-virgule / de la tabulation (séparateurs courants).
   const premier = texte.trimStart()[0];
-  const sur = premier !== undefined && "=+-@".includes(premier) ? `'${texte}` : texte;
-  return /[",\r\n]/.test(sur) ? `"${sur.replaceAll('"', '""')}"` : sur;
+  const sur = premier !== undefined && "=+-@|%\t\r".includes(premier) ? `'${texte}` : texte;
+  return /[",\r\n;\t]/.test(sur) ? `"${sur.replaceAll('"', '""')}"` : sur;
 }
 
 export function moisCourant(): string {

@@ -173,3 +173,40 @@ test("une résolution DNS porte sa période de validité mesurée", async () => 
   assert.equal(link.target, `ip:${IP}`);
   assert.equal(link.validFrom, MARCH);
 });
+
+test("l'ordre des nœuds est déterministe : limit=1 est un préfixe trié de limit=2", async () => {
+  // Entités insérées en ordre inverse de l'ordre attendu : sans ORDER BY id,
+  // le balayage les rendrait dans cet ordre.
+  const centre = `${TAG}-a-centre`;
+  const premier = `${TAG}-b-premier`;
+  const second = `${TAG}-c-second`;
+  const at = "at=2026-03-15T00:00:00Z";
+  try {
+    for (const id of [second, premier, centre]) {
+      await query(
+        `INSERT INTO graph_entity (id, kind, label, valid_from, props)
+         VALUES ($1,'test',$1,'2026-03-01T00:00:00Z','{}')`,
+        [id],
+      );
+    }
+    await query(
+      `INSERT INTO graph_relation (source_id, target_id, type, valid_from)
+       VALUES ($1,$2,'ordre_test','2026-03-12T00:00:00Z'),($1,$3,'ordre_test','2026-03-11T00:00:00Z')`,
+      [centre, premier, second],
+    );
+
+    const un = await get(`/api/graph/temporal?entity=${centre}&${at}&limit=1`);
+    const deux = await get(`/api/graph/temporal?entity=${centre}&${at}&limit=2`);
+    const deuxBis = await get(`/api/graph/temporal?entity=${centre}&${at}&limit=2`);
+
+    const idsUn = un.nodes.map((n) => n.id);
+    const idsDeux = deux.nodes.map((n) => n.id);
+    assert.deepEqual(idsDeux.slice(0, idsUn.length), idsUn, "préfixe identique entre limit=1 et limit=2");
+    assert.deepEqual(idsUn, [...idsUn].sort(), "ids triés (limit=1)");
+    assert.deepEqual(idsDeux, [...idsDeux].sort(), "ids triés (limit=2)");
+    assert.deepEqual(deuxBis.nodes.map((n) => n.id), idsDeux, "ordre stable entre deux appels");
+  } finally {
+    await query("DELETE FROM graph_relation WHERE source_id = $1", [centre]);
+    await query("DELETE FROM graph_entity WHERE id = ANY ($1::text[])", [[centre, premier, second]]);
+  }
+});

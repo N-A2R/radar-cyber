@@ -167,9 +167,13 @@ function providerNames(
 	return [...names].sort();
 }
 
-function providerNamesOf(snapshot: DnsSnapshot, catalogue: readonly DnsProvider[]): string[] {
-	const ns = providerNames(snapshot.ns, catalogue, NS_CATEGORIES);
-	const ptrHosts = Object.values(snapshot.ptr).flat();
+function providerNamesOf(
+	snapshot: DnsSnapshot,
+	catalogue: readonly DnsProvider[],
+	sources: { ns: boolean; ptr: boolean },
+): string[] {
+	const ns = sources.ns ? providerNames(snapshot.ns, catalogue, NS_CATEGORIES) : [];
+	const ptrHosts = sources.ptr ? Object.values(snapshot.ptr).flat() : [];
 	const ptr = providerNames(ptrHosts, catalogue, PTR_CATEGORIES);
 	return [...new Set([...ns, ...ptr])].sort();
 }
@@ -215,8 +219,9 @@ export function diffSnapshots(
 	// Hébergeur : identité (NS + PTR) avant / après. Un simple ajout de NS
 	// secondaire ne suffit pas ; c'est le nom du fournisseur qui doit changer.
 	if (nsComparable || ptrComparable) {
-		const providersBefore = providerNamesOf(before, catalogue);
-		const providersAfter = providerNamesOf(after, catalogue);
+		const sources = { ns: nsComparable, ptr: ptrComparable };
+		const providersBefore = providerNamesOf(before, catalogue, sources);
+		const providersAfter = providerNamesOf(after, catalogue, sources);
 		const providersDiff = diffSets(providersBefore, providersAfter);
 		if (providersDiff.changed) {
 			const appeared = providersDiff.added;
@@ -346,7 +351,7 @@ export async function collectDomain(
 ): Promise<DnsSnapshot> {
 	const errors: string[] = [];
 	const observedAt = (options.now ?? new Date()).toISOString();
-	const ptrLimit = options.ptrLimit ?? 8;
+	const ptrLimit = Math.min(16, Math.max(0, Math.trunc(options.ptrLimit ?? 8)));
 
 	async function query(type: "A" | "AAAA" | "MX" | "NS"): Promise<string[]> {
 		try {

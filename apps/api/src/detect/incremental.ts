@@ -12,7 +12,7 @@
  * pour ne pas être réévalués à chaque passage (borne des non-matchants).
  */
 import { query } from "../db.js";
-import { evaluateEvent, evaluateIndicator, loadCorroborationContext } from "./engine.js";
+import { evaluateEvent, evaluateIndicator, loadCorroborationContext, loadDetectionConfig } from "./engine.js";
 
 const DEFAULT_EVENT_LIMIT = Number(process.env.RADAR_DETECT_EVENT_LIMIT ?? 500);
 const DEFAULT_INDICATOR_LIMIT = Number(process.env.RADAR_DETECT_INDICATOR_LIMIT ?? 1000);
@@ -89,6 +89,7 @@ export async function runDetectionPass(opts?: {
 	if (indicatorCursor === null) indicatorCursor = Math.max(0, (await maxId("indicator")) - catchUp);
 
 	const corroboration = await loadCorroborationContext();
+	const detectionConfig = await loadDetectionConfig();
 	let alerts = 0;
 
 	const fresh = await query<{ id: number }>(
@@ -97,7 +98,7 @@ export async function runDetectionPass(opts?: {
 	);
 	for (const row of fresh.rows) {
 		const id = Number(row.id);
-		alerts += await evaluateEvent(id, { corroboration });
+		alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
 		eventCursor = Math.max(eventCursor ?? 0, id);
 	}
 
@@ -107,7 +108,7 @@ export async function runDetectionPass(opts?: {
 	);
 	for (const row of freshIndicators.rows) {
 		const id = Number(row.id);
-		alerts += await evaluateIndicator(id);
+		alerts += await evaluateIndicator(id, detectionConfig.rules);
 		indicatorCursor = Math.max(indicatorCursor ?? 0, id);
 	}
 
@@ -127,7 +128,7 @@ export async function runDetectionPass(opts?: {
 			const id = Number(row.id);
 			if (lateEvaluated.has(id)) continue;
 			late++;
-			alerts += await evaluateEvent(id, { corroboration });
+			alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
 			lateEvaluated.add(id);
 			// Set conserve l'ordre d'insertion : on oublie les plus anciens.
 			while (lateEvaluated.size > LATE_REMEMBERED) {

@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { query } from "../db.js";
 import { PROOF_SQL, scopeWhere, scopeParams } from "./eligibility.js";
 import { containsPersonalData } from "./redact.js";
@@ -56,7 +56,10 @@ function checkProof(row: ProofRow, record: ParsedWarcRecord | undefined, dir: st
 	if (record.httpStatus !== row.http_status) return "status-mismatch";
 	if (record.body.length !== row.byte_length) return "length-mismatch";
 	if (containsPersonalData(record.body.toString("utf8"))) return "personal-data";
-	if (!resolve(row.warc_file).startsWith(resolve(dir))) return "file-outside-warc-dir";
+	// Comparaison sur chemin relatif : `<dir>-evil/…` partage le préfixe mais
+	// n'est pas dans `<dir>`.
+	const relatif = relative(resolve(dir), resolve(row.warc_file));
+	if (isAbsolute(relatif) || relatif === ".." || relatif.startsWith(`..${sep}`)) return "file-outside-warc-dir";
 	return null;
 }
 

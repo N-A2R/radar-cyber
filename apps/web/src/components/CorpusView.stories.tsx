@@ -22,4 +22,4 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const WithData: Story = {};
-export const Empty: Story = { args: { data: null } };
+export const Empty: Story = { args: { data: null, demo: true } };

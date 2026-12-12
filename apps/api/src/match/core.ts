@@ -190,13 +190,16 @@ function departementsCites(tokens: readonly string[]): ReadonlySet<string> {
  */
 const PAS_ALIAS = 10_000;
 
-function* etapesAliasIndex(rows: ReadonlyArray<AliasRow>): Generator<void, AliasIndex> {
+function* etapesAliasIndex(
+	rows: ReadonlyArray<AliasRow> | null | undefined,
+): Generator<void, AliasIndex> {
 	const byKey = new Map<string, AliasEntry[]>();
 	let minTokens = Number.POSITIVE_INFINITY;
 	let maxTokens = 0;
 	let vus = 0;
 
-	for (const row of rows) {
+	for (const row of rows ?? []) {
+		if (!row || typeof row.alias !== "string") continue;
 		// Un alias qui est un nom de domaine ne sert pas au rapprochement de
 		// texte : « nouvelle-aquitaine.fr » se tokenise en « nouvelle aquitaine
 		// fr » et attrape alors tout article parlant de la région. Les domaines
@@ -235,7 +238,7 @@ function* etapesAliasIndex(rows: ReadonlyArray<AliasRow>): Generator<void, Alias
 }
 
 /** Construit l'index en mémoire à partir de lignes `org_alias` actives. */
-export function buildAliasIndex(rows: ReadonlyArray<AliasRow>): AliasIndex {
+export function buildAliasIndex(rows: ReadonlyArray<AliasRow> | null | undefined): AliasIndex {
 	const etapes = etapesAliasIndex(rows);
 	for (;;) {
 		const pas = etapes.next();
@@ -244,7 +247,9 @@ export function buildAliasIndex(rows: ReadonlyArray<AliasRow>): AliasIndex {
 }
 
 /** Même index, construit sans monopoliser la boucle (chargement de fond). */
-export async function buildAliasIndexChunked(rows: ReadonlyArray<AliasRow>): Promise<AliasIndex> {
+export async function buildAliasIndexChunked(
+	rows: ReadonlyArray<AliasRow> | null | undefined,
+): Promise<AliasIndex> {
 	const etapes = etapesAliasIndex(rows);
 	for (;;) {
 		const pas = etapes.next();
@@ -260,9 +265,13 @@ export async function buildAliasIndexChunked(rows: ReadonlyArray<AliasRow>): Pro
  * Rend les candidats à égalité pour permettre une revue humaine ou un
  * arbitrage ultérieur, sans jamais deviner silencieusement.
  */
-export function analyzeAliasIndex(index: AliasIndex, text: string): AliasAnalysis {
+export function analyzeAliasIndex(
+	index: AliasIndex | null | undefined,
+	text: string,
+): AliasAnalysis {
 	const key = normalize(text);
 	if (key === "") return { match: null, reason: "empty-text", tied: [] };
+	if (!index) return { match: null, reason: "no-alias", tied: [] };
 
 	const tokens = key.split(" ");
 	const hits = new Map<number, AliasEntry>();

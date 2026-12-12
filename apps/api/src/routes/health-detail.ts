@@ -263,9 +263,9 @@ export default async function (app: FastifyInstance) {
    *
    * Le résumé (compteurs par état, familles) est calculé en SQL sans filtre :
    * les menus doivent afficher la flotte entière même quand une famille est
-   * sélectionnée. La page courante, elle, est bornée par `LIMIT`/`OFFSET` et
-   * son total filtré vient de `count(*) OVER()`, donc une seule requête borne
-   * la page et compte les correspondances.
+   * sélectionnée. La page courante, elle, est bornée par `LIMIT`/`OFFSET` ; son
+   * total filtré vient d'un `COUNT` dédié avec les mêmes filtres, indépendant
+   * de la page (sinon une page au-delà du total donnerait `matching = 0`).
    */
   app.get("/health/sources", async (req) => {
     const f = lireFiltresSources((req.query ?? {}) as Record<string, unknown>);
@@ -296,6 +296,24 @@ export default async function (app: FastifyInstance) {
                 FROM fam) AS families
     `);
 
+    // Total filtré dédié : indépendant de la page, donc correct même quand
+    // `page > pages` et que la requête de page ne renvoie aucune ligne.
+    // Mêmes filtres que la page ci-dessous ($1 famille, $2 statut, $3 recherche).
+    const totalFiltre = await query<{ matching: number }>(`
+      WITH base AS (
+        SELECT s.family, s.name, s.url,
+               CASE WHEN s.last_error_at IS NOT NULL THEN 'error'
+                    WHEN s.last_ok_at IS NOT NULL THEN 'ok'
+                    ELSE 'pending' END AS status
+          FROM source s
+      )
+      SELECT count(*)::int AS matching
+        FROM base
+       WHERE ($1::text IS NULL OR family = $1)
+         AND ($2::text IS NULL OR status = $2)
+         AND ($3::text IS NULL OR name ILIKE '%' || $3 || '%' OR url ILIKE '%' || $3 || '%')
+    `, [f.family, f.status, f.q]);
+
     const page = await query<{
       id: string;
       name: string;
@@ -307,7 +325,6 @@ export default async function (app: FastifyInstance) {
       last_error_at: string | null;
       last_error: string | null;
       last_items: string | null;
-      matching: number;
     }>(`
       WITH base AS (
         SELECT s.id, s.name, s.family, s.url, s.enabled,
@@ -319,7 +336,7 @@ export default async function (app: FastifyInstance) {
                     ELSE 'pending' END AS status
           FROM source s
       )
-      SELECT *, count(*) OVER()::int AS matching
+      SELECT *
         FROM base
        WHERE ($1::text IS NULL OR family = $1)
          AND ($2::text IS NULL OR status = $2)
@@ -329,7 +346,7 @@ export default async function (app: FastifyInstance) {
     `, [f.family, f.status, f.q, f.pageSize, (f.page - 1) * f.pageSize]);
 
     const r = resume.rows[0];
-    const matching = Number(page.rows[0]?.matching ?? 0);
+    const matching = Number(totalFiltre.rows[0]?.matching ?? 0);
     const items: LigneSourceSante[] = page.rows.map((s) => ({
       id: s.id,
       name: s.name,

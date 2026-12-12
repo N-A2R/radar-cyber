@@ -26,7 +26,7 @@
  * suivantes n'écrivent que les jours manquants (clé de déduplication
  * déterministe) et ne dupliquent jamais une relation.
  */
-import { query } from "../db.js";
+import { query, withTransaction } from "../db.js";
 import { closeRun, openRun, withRunId } from "../collecte/runs.js";
 import { DEPT_LABELS } from "./relevance.js";
 import { CERTFR_MISP_SOURCE_ID, urlEvenementMisp } from "./certfr-misp.collector.js";
@@ -323,7 +323,11 @@ export async function correlaterIndicateursCertfrMisp(options: CorrelationOption
 			};
 			const titre = `Corrélation CERT-FR MISP — ${tronquer(regional.org_name, 120)} — ${dateJour}`;
 			const resume = `${misp.org_name} : « ${tronquer(misp.info, 220)} » rapproché de l'événement régional #${regional.id} (${regional.org_name}). ${notePour(base)}`;
-			const { rows } = await query<{ id: string }>(
+			// Écriture de l'événement, de la source et des relations dans UNE
+			// transaction : sinon un échec sur une relation laissait le jour
+			// « déjà couvert » et la relation n'était jamais réécrite.
+			const nbRelations = await withTransaction(async (client) => {
+			const { rows } = await client.query<{ id: string }>(
 				`INSERT INTO event (dedup_key, family, assertion_type, title, summary,
 				                    observed_at, valid_at, at, collected_at, severity, confidence,
 				                    source_id, source_url, evidence, geo_type, lat, lon, org_id,
@@ -343,8 +347,6 @@ export async function correlaterIndicateursCertfrMisp(options: CorrelationOption
 			);
 			const correlationId = rows[0]?.id;
 			if (!correlationId) throw new Error(`corrélation ${dedupKey} non écrite`);
-			ecrits++;
-			bases[base]++;
 
 			const preuve = JSON.stringify({
 				mispUuid: uuid,
@@ -358,7 +360,7 @@ export async function correlaterIndicateursCertfrMisp(options: CorrelationOption
 			// Seconde relation : vers l'événement MISP source s'il est encore en brut.
 			// La rétention l'archive au bout de 90 jours — la preuve (UUID) reste dans
 			// `evidence`, on n'écrit donc pas de relation vers une ligne disparue.
-			const { rows: sourceRows } = await query<{ id: string }>(
+			const { rows: sourceRows } = await client.query<{ id: string }>(
 				`SELECT id::text AS id FROM event
 				  WHERE source_id = $1 AND assertion_type = 'technical_indicator'
 				    AND evidence ->> 'mispUuid' = $2
@@ -367,15 +369,19 @@ export async function correlaterIndicateursCertfrMisp(options: CorrelationOption
 			);
 			if (sourceRows[0]) relationRows.push([correlationId, sourceRows[0].id]);
 			for (const [src, dst] of relationRows) {
-				await query(
+				await client.query(
 					`INSERT INTO relation (src_kind, src_id, dst_kind, dst_id, relation_type, origin, confidence, evidence)
 					 VALUES ('event', $1, 'event', $2, 'correlated_with', 'rule', $3, $4::jsonb)
 					 ON CONFLICT (src_kind, src_id, dst_kind, dst_id, relation_type)
 					 DO UPDATE SET evidence = EXCLUDED.evidence`,
-					[src, dst, confiance, preuve],
+						[src, dst, confiance, preuve],
 				);
-				relations++;
 			}
+			return relationRows.length;
+			});
+			ecrits++;
+			bases[base]++;
+			relations += nbRelations;
 			ecritCeJour = true;
 			break;
 		}

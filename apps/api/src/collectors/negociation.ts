@@ -10,13 +10,35 @@ const RANSOMLOOK = "https://www.ransomlook.io/api/posts";
 
 export type FetchText = (url: string) => Promise<string>;
 
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+
 export const fetchText: FetchText = async (url) => {
 	const res = await fetch(url, {
 		headers: { accept: "text/html,application/json", "user-agent": "radar-cyber-negociation/1.0" },
 		signal: AbortSignal.timeout(45_000),
 	});
 	if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-	return res.text();
+	const reader = res.body?.getReader();
+	if (!reader) return res.text();
+	const decoder = new TextDecoder();
+	let total = 0;
+	let text = "";
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			total += value.byteLength;
+			if (total > MAX_BODY_BYTES) {
+				await reader.cancel().catch(() => {});
+				throw new Error(`corps trop volumineux (> ${MAX_BODY_BYTES} octets) for ${url}`);
+			}
+			text += decoder.decode(value, { stream: true });
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	return text + decoder.decode();
 };
 
 /**
@@ -50,14 +72,21 @@ export async function harvest(
 	years: readonly number[] = [],
 ): Promise<{ chats: NegotiationChat[]; claims: LeakClaim[] }> {
 	const allYears = years.length > 0 ? years : defaultYears();
-	const [negoHtml, ...payloads] = await Promise.all([
+	const settled = await Promise.allSettled([
 		fetcher(NEGO_INDEX),
 		...allYears.map((year) => fetcher(`${RANSOMLOOK}/${year}`)),
 	]);
-	const chats = parseNegotiationCards(negoHtml);
+	const [negoResult, ...yearResults] = settled;
+	const chats = negoResult.status === "fulfilled" ? parseNegotiationCards(negoResult.value) : [];
 	const claims: LeakClaim[] = [];
-	for (const payload of payloads) {
-		const posts: unknown = JSON.parse(payload);
+	for (const result of yearResults) {
+		if (result.status !== "fulfilled") continue;
+		let posts: unknown;
+		try {
+			posts = JSON.parse(result.value);
+		} catch {
+			continue;
+		}
 		if (!Array.isArray(posts)) continue;
 		for (const post of posts) {
 			if (post === null || typeof post !== "object") continue;

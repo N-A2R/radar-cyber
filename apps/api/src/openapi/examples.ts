@@ -193,6 +193,7 @@ const RESPONSE_EXAMPLES: Partial<Record<SchemaName, unknown>> = {
       quota: 60, used: 0, createdAt: "2026-11-22T00:00:00.000Z",
       lastUsedAt: null, revokedAt: null,
     }],
+    total: 1, truncated: false,
   },
   KeyCreated: {
     id: 1, name: "demo-key", prefix: "rdk_demo", scope: "read",

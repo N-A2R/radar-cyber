@@ -54,3 +54,11 @@ test("JSON embarqué tronqué dans du HTML : les objets complets sont extraits",
   assert.equal(detected.items.length, 2, "0 item avant correctif, 2 après (3e objet tronqué)");
   assert.deepEqual(detected.items.map((item) => item.title), ["Grundbaulabor Trier GmbH", "ALKF"]);
 });
+
+test("un callback de journal en panne ne transforme pas le repli JSON en échec", async () => {
+  const { parseJsonItems } = await import("../src/collectors/parsers/json.js");
+  const messages: string[] = [];
+  const items = parseJsonItems("{pas du json", undefined, (m) => { messages.push(m); throw new Error("journal en panne"); });
+  assert.equal(items.length, 0);
+  assert.equal(messages.length, 1, "l'erreur a bien été signalée une fois");
+});

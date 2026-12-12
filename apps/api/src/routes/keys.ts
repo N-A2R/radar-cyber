@@ -13,11 +13,13 @@ import { requireAuth } from "../middleware/auth.js";
 export const CreateKeyBody = z.object({
   name: z.string().trim().min(1).max(80),
   scope: z.enum(["read", "write"]).default("read"),
-  quota: z.number().int().min(0).max(10_000).default(60),
+  // min(1) : consumeApiKey exige quota > 0, un quota 0 ne produirait que des 429 permanents.
+  quota: z.number().int().min(1).max(10_000).default(60),
 }).strict();
 
 export const KeyIdParams = z.object({
-  id: z.coerce.number().int().positive(),
+  // api_key.id est bigserial (migrate-063) : borne int8, limitée au safe integer JS.
+  id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
 type KeyRow = {
@@ -34,7 +36,7 @@ type KeyRow = {
 
 function publicKey(row: KeyRow) {
   return {
-    id: row.id,
+    id: Number(row.id),
     name: row.name,
     prefix: row.key_prefix,
     scope: row.scope,
@@ -72,10 +74,15 @@ export default async function keysRoute(app: FastifyInstance) {
 
   app.get("/keys", { preHandler: sessionOnly }, async (req) => {
     const r = await query<KeyRow>(
-      "SELECT * FROM api_key WHERE user_id = $1 ORDER BY id DESC",
+      "SELECT * FROM api_key WHERE user_id = $1 ORDER BY id DESC LIMIT 100",
       [req.user!.id],
     );
-    return { keys: r.rows.map(publicKey) };
+    const c = await query<{ total: string }>(
+      "SELECT COUNT(*) AS total FROM api_key WHERE user_id = $1",
+      [req.user!.id],
+    );
+    const total = Number(c.rows[0]!.total);
+    return { keys: r.rows.map(publicKey), total, truncated: total > r.rows.length };
   });
 
   app.delete<{ Params: { id: string } }>("/keys/:id", { preHandler: sessionOnly }, async (req) => {

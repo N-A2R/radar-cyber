@@ -175,8 +175,11 @@ export async function contextesDes(
 	}>(
 		`WITH demandes(id, indice) AS (VALUES ${tuples})
 		    SELECT d.id,
-		           substring(q.raw_body FROM GREATEST(1,
-		             strpos(lower(q.raw_body), lower(d.indice)) - ${RAYON}) FOR ${EXTRAIT_MAX}) AS extrait,
+		           -- indice absent ou vide : aucun extrait (strpos = 0 ferait
+		           -- afficher le début du texte comme s'il contenait l'indice).
+		           CASE WHEN d.indice = '' OR strpos(lower(q.raw_body), lower(d.indice)) = 0 THEN NULL
+		           ELSE substring(q.raw_body FROM GREATEST(1,
+		             strpos(lower(q.raw_body), lower(d.indice)) - ${RAYON}) FOR ${EXTRAIT_MAX}) END AS extrait,
 		           left(q.raw_body, 500) AS debut,
 		           COALESCE(NULLIF(btrim(extracted->>'title'), ''),
 		                    NULLIF(btrim(extracted->>'titre_brut'), '')) AS titre_source

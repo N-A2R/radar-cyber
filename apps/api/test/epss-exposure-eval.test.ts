@@ -17,7 +17,9 @@ import {
 
 const SLUG = "test-epss-exposure-eval";
 const CVES = ["CVE-2098-7771", "CVE-2098-7772", "CVE-2098-7773", "CVE-2098-7774"] as const;
-const MAINTENANT = new Date("2026-11-23T12:00:00Z");
+// Relatif à l'exécution : la fonction SQL qualifie la fraîcheur par rapport à
+// now() réel, une date fixe sortirait de la fenêtre de sept jours.
+const MAINTENANT = new Date();
 const JOUR = 24 * 60 * 60 * 1000;
 
 const base: PaireEpssExposition = {

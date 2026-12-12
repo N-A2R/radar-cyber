@@ -24,6 +24,12 @@
  * schéma, le serveur, l'authentification ou les helpers de test ne doit jamais
  * être masquée par une sélection trop fine.
  *
+ * Le graphe d'imports ne voit pas tout : les modules web (aucun test API ne les
+ * importe), les données lues par `new URL(...)` hors `fixtures`/`golden`, les
+ * routes/scripts que le test unitaire du domaine n'importe pas, et les parseurs
+ * dispatchés par format. `PINNED` complète alors la sélection par le test du
+ * domaine, vérifié à l'import ou à la chaîne dans ce test.
+ *
  * Sortie : un fichier `test/....test.ts` par ligne. Aucun log sur stdout.
  */
 import { execFileSync } from "node:child_process";
@@ -72,6 +78,30 @@ const CRITICAL = [
 	"apps/api/test/parallel/",
 	"apps/api/test/shard-files.ts",
 	"apps/api/test/affected-tests.ts",
+];
+
+/**
+ * Fichiers invisibles (ou mal couverts) par le graphe d'imports, rattachés à
+ * leur test de domaine existant. Préfixe : le fichier exact ou tout fichier
+ * commençant par la clé (ex. `watchlist-live` couvre `.ts`, `.tsx`, `.css`).
+ */
+const PINNED: ReadonlyArray<readonly [string, readonly string[]]> = [
+	// La route et son rapport ne sont importés que via `routes/index.ts` :
+	// `organisation-risk.test.ts` n'importe que le modèle `analyse/`.
+	["apps/api/src/routes/organisation-risk.ts", ["test/organisation-risk.test.ts"]],
+	["apps/api/src/analyse/organisation-risk-report.ts", ["test/organisation-risk.test.ts"]],
+	// Donnée lue par le rapport via `new URL(...)`, hors fixtures/golden.
+	["bench/results/organisation-risk.json", ["test/organisation-risk.test.ts"]],
+	["scripts/mesure-risque-organisation.mts", ["test/organisation-risk.test.ts"]],
+	// Tout nouveau parseur (dispatché par `formats.ts`/`generic.ts`) rejoue les
+	// tests de formats, même avant son branchement statique.
+	["apps/api/src/collectors/parsers/", ["test/parseurs-formats.test.ts", "test/parseurs-formats-reels.test.ts"]],
+	// Modules web : aucun test API ne les importe, on retient le test de
+	// l'endpoint consommé (vérifié par ses imports côté API).
+	["apps/web/src/components/watchlist-live", ["test/watchlist.test.ts"]],
+	["apps/web/src/components/reviewPresentation.ts", ["test/review-api.test.ts"]],
+	["apps/web/src/graph/graphViewPresentation.ts", ["test/graphe-complet.test.ts", "test/graphe-temporal.test.ts"]],
+	["apps/web/src/graph/graphview.css", ["test/graphe-complet.test.ts", "test/graphe-temporal.test.ts"]],
 ];
 
 function option(name: string): string | undefined {
@@ -229,6 +259,14 @@ async function main(): Promise<void> {
 		const dependencies = await closure(testFile);
 		if ([...changedPaths].some((changedFile) => dependsOn(dependencies, changedFile))) {
 			selected.add(file);
+		}
+	}
+
+	for (const file of changed) {
+		for (const [prefix, tests] of PINNED) {
+			if (file === prefix || file.startsWith(prefix)) {
+				for (const pinned of tests) if (ciTests.includes(pinned)) selected.add(pinned);
+			}
 		}
 	}
 

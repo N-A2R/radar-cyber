@@ -108,3 +108,18 @@ test("les cinq gestes contiennent verify et les scripts de mesure", () => {
 	assert.match(gestes, /diagnostic-sources/);
 	assert.match(gestes, /replay-journal/);
 });
+
+test("une mesure en échec s'affiche « non mesuré », jamais 0", () => {
+  const etat = {
+    organisations: null, sources: null, sourcesActives: null, sourcesMuettes: null,
+    evenements: null, evenements30j: null, indicateurs: null, alertes: null,
+    journalEvenements: null, archives: null, regles: null, migrations: null,
+    derniereMigration: null, domainesConnus: null,
+  };
+  const dossier = construireDossier(etat, "2026-12-12T00:00:00.000Z");
+  const texte = dossierEnMarkdown(dossier);
+  assert.match(texte, /non mesuré organisations/);
+  assert.doesNotMatch(texte, /(^|\D)0 organisations/);
+  const zero = construireDossier({ ...etat, organisations: 0 }, "2026-12-12T00:00:00.000Z");
+  assert.match(dossierEnMarkdown(zero), /0 organisations/, "un vrai 0 reste 0");
+});

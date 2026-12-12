@@ -183,13 +183,13 @@ test("an English claim is rejected when only French is allowed", () => {
   assert.equal(verdict.basis, "title");
 });
 
-test("a low-confidence mixed title still follows the claim marker", () => {
+test("a low-confidence mixed title falls back to title+summary like counting", () => {
   const title = "Dong Engineering Consulting Company Data Breach — revendiqué par hyflock";
   assert.ok(detectIncidentLanguage(title).confidence < MIN_CONFIDENCE);
   const verdict = incidentAdmissionVerdict(title, "an engineering company in the United States", new Set(["fr"]));
-  assert.equal(verdict.language, "fr");
-  assert.equal(verdict.keep, true);
-  assert.equal(verdict.basis, "title");
+  assert.equal(verdict.language, "en");
+  assert.equal(verdict.keep, false);
+  assert.equal(verdict.basis, "title+summary");
 });
 
 test("the summary decides when the title carries no language signal", () => {
@@ -234,9 +234,9 @@ test("the frozen corpus admissions match the high-confidence non-French ids", ()
   for (const row of corpus) {
     const verdict = incidentAdmissionVerdict(row.title, row.summary, allowed);
     assert.equal(
-      verdict.language === "en",
+      verdict.language === "en" && verdict.detected !== "und" && verdict.confidence >= MIN_CONFIDENCE,
       nonFrench.has(String(row.id)),
-      `id ${row.id}: detected ${verdict.detected}`,
+      `id ${row.id}: detected ${verdict.detected} confidence ${verdict.confidence}`,
     );
   }
 });

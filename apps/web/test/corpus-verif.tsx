@@ -79,7 +79,7 @@ check("comparaison avec la période précédente",
 check("période de mesure datée et traçable",
   html.includes("depuis le dernier rapport de 24 h") && html.includes("2026-11-21T18:00:00.000Z"));
 
-check("barres empilées : deux départements", (html.match(/class="corpus__bar-row"/g) ?? []).length === 2);
+check("barres empilées : deux départements", (html.match(/class="[^"]*\bcorpus__bar-row\b[^"]*"/g) ?? []).length === 2);
 check("segments : trois familles sur la Gironde",
   (html.match(/data-family="presse"/g) ?? []).length >= 2
   && html.includes('aria-label="Gironde : 4 sources. Presse : 2, Renseignement sur les menaces : 1, Rançongiciel : 1"'));
@@ -125,10 +125,13 @@ check("états vides explicites",
 check("croissance nulle : zéro affiché, pas de signe trompeur",
   vide.includes('data-trend="flat"') && vide.includes(">0</div>"));
 
-check("chargement et erreur : états distincts",
+check("chargement, démo, indisponible et erreur : états distincts, un seul message",
   render({ data: null, loading: true }).includes("Chargement des statistiques du corpus…")
-  && render({ data: null }).includes("ne sont pas disponibles en mode démo")
-  && render({ error: "backend down" }).includes("Impossible de charger les statistiques du corpus : backend down"));
+  && render({ data: null, demo: true }).includes("ne sont pas disponibles en mode démo")
+  && render({ data: null }).includes("Statistiques provisoirement indisponibles")
+  && !render({ data: null }).includes("mode démo")
+  && render({ error: "backend down" }).includes("Impossible de charger les statistiques du corpus : backend down")
+  && !render({ data: null, error: "backend down" }).includes("corpus__state"));
 
 if (failures > 0) {
   console.error(`${failures} vérification(s) en échec`);

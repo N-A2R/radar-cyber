@@ -73,6 +73,11 @@ function isObject(value: unknown): value is JsonRecord {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** `JSON.parse` qui rend `null` sur corps illisible plutôt que de lever. */
+function parseJsonSafe(raw: string): unknown {
+	try { return JSON.parse(raw); } catch { return null; }
+}
+
 /** Décode les entités, y compris les doubles échappements (`&lt;p&gt;`). */
 function decode(value: string): string {
 	let out = value;
@@ -381,10 +386,8 @@ function objectsInFragment(raw: string): JsonRecord[] {
 			}
 		}
 		if (end < 0) { cursor = start + 1; continue; }
-		try {
-			const parsed: unknown = JSON.parse(raw.slice(start, end));
-			if (isObject(parsed)) out.push(parsed);
-		} catch { /* objet illisible : on passe au suivant */ }
+		const parsed = parseJsonSafe(raw.slice(start, end));
+		if (isObject(parsed)) out.push(parsed);
 		cursor = end;
 	}
 	return out;
@@ -568,8 +571,8 @@ function bestRecords(root: unknown): { records: JsonRecord[]; path: string } | n
 }
 
 function parseCustomJson(body: string, options: SourceParseOptions): SourceParseResult | null {
-	let data: unknown;
-	try { data = JSON.parse(body); } catch { return null; }
+	const data = parseJsonSafe(body);
+	if (data === null) return null;
 	let records: JsonRecord[] = [];
 	let path = "";
 	if (options.itemsPath) {

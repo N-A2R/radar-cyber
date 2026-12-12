@@ -11,7 +11,7 @@
  *   accès au disque ; les liens symboliques sont vérifiés après realpath.
  */
 import { createServer as createHttpServer } from "node:http";
-import { createReadStream, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -48,6 +48,17 @@ const EN_TETES_INTERDITS = new Set([
   "upgrade", "host", "content-length", "content-encoding", "te", "trailer",
 ]);
 
+/** En-têtes forwarded clients : spoofables par quiconque atteint ce proxy. */
+const EN_TETES_FORWARDED_CLIENT = new Set([
+  "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", "x-real-ip",
+]);
+
+/** Jetons nommés par `Connection` (hop-by-hop, RFC 9110 §7.6.1) : jamais relayés. */
+function jetonsConnection(valeur) {
+  const texte = Array.isArray(valeur) ? valeur.join(",") : String(valeur ?? "");
+  return texte.split(",").map((jeton) => jeton.trim().toLowerCase()).filter(Boolean);
+}
+
 /** Cible de proxy : seulement une URL http(s) explicite, sans ouvrir de relais arbitraire. */
 function cibleProxy(valeur) {
   if (!valeur) return null;
@@ -66,7 +77,10 @@ function cibleProxy(valeur) {
   return url;
 }
 
-/** Chemin local validé : ni échappement hors de dist, ni NUL, ni anti-slash. */
+/**
+ * Chemin local validé : ni échappement hors de dist, ni NUL, ni anti-slash.
+ * `false` = segment en dotfile (répondre 404) ; `null` = chemin invalide (400).
+ */
 function cheminLocal(racine, cheminUrl) {
   let decode;
   try {
@@ -75,6 +89,12 @@ function cheminLocal(racine, cheminUrl) {
     return null;
   }
   if (decode.includes("\0") || decode.includes("\\")) return null;
+  if (
+    decode
+      .split("/")
+      .some((segment) => segment.startsWith(".") && segment !== "." && segment !== "..")
+  )
+    return false;
   const candidat = resolve(racine, `.${decode}`);
   if (candidat !== racine && !candidat.startsWith(`${racine}${sep}`)) return null;
   return candidat;
@@ -91,14 +111,42 @@ function ecrireJson(res, statut, corps) {
   res.end(charge);
 }
 
-function entetesCommuns() {
+// Même CSP que le mode Fastify (apps/api/src/security/headers.ts) : ce
+// serveur sert le même dist, donc les mêmes origines externes sont requises
+// (tuiles/polices MapLibre, worker blob:). Posée uniquement sur le HTML.
+const CSP_HTML = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://tiles.openfreemap.org",
+  "connect-src 'self' https://tiles.openfreemap.org https://s3.amazonaws.com",
+  "media-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "upgrade-insecure-requests",
+].join("; ");
+
+function entetesCommuns(type = "") {
   return {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    ...(type.includes("text/html") ? { "Content-Security-Policy": CSP_HTML } : {}),
   };
 }
 
-/** Fichier existant sous la racine, ou null (chemin hors racine => null aussi). */
+/**
+ * Fichier existant sous la racine, ou null (chemin hors racine => null aussi).
+ *
+ * Le handle ouvert est retourné avec le fstat pris dessus : taille, type et
+ * lecture viennent du même fichier ouvert, sans re-stat par pathname.
+ * Résidu documenté : la fenêtre realpath -> open reste une course TOCTOU
+ * (un lien peut être échangé entre les deux) ; elle ne peut plus fausser
+ * ni Content-Length ni le contenu lu par rapport au fichier vérifié.
+ */
 async function fichierServable(racineReelle, candidat) {
   if (!candidat || !candidat.startsWith(`${racineReelle}${sep}`)) return null;
   let reelle;
@@ -108,22 +156,29 @@ async function fichierServable(racineReelle, candidat) {
     return null;
   }
   if (reelle !== racineReelle && !reelle.startsWith(`${racineReelle}${sep}`)) return null;
+  let handle;
   try {
-    const info = await fs.stat(reelle);
-    return info.isFile() ? reelle : null;
+    handle = await fs.open(reelle, "r");
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      await handle.close();
+      return null;
+    }
+    return { handle, info, reelle };
   } catch {
+    await handle?.close().catch(() => {});
     return null;
   }
 }
 
 async function servirFichier(req, res, chemin, racineReelle) {
-  const fichier = await fichierServable(racineReelle, chemin);
-  if (!fichier) return false;
-  const info = await fs.stat(fichier);
+  const servable = await fichierServable(racineReelle, chemin);
+  if (!servable) return false;
+  const { handle, info, reelle: fichier } = servable;
   const estIndex = fichier.endsWith(`${sep}index.html`);
   const type = TYPES.get(extname(fichier).toLowerCase()) ?? "application/octet-stream";
   res.writeHead(200, {
-    ...entetesCommuns(),
+    ...entetesCommuns(type),
     "Content-Type": type,
     "Content-Length": info.size,
     "Cache-Control": estIndex
@@ -133,31 +188,43 @@ async function servirFichier(req, res, chemin, racineReelle) {
         : "public, max-age=300",
   });
   if (req.method === "HEAD") {
+    // Un close() en échec ne doit pas transformer une réponse HEAD valide
+    // en erreur détruite par le catch externe.
+    await handle.close().catch(() => {});
     res.end();
     return true;
   }
-  await pipeline(createReadStream(fichier), res);
+  try {
+    await pipeline(handle.createReadStream(), res);
+  } finally {
+    await handle.close().catch(() => {});
+  }
   return true;
 }
 
 async function servirIndex(req, res, racineReelle) {
-  const index = await fichierServable(racineReelle, resolve(racineReelle, "index.html"));
-  if (!index) {
+  const servable = await fichierServable(racineReelle, resolve(racineReelle, "index.html"));
+  if (!servable) {
     ecrireJson(res, 503, { error: "Shell indisponible" });
     return;
   }
-  const info = await fs.stat(index);
+  const { handle, info } = servable;
   res.writeHead(200, {
-    ...entetesCommuns(),
+    ...entetesCommuns("text/html; charset=utf-8"),
     "Content-Type": "text/html; charset=utf-8",
     "Content-Length": info.size,
     "Cache-Control": "no-store",
   });
   if (req.method === "HEAD") {
+    await handle.close().catch(() => {});
     res.end();
     return;
   }
-  await pipeline(createReadStream(index), res);
+  try {
+    await pipeline(handle.createReadStream(), res);
+  } finally {
+    await handle.close().catch(() => {});
+  }
 }
 
 async function proxyApi(req, res, url, cible) {
@@ -181,11 +248,21 @@ async function proxyApi(req, res, url, cible) {
     }
     morceaux.push(morceau);
   }
+  const jetonsReq = new Set(jetonsConnection(req.headers.connection));
   const enTete = {};
   for (const [cle, valeur] of Object.entries(req.headers)) {
-    if (EN_TETES_INTERDITS.has(cle.toLowerCase()) || cle.toLowerCase().startsWith("proxy-")) continue;
+    const cleMin = cle.toLowerCase();
+    if (
+      EN_TETES_INTERDITS.has(cleMin)
+      || EN_TETES_FORWARDED_CLIENT.has(cleMin)
+      || jetonsReq.has(cleMin)
+      || cleMin.startsWith("proxy-")
+    ) continue;
     if (valeur !== undefined) enTete[cle] = valeur;
   }
+  // Seul peer digne de confiance dans cette topologie edge locale : le socket TCP.
+  const pair = req.socket?.remoteAddress;
+  if (pair) enTete["x-forwarded-for"] = pair;
   const cibleUrl = new URL(cible.href);
   const prefixe = cibleUrl.pathname.replace(/\/$/, "");
   cibleUrl.pathname = `${prefixe}${url.pathname}`;
@@ -207,9 +284,12 @@ async function proxyApi(req, res, url, cible) {
       signal,
       redirect: "manual",
     });
+    const jetonsRes = new Set(jetonsConnection(reponse.headers.get("connection")));
     const sortie = {};
     for (const [cle, valeur] of reponse.headers) {
-      if (!EN_TETES_INTERDITS.has(cle.toLowerCase())) sortie[cle] = valeur;
+      const cleMin = cle.toLowerCase();
+      if (EN_TETES_INTERDITS.has(cleMin) || jetonsRes.has(cleMin)) continue;
+      sortie[cle] = valeur;
     }
     res.writeHead(reponse.status, sortie);
     if (req.method === "HEAD" || !reponse.body) {
@@ -259,6 +339,10 @@ export function createWebServer(options = {}) {
         }
       }
       const chemin = cheminLocal(racineReelle, url.pathname);
+      if (chemin === false) {
+        ecrireJson(res, 404, { error: "Ressource introuvable" });
+        return;
+      }
       if (!chemin) {
         ecrireJson(res, 400, { error: "Chemin invalide" });
         return;

@@ -117,3 +117,20 @@ test("collector drops out-of-window and victim items from every source", async (
   assert.equal(report.statements[0]!.title, "Communiqué régional sur la prévention");
   assert.ok(report.scanned > 0);
 });
+
+test("isoWeek refuse une date invalide au lieu de rendre NaN-WNaN", async () => {
+  const { isoWeek } = await import("../src/communiques/window.js");
+  assert.throws(() => isoWeek(new Date(Number.NaN)), RangeError);
+  assert.match(isoWeek(new Date("2026-11-24T00:00:00Z")), /^2026-W\d{2}$/);
+});
+
+test("storeStatements valide le lot entier avant toute écriture", async () => {
+  const { storeStatements } = await import("../src/communiques/store.js");
+  await assert.rejects(
+    storeStatements([{
+      sourceId: "", title: "x", url: "https://exemple.test/a",
+      publishedAt: new Date("2026-11-20T00:00:00Z"),
+    } as never]),
+    /invalide/,
+  );
+});

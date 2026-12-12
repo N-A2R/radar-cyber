@@ -174,9 +174,19 @@ export function buildMispEvent(row: MispEventRow): MispEvent | null {
 	// appelée seule (imports, rejeux) et ne doit jamais fabriquer un Event
 	// GREEN/AMBER/RED, même avec une colonne ou une evidence contradictoire.
 	if (!evenementPublic({ tlp: row.tlp, evidence: row.evidence })) return null;
-	const evidence = row.evidence && typeof row.evidence === "object" && !Array.isArray(row.evidence)
-		? row.evidence
-		: {};
+	// evidence peut arriver sérialisée (jsonb en chaîne) : la jeter perdrait
+	// pap/confidence déclarés et la garde TLP en aval.
+	let evidence: Record<string, unknown> = {};
+	if (typeof row.evidence === "string") {
+		try {
+			const decoded: unknown = JSON.parse(row.evidence);
+			if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+				evidence = decoded as Record<string, unknown>;
+			}
+		} catch { evidence = {}; }
+	} else if (row.evidence && typeof row.evidence === "object" && !Array.isArray(row.evidence)) {
+		evidence = row.evidence;
+	}
 	let tlp: Tlp;
 	let pap: string;
 	let confidence: string;
@@ -193,7 +203,9 @@ export function buildMispEvent(row: MispEventRow): MispEvent | null {
 		if (error instanceof UnknownTrustTagError) return null;
 		throw error;
 	}
-	if (tlp !== "WHITE") return null;
+	// PAP:RED est une restriction de partage : même refus que TLP non public
+	// (cohérent avec stix.ts et stix-projection.ts).
+	if (tlp !== "WHITE" || pap === "RED") return null;
 
 	const date = dateEvenement(row);
 	const timestamp = horodatage(date);

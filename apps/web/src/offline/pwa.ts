@@ -231,20 +231,23 @@ export class OfflineApiCache {
 			return parsed.filter((entry): entry is IndexEntry =>
 				entry !== null && typeof entry === "object"
 				&& typeof (entry as IndexEntry).key === "string"
-				&& typeof (entry as IndexEntry).at === "number"
-				&& typeof (entry as IndexEntry).bytes === "number",
+				&& typeof (entry as IndexEntry).at === "number" && Number.isFinite((entry as IndexEntry).at)
+				&& typeof (entry as IndexEntry).bytes === "number" && Number.isFinite((entry as IndexEntry).bytes)
+				&& (entry as IndexEntry).bytes >= 0,
 			);
 		} catch {
 			return [];
 		}
 	}
 
-	private writeIndex(index: IndexEntry[]): void {
-		if (this.storage === null) return;
+	private writeIndex(index: IndexEntry[]): boolean {
+		if (this.storage === null) return false;
 		try {
 			this.storage.setItem(INDEX_KEY, JSON.stringify(index));
+			return true;
 		} catch {
 			// A full quota must not break the online path.
+			return false;
 		}
 	}
 
@@ -292,7 +295,11 @@ export class OfflineApiCache {
 		const at = this.now();
 		const index = this.readIndex().filter((entry) => entry.key !== key);
 		index.push({ key, at, bytes });
-		this.writeIndex(this.trimmed(index));
+		// Index non écrit (quota) : l'entrée serait orpheline, jamais évictée.
+		if (!this.writeIndex(this.trimmed(index))) {
+			this.drop(key);
+			return false;
+		}
 		return true;
 	}
 
