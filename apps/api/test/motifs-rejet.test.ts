@@ -11,16 +11,17 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
 import { closePools, query } from "../src/db.js";
-import sourcesRoute from "../src/routes/sources.js";
+import sourcesRoute, { normaliserMotifsRejet } from "../src/routes/sources.js";
 
 const TAG = `mot${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
 const AVEC = `${TAG}-avec`;
 const SANS = `${TAG}-sans`;
+const TRONQUE = `${TAG}-tronque`;
 
 let app: FastifyInstance;
 
 before(async () => {
-	for (const id of [AVEC, SANS]) {
+	for (const id of [AVEC, SANS, TRONQUE]) {
 		await query(
 			`INSERT INTO source (id, name, family, url, kind, enabled)
 			 VALUES ($1,$2,'presse','https://exemple.invalid/m','narrative',true)`,
@@ -32,6 +33,13 @@ before(async () => {
 		`INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, items_skipped, items_rejected)
 		 VALUES ($1, now(), 'ok', 40, 0, 40, $2::jsonb)`,
 		[AVEC, JSON.stringify({ hors_sujet: 34, presse: 6 })],
+	);
+	// Celle-ci a dépassé 8 Kio : `runs.ts` a stocké la forme tronquée
+	// `{ tronque: true, apercu: <préfixe JSON coupé> }` au lieu des compteurs.
+	await query(
+		`INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, items_skipped, items_rejected)
+		 VALUES ($1, now(), 'ok', 40, 0, 40, $2::jsonb)`,
+		[TRONQUE, JSON.stringify({ tronque: true, apercu: '{"hors_sujet":34,"presse":6…' })],
 	);
 	// Celle-ci n'a pas de motif mesuré (run antérieur à la migration 029).
 	await query(
@@ -45,8 +53,8 @@ before(async () => {
 });
 
 after(async () => {
-	await query("DELETE FROM collector_run WHERE source_id = ANY($1)", [[AVEC, SANS]]);
-	await query("DELETE FROM source WHERE id = ANY($1)", [[AVEC, SANS]]);
+	await query("DELETE FROM collector_run WHERE source_id = ANY($1)", [[AVEC, SANS, TRONQUE]]);
+	await query("DELETE FROM source WHERE id = ANY($1)", [[AVEC, SANS, TRONQUE]]);
 	await app.close();
 	await closePools();
 });
@@ -65,6 +73,26 @@ test("le motif de rejet dominant est celui qui coûte le plus", async () => {
 	assert.ok(s);
 	assert.deepEqual(s.motifs, { hors_sujet: 34, presse: 6 });
 	assert.equal(s.motifDominant, "hors_sujet");
+});
+
+test("la forme tronquée (> 8 Kio) n'arrive pas dans les motifs", async () => {
+	const s = (await lire()).get(TRONQUE);
+	assert.ok(s);
+	assert.equal(s.motifs, null, "ni « tronque » ni l'aperçu ne sont des motifs");
+	assert.equal(s.motifDominant, null, "pas de dominant en NaN");
+});
+
+test("normaliserMotifsRejet : tronqué ignoré, non-numériques filtrés, normaux inchangés", () => {
+	assert.deepEqual(
+		normaliserMotifsRejet({ tronque: true, apercu: '{"hors_sujet":34…' }),
+		{ motifs: null, motifDominant: null },
+	);
+	assert.deepEqual(
+		normaliserMotifsRejet({ hors_sujet: 34, apercu: "x", presse: Number.NaN, autre: true }),
+		{ motifs: { hors_sujet: 34 }, motifDominant: "hors_sujet" },
+	);
+	assert.deepEqual(normaliserMotifsRejet(null), { motifs: null, motifDominant: null });
+	assert.deepEqual(normaliserMotifsRejet({}), { motifs: null, motifDominant: null });
 });
 
 test("un run sans motif mesuré rend null, pas un objet vide", async () => {

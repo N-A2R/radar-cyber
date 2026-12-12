@@ -30,6 +30,42 @@ const LINK_FIELDS = ["link", "url", "guid", "permalink", "href"];
 const DATE_FIELDS = ["pubDate", "date", "published", "updated", "timestamp", "created"];
 const SUMMARY_FIELDS = ["description", "summary", "content", "excerpt", "body"];
 const CONCURRENCY = 4;
+/** Prochaine échéance de polling par source (epoch ms), mémoire du processus. */
+const nextDueAt = new Map<string, number>();
+
+/**
+ * Sources échues à `now` : jamais tentées, ou échéance atteinte. Les entrées
+ * des sources disparues du catalogue sont purgées au passage.
+ *
+ * Chaque source retenue est réservée dès la sélection
+ * (`nextDueAt = now + intervalMs`) : un second appel concurrent ne peut donc
+ * pas la ressortir avant la fin de la tentative en cours.
+ */
+export function selectDueLiveSources(sources: readonly LiveSource[], now: number = Date.now()): LiveSource[] {
+  const known = new Set(sources.map((source) => source.id));
+  for (const id of nextDueAt.keys()) {
+    if (!known.has(id)) nextDueAt.delete(id);
+  }
+  const due = sources.filter((source) => (nextDueAt.get(source.id) ?? 0) <= now);
+  for (const source of due) {
+    const intervalMs = Number.isFinite(source.intervalMs) && source.intervalMs > 0 ? source.intervalMs : DEFAULT_LIVE_INTERVAL_MS;
+    nextDueAt.set(source.id, now + intervalMs);
+  }
+  return due;
+}
+
+/**
+ * À appeler après chaque tentative (succès, 304 ou échec). Ne fait que
+ * rafraîchir : la prochaine échéance a déjà été réservée à la sélection, elle
+ * n'est donc pas repoussée depuis la fin de la tentative. Hors sélection,
+ * elle est fixée à `now + intervalMs`.
+ */
+export function markLiveSourceAttempted(source: LiveSource, now: number = Date.now()): void {
+  if (!nextDueAt.has(source.id)) {
+    const intervalMs = Number.isFinite(source.intervalMs) && source.intervalMs > 0 ? source.intervalMs : DEFAULT_LIVE_INTERVAL_MS;
+    nextDueAt.set(source.id, now + intervalMs);
+  }
+}
 
 export type LiveSource = {
   id: string;
@@ -43,9 +79,13 @@ export type LiveSource = {
 };
 export type LiveCycle = { sourceIds: string[]; sources: number; items: number; inserted: number };
 
+/** Borne haute du tick live : 60 s, alignée sur TICK_MS / ALERT_FATIGUE_MS (server.ts). */
+export const MAX_LIVE_INTERVAL_MS = 60_000;
+
 export function liveTickMs(): number {
   const configured = Number(process.env.RADAR_LIVE_TICK_MS ?? DEFAULT_LIVE_INTERVAL_MS);
-  return Number.isFinite(configured) && configured >= 1000 ? configured : DEFAULT_LIVE_INTERVAL_MS;
+  if (!Number.isFinite(configured) || configured < 1000) return DEFAULT_LIVE_INTERVAL_MS;
+  return Math.min(configured, MAX_LIVE_INTERVAL_MS);
 }
 
 /** Eligible sources, read from the catalogue on every cycle (no stale cache). */
@@ -93,14 +133,15 @@ function hostOf(url: string): string {
  */
 export async function collectLiveSourcesOnce(log: (message: string) => void): Promise<LiveCycle> {
   const sources = await listLiveSources();
-  if (sources.length === 0) return { sourceIds: [], sources: 0, items: 0, inserted: 0 };
+  const dueSources = selectDueLiveSources(sources);
+  if (dueSources.length === 0) return { sourceIds: [], sources: 0, items: 0, inserted: 0 };
   const config = loadRelevanceConfig();
   const counts = { items: 0, inserted: 0 };
   const fetchedAt = new Date();
   let cursor = 0;
   const worker = async (): Promise<void> => {
-    while (cursor < sources.length) {
-      const source = sources[cursor++] as LiveSource;
+    while (cursor < dueSources.length) {
+      const source = dueSources[cursor++] as LiveSource;
       // Le run est ouvert avant la lecture : chaque événement écrit ci-dessous
       // le cite dans `evidence.run_id` (migration 206).
       let runId: number | null = null;
@@ -176,23 +217,25 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
         await ingestQuery(
           "UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2",
           [message.slice(0, 500), source.id],
-        ).catch(() => {});
+        ).catch((e) => { log(`live source ${source.id} last_error write failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
         if (runId !== null) {
-          await closeRun(runId, { status: "error", error: message }).catch(() => {});
+          await closeRun(runId, { status: "error", error: message }).catch((e) => { log(`live source ${source.id} closeRun error write failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
         } else {
           // L'ouverture du run elle-même a échoué : on garde la trace d'échec
           // historique, sans prétendre citer un run inexistant.
           await ingestQuery(
             "INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, now(), 'error', 0, 0, $2)",
             [source.id, message.slice(0, 500)],
-          ).catch(() => {});
+          ).catch((e) => { log(`live source ${source.id} collector_run insert failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`); });
         }
         log(`live source ${source.id} failed: ${message.slice(0, 160)}`);
+      } finally {
+        markLiveSourceAttempted(source);
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sources.length) }, worker));
-  return { sourceIds: sources.map((source) => source.id), sources: sources.length, ...counts };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, dueSources.length) }, worker));
+  return { sourceIds: dueSources.map((source) => source.id), sources: dueSources.length, ...counts };
 }
 
 /** marque un run réussi ; exporté pour le test de disponibilité DB-M8. */
@@ -207,8 +250,13 @@ export async function markSourceOk(sourceId: string): Promise<void> {
 export function startLiveStream(log: (message: string) => void): () => void {
   if (process.env.RADAR_LIVE === "0") return () => {};
   let running = false;
+  let droppedTicks = 0;
   const tick = async (): Promise<void> => {
-    if (running) return;
+    if (running) {
+      droppedTicks += 1;
+      log(`live stream: tick dropped (previous cycle still running), dropped=${droppedTicks}`);
+      return;
+    }
     running = true;
     const started = Date.now();
     try {

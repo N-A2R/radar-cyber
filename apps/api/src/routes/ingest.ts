@@ -16,19 +16,57 @@ import { parseBody, invalidBody } from "./body-validation.js";
  * collecteurs ajoutent parfois des champs, on ne veut pas casser un bot pour
  * une clé supplémentaire. Les réparations métier restent dans `admitEvent`.
  */
+/**
+ * Bornes externes du schéma HTTP, au-dessus des seuils de réparation du
+ * contrat (`admitEvent` tronque titre à 400, résumé à 4000, borne la sévérité
+ * à 1-5 et rejette les clés de dédup > 256). Le serveur plafonne déjà le corps
+ * à 1 Mio (`bodyLimit`), mais sans borne par champ un événement pouvait porter
+ * ~1 Mio de texte ou de preuve dans la copie PG/JSONB. Ces maxima laissent la
+ * marge de réparation intacte (les producteurs légitimes émettent titre ≤ 400
+ * et résumé ≤ 4000, cf. `scripts/hermes-push.mts`) et ne rejettent en 400 que
+ * l'absurde, avant tout travail d'admission.
+ */
+export const MAX_DEDUP_KEY_LENGTH = 512;
+export const MAX_TITLE_LENGTH = 2_000;
+export const MAX_SUMMARY_LENGTH = 16_000;
+export const MAX_CODE_LENGTH = 64;
+export const MAX_CONFIDENCE_LENGTH = 16;
+export const MAX_SOURCE_ID_LENGTH = 128;
+export const MAX_SOURCE_URL_LENGTH = 2_048;
+export const MAX_ORG_NAME_LENGTH = 512;
+export const MAX_EVIDENCE_SERIALIZED_LENGTH = 16_384;
+export const MAX_PROFILE_LENGTH = 256;
+export const MAX_GENERATED_AT_LENGTH = 64;
+export const MAX_OBSERVED_AT_LENGTH = 64;
+export const MAX_ITEMS_IN = 1_000_000;
+const SEVERITY_OUTER_BOUND = 1_000;
+
 const eventSchema = z.object({
-  dedup_key: z.string(),
-  title: z.string(),
-  family: z.string().optional(),
-  assertion_type: z.string().optional(),
-  summary: z.string().nullable().optional(),
-  observed_at: z.string().nullable().optional(),
-  severity: z.number().optional(),
-  confidence: z.string().optional(),
-  source_id: z.string().optional(),
-  source_url: z.string().nullable().optional(),
-  org_name: z.string().nullable().optional(),
-  evidence: z.unknown().optional(),
+  dedup_key: z.string().max(MAX_DEDUP_KEY_LENGTH),
+  title: z.string().max(MAX_TITLE_LENGTH),
+  family: z.string().max(MAX_CODE_LENGTH).optional(),
+  assertion_type: z.string().max(MAX_CODE_LENGTH).optional(),
+  summary: z.string().max(MAX_SUMMARY_LENGTH).nullable().optional(),
+  observed_at: z.string().max(MAX_OBSERVED_AT_LENGTH).nullable().optional(),
+  severity: z.number().min(-SEVERITY_OUTER_BOUND).max(SEVERITY_OUTER_BOUND).optional(),
+  confidence: z.string().max(MAX_CONFIDENCE_LENGTH).optional(),
+  source_id: z.string().max(MAX_SOURCE_ID_LENGTH).optional(),
+  source_url: z.string().max(MAX_SOURCE_URL_LENGTH).nullable().optional(),
+  org_name: z.string().max(MAX_ORG_NAME_LENGTH).nullable().optional(),
+  evidence: z
+    .unknown()
+    .optional()
+    .refine(
+      (value) => {
+        if (value === undefined) return true;
+        try {
+          return (JSON.stringify(value)?.length ?? 0) <= MAX_EVIDENCE_SERIALIZED_LENGTH;
+        } catch {
+          return false;
+        }
+      },
+      { message: `evidence sérialisé trop volumineux (max ${MAX_EVIDENCE_SERIALIZED_LENGTH})` },
+    ),
 });
 
 type IngestEvent = z.infer<typeof eventSchema>;
@@ -53,9 +91,9 @@ const DEFAULT_SOURCE_ID = "hermes_radar_cyber";
 export const MAX_INGEST_EVENTS = 500;
 
 export const ingestBodySchema = z.object({
-  generated_at: z.string().optional(),
-  profile: z.string().optional(),
-  items_in: z.number().optional(),
+  generated_at: z.string().max(MAX_GENERATED_AT_LENGTH).optional(),
+  profile: z.string().max(MAX_PROFILE_LENGTH).optional(),
+  items_in: z.number().int().min(0).max(MAX_ITEMS_IN).optional(),
   events: z.array(eventSchema).max(MAX_INGEST_EVENTS),
 });
 
@@ -155,7 +193,9 @@ export default async function (app: FastifyInstance) {
     };
     const closeAll = async (status: "ok" | "error", error?: string) => {
       for (const run of runs.values()) {
-        await closeRun(run.id, { status, itemsIn: run.itemsIn, itemsNew: run.itemsNew, ...(error ? { error } : {}) }).catch(() => {});
+        await closeRun(run.id, { status, itemsIn: run.itemsIn, itemsNew: run.itemsNew, ...(error ? { error } : {}) }).catch((err) => {
+          app.log.error(err, `[ingest] closeRun(${run.id}) échoué`);
+        });
       }
     };
     try {
@@ -166,6 +206,20 @@ export default async function (app: FastifyInstance) {
         if (!langue.keep) {
           skipped++;
           rejected.push({ dedupKey: e.dedup_key ?? null, reasons: [`langue_${langue.language}`] });
+          continue;
+        }
+        // La déclaration TLP du flux est lue avant l'admission : le prédicat
+        // public et l'export exigent `evidence->>'tlp' = 'CLEAR'`. Une
+        // déclaration restreinte est rejetée (jamais rétrogradée en silence).
+        const declaree = typeof e.evidence === "object" && e.evidence !== null
+          ? (e.evidence as Record<string, unknown>).tlp
+          : undefined;
+        const tlpCanonique = typeof declaree === "string"
+          ? declaree.trim().toUpperCase().replace(/^TLP:/, "")
+          : null;
+        if (tlpCanonique !== null && tlpCanonique !== "CLEAR" && tlpCanonique !== "WHITE") {
+          skipped++;
+          rejected.push({ dedupKey: e.dedup_key ?? null, reasons: [`tlp_${tlpCanonique.toLowerCase()}`] });
           continue;
         }
         const admitted = admitEvent({
@@ -209,7 +263,10 @@ export default async function (app: FastifyInstance) {
           confidence: event.confidence ?? "C3",
           sourceId: event.sourceId,
           sourceUrl: event.sourceUrl ?? `urn:source:${event.sourceId}`,
-          evidence: JSON.stringify(withRunId(event.evidence ?? {}, run.id)),
+          // Déclaration TLP canonique au niveau attendu par le prédicat :
+          // absente, l'événement resterait invisible bien que la colonne vaille
+          // CLEAR par défaut.
+          evidence: JSON.stringify(withRunId({ ...(event.evidence ?? {}), tlp: "CLEAR" }, run.id)),
           geoType: event.geoType,
           regional: portee.regional,
           regionalMotif: portee.motif,
@@ -257,12 +314,17 @@ export default async function (app: FastifyInstance) {
             subject: ligne.dedupKey,
             summary: `${ligne.sourceId} : événement admis via POST /api/ingest`,
             actor: "collecteur:ingest_http",
-            payload: { family: ligne.family, assertionType: ligne.assertionType },
+            payload: { family: ligne.family, assertionType: ligne.assertionType, runId: ligne.run.id },
             validAt: ligne.observedAt,
           });
         }
       }
-      if (faits.length > 0) await consignerLot(faits);
+      if (faits.length > 0) {
+        const lot = await consignerLot(faits);
+        if (lot.lacunes > 0 || lot.erreurs.length > 0) {
+          app.log.warn(`[ingest] journal : ${lot.consignes} fait(s) consigné(s), ${lot.lacunes} lacune(s), ${lot.erreurs.length} échec(s) — ${lot.erreurs[0]?.slice(0, 120) ?? ""}`);
+        }
+      }
     } catch (error) {
       await closeAll("error", error instanceof Error ? error.message : String(error));
       throw error;

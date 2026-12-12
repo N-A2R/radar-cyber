@@ -51,10 +51,12 @@ export const FORUM_RELEVANCE: RelevanceConfig = {
   warnings: [],
 };
 
+// Du plus long au plus court : « charente-maritime » doit gagner sur le
+// « charente » qu'il contient, comme dans scan/detect.ts.
 const NA_PLACES: readonly string[] = [
   ...Object.values(DEPT_LABELS),
   ...PREFECTURES.filter((place) => place.length >= 5),
-];
+].sort((a, b) => b.length - a.length);
 
 const VICTIM_DATA: readonly RegExp[] = [
   /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/,

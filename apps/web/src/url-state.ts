@@ -79,6 +79,8 @@ export type AppUrlState = {
 	directory: DirectoryUrlState;
 	/** Fiche organisation ouverte, pour un lien direct. */
 	org: number | null;
+	/** Événement ouvert dans l'inspecteur, pour un lien direct. */
+	event: string | null;
 	/** Filtres de l'ancien écran d'accueil (`family`, `dept`). */
 	today: TodayUrlState;
 	/** Département sélectionné dans le panneau régional. */
@@ -114,6 +116,7 @@ export const DEFAULT_STATE: AppUrlState = {
 	today: DEFAULT_TODAY,
 	review: DEFAULT_REVIEW,
 	org: null,
+	event: null,
 	naDept: null,
 };
 
@@ -153,52 +156,79 @@ const LEGACY_ROUTES: Record<string, LegacyRoute> = {
 	dossier: { view: "journal", journalTab: "dossier" },
 };
 
+/**
+ * Slices inactives : la destination ouverte garde ses clés legacy
+ * (`panel`, `tab`, `q`, `bucket`, `dept`…), les autres slices sont
+ * sérialisées sous des préfixes distincts (`mp`, `at`, `st`, `jt` pour les
+ * panneaux/onglets, `d…` pour le directory, `r…` pour la revue). Sans cela,
+ * naviguer puis recharger perdait panneaux, onglets et filtres des vues
+ * quittées. Valeurs par défaut omises, comme pour la vue active.
+ */
+function parseDirectory(params: URLSearchParams, prefix: string): DirectoryUrlState {
+	const get = (key: string): string | null => params.get(`${prefix}${key}`);
+	const dept = get("dept");
+	const sort = get("sort") ?? "";
+	const page = Number(get("page"));
+	const size = Number(get("size"));
+	return {
+		q: get("q") ?? "",
+		kind: get("kind") || null,
+		sector: get("sector") || null,
+		dept: dept && /^[0-9ABab]{2,3}$/.test(dept) ? dept : null,
+		withEvents: get("events") === "1",
+		withoutEvents: get("sans") === "1",
+		sort: ["name", "eventCount", "city", "dept", "relevance"].includes(sort)
+			? sort
+			: DEFAULT_DIRECTORY.sort,
+		dir: params.has(`${prefix}dir`)
+			? (get("dir") === "asc" ? "asc" : "desc")
+			: DEFAULT_DIRECTORY.dir,
+		page: Number.isInteger(page) && page > 0 ? Math.min(1000, page) : 0,
+		size: SIZES.includes(size) ? size : DEFAULT_DIRECTORY.size,
+	};
+}
+
+function parseReview(params: URLSearchParams, prefix: string): ReviewUrlState {
+	const bucket = params.get(`${prefix}bucket`);
+	return {
+		bucket: isRevueBucket(bucket) ? bucket : "",
+		q: params.get(`${prefix}q`) ?? "",
+	};
+}
+
 export function parseHash(hash: string): AppUrlState {
 	const clean = hash.replace(/^#\/?/, "");
 	const [path, search = ""] = clean.split("?");
 	const params = new URLSearchParams(search);
 	// `#/sources` et `#/journal` sont des destinations : leur `?tab=` fait foi.
 	const legacy = isView(path) ? undefined : LEGACY_ROUTES[path];
+	const view: ViewId = legacy ? legacy.view : (isView(path) ? path : DEFAULT_STATE.view);
 
-	let view: ViewId;
-	let mapPanel: MapPanel;
-	let actionTab: ActionTab;
-	let sourcesTab: SourcesTab;
-	let journalTab: JournalTab;
-	if (legacy) {
-		view = legacy.view;
-		mapPanel = legacy.mapPanel ?? DEFAULT_MAP_PANEL;
-		actionTab = legacy.actionTab ?? DEFAULT_ACTION_TAB;
-		sourcesTab = legacy.sourcesTab ?? DEFAULT_SOURCES_TAB;
-		journalTab = legacy.journalTab ?? DEFAULT_JOURNAL_TAB;
-	} else {
-		view = isView(path) ? path : DEFAULT_STATE.view;
-		mapPanel = oneOf(MAP_PANELS, params.get("panel"), DEFAULT_MAP_PANEL);
-		actionTab = oneOf(ACTION_TABS, params.get("tab"), DEFAULT_ACTION_TAB);
-		sourcesTab = oneOf(SOURCES_TABS, params.get("tab"), DEFAULT_SOURCES_TAB);
-		journalTab = oneOf(JOURNAL_TABS, params.get("tab"), DEFAULT_JOURNAL_TAB);
-	}
+	// `panel`/`tab` ne font foi que dans la destination ouverte ; pour les
+	// slices inactives, `mp`/`at`/`st`/`jt`. Une route legacy fixe son
+	// panneau/onglet et ignore `panel`/`tab`, comme avant.
+	const mapPanel: MapPanel = legacy?.mapPanel
+		?? (view === "map" && !legacy
+			? oneOf(MAP_PANELS, params.get("panel"), DEFAULT_MAP_PANEL)
+			: oneOf(MAP_PANELS, params.get("mp"), DEFAULT_MAP_PANEL));
+	const actionTab: ActionTab = legacy?.actionTab
+		?? (view === "action" && !legacy
+			? oneOf(ACTION_TABS, params.get("tab"), DEFAULT_ACTION_TAB)
+			: oneOf(ACTION_TABS, params.get("at"), DEFAULT_ACTION_TAB));
+	const sourcesTab: SourcesTab = legacy?.sourcesTab
+		?? (view === "sources" && !legacy
+			? oneOf(SOURCES_TABS, params.get("tab"), DEFAULT_SOURCES_TAB)
+			: oneOf(SOURCES_TABS, params.get("st"), DEFAULT_SOURCES_TAB));
+	const journalTab: JournalTab = legacy?.journalTab
+		?? (view === "journal" && !legacy
+			? oneOf(JOURNAL_TABS, params.get("tab"), DEFAULT_JOURNAL_TAB)
+			: oneOf(JOURNAL_TABS, params.get("jt"), DEFAULT_JOURNAL_TAB));
 
-	const size = Number(params.get("size"));
-	const page = Number(params.get("page"));
 	const org = Number(params.get("org"));
+	const event = params.get("event");
 	const dept = params.get("dept");
-	const sort = params.get("sort") ?? "";
 	const family = params.get("family");
 	const naDept = params.get("naDept");
-	const bucket = params.get("bucket");
-	const tabParam = params.get("tab");
-
-	if (!legacy) {
-		// Le paramètre `tab` est interprété dans la destination ouverte.
-		if (view === "action") actionTab = oneOf(ACTION_TABS, tabParam, DEFAULT_ACTION_TAB);
-		if (view === "sources") sourcesTab = oneOf(SOURCES_TABS, tabParam, DEFAULT_SOURCES_TAB);
-		if (view === "journal") journalTab = oneOf(JOURNAL_TABS, tabParam, DEFAULT_JOURNAL_TAB);
-	}
-	if (view !== "map") mapPanel = DEFAULT_MAP_PANEL;
-	if (view !== "action") actionTab = DEFAULT_ACTION_TAB;
-	if (view !== "sources") sourcesTab = DEFAULT_SOURCES_TAB;
-	if (view !== "journal") journalTab = DEFAULT_JOURNAL_TAB;
 
 	return {
 		view,
@@ -210,62 +240,79 @@ export function parseHash(hash: string): AppUrlState {
 			family: family && /^[A-Za-z0-9_-]{1,64}$/.test(family) ? family : null,
 			dept: dept && /^[0-9ABab]{2,3}$/.test(dept) ? dept : null,
 		},
-		review: {
-			bucket: isRevueBucket(bucket) ? bucket : "",
-			q: params.get("q") ?? "",
-		},
+		// `q`/`dept` appartiennent à la slice active ; les inactives
+		// (`dq…`, `rq…`) ne se mélangent plus entre directory et revue.
+		review: parseReview(params, view === "action" ? "" : "r"),
 		org: Number.isInteger(org) && org > 0 ? org : null,
+		event: event && /^[A-Za-z0-9_-]{1,64}$/.test(event) ? event : null,
 		naDept: naDept && /^[0-9]{2}$/.test(naDept) ? naDept : null,
-		directory: {
-			q: params.get("q") ?? "",
-			kind: params.get("kind") || null,
-			sector: params.get("sector") || null,
-			dept: dept && /^[0-9ABab]{2,3}$/.test(dept) ? dept : null,
-			withEvents: params.get("events") === "1",
-			withoutEvents: params.get("sans") === "1",
-			sort: ["name", "eventCount", "city", "dept", "relevance"].includes(sort)
-				? sort
-				: DEFAULT_DIRECTORY.sort,
-			dir: params.has("dir")
-				? (params.get("dir") === "asc" ? "asc" : "desc")
-				: DEFAULT_DIRECTORY.dir,
-			page: Number.isInteger(page) && page > 0 ? Math.min(1000, page) : 0,
-			size: SIZES.includes(size) ? size : DEFAULT_DIRECTORY.size,
-		},
+		directory: parseDirectory(params, view === "map" ? "" : "d"),
 	};
 }
 
-/** Sérialise en omettant les valeurs par défaut : une URL courte se partage. */
+function serializeReview(params: URLSearchParams, review: ReviewUrlState, prefix: string): void {
+	if (review.bucket) params.set(`${prefix}bucket`, review.bucket);
+	if (review.q) params.set(`${prefix}q`, review.q);
+}
+
+function serializeDirectory(
+	params: URLSearchParams,
+	d: DirectoryUrlState,
+	prefix: string,
+	deptFallback: string | null,
+): void {
+	if (d.q) params.set(`${prefix}q`, d.q);
+	if (d.kind) params.set(`${prefix}kind`, d.kind);
+	if (d.sector) params.set(`${prefix}sector`, d.sector);
+	if (d.dept) params.set(`${prefix}dept`, d.dept);
+	else if (deptFallback) params.set(`${prefix}dept`, deptFallback);
+	if (d.withEvents) params.set(`${prefix}events`, "1");
+	if (d.withoutEvents) params.set(`${prefix}sans`, "1");
+	if (d.sort && d.sort !== DEFAULT_DIRECTORY.sort) params.set(`${prefix}sort`, d.sort);
+	if (d.dir !== DEFAULT_DIRECTORY.dir) params.set(`${prefix}dir`, d.dir);
+	if (d.page > 0) params.set(`${prefix}page`, String(d.page));
+	if (d.size !== DEFAULT_DIRECTORY.size) params.set(`${prefix}size`, String(d.size));
+}
+
+/**
+ * Sérialise en omettant les valeurs par défaut : une URL courte se partage.
+ * Les slices inactives non-défaut partent sous préfixes distincts
+ * (`mp`/`at`/`st`/`jt`, `d…`, `r…`) ; la vue active garde ses clés legacy,
+ * donc une URL qui ne porte que la vue ouverte est inchangée.
+ */
 export function toHash(state: AppUrlState): string {
 	const params = new URLSearchParams();
 	if (state.view === "map") {
 		if (state.mapPanel !== DEFAULT_MAP_PANEL) params.set("panel", state.mapPanel);
 		if (state.today.family) params.set("family", state.today.family);
-		const d = state.directory;
-		if (d.q) params.set("q", d.q);
-		if (d.kind) params.set("kind", d.kind);
-		if (d.sector) params.set("sector", d.sector);
-		if (d.dept) params.set("dept", d.dept);
-		else if (state.today.dept) params.set("dept", state.today.dept);
-		if (d.withEvents) params.set("events", "1");
-		if (d.withoutEvents) params.set("sans", "1");
-		if (d.sort && d.sort !== DEFAULT_DIRECTORY.sort) params.set("sort", d.sort);
-		if (d.dir !== DEFAULT_DIRECTORY.dir) params.set("dir", d.dir);
-		if (d.page > 0) params.set("page", String(d.page));
-		if (d.size !== DEFAULT_DIRECTORY.size) params.set("size", String(d.size));
+		serializeDirectory(params, state.directory, "", state.today.dept);
+	} else {
+		// Carte inactive : `dept` legacy reste libre pour le filtre hérité
+		// « Aujourd'hui », le directory part en `d…`.
+		if (state.mapPanel !== DEFAULT_MAP_PANEL) params.set("mp", state.mapPanel);
+		if (state.today.family) params.set("family", state.today.family);
+		if (state.today.dept) params.set("dept", state.today.dept);
+		serializeDirectory(params, state.directory, "d", null);
 	}
 	if (state.view === "action") {
 		if (state.actionTab !== DEFAULT_ACTION_TAB) params.set("tab", state.actionTab);
-		if (state.review.bucket) params.set("bucket", state.review.bucket);
-		if (state.review.q) params.set("q", state.review.q);
+		serializeReview(params, state.review, "");
+	} else {
+		if (state.actionTab !== DEFAULT_ACTION_TAB) params.set("at", state.actionTab);
+		serializeReview(params, state.review, "r");
 	}
-	if (state.view === "sources" && state.sourcesTab !== DEFAULT_SOURCES_TAB) {
-		params.set("tab", state.sourcesTab);
+	if (state.view === "sources") {
+		if (state.sourcesTab !== DEFAULT_SOURCES_TAB) params.set("tab", state.sourcesTab);
+	} else if (state.sourcesTab !== DEFAULT_SOURCES_TAB) {
+		params.set("st", state.sourcesTab);
 	}
-	if (state.view === "journal" && state.journalTab !== DEFAULT_JOURNAL_TAB) {
-		params.set("tab", state.journalTab);
+	if (state.view === "journal") {
+		if (state.journalTab !== DEFAULT_JOURNAL_TAB) params.set("tab", state.journalTab);
+	} else if (state.journalTab !== DEFAULT_JOURNAL_TAB) {
+		params.set("jt", state.journalTab);
 	}
 	if (state.org !== null) params.set("org", String(state.org));
+	if (state.event) params.set("event", state.event);
 	if (state.naDept) params.set("naDept", state.naDept);
 	const search = params.toString();
 	return `#/${state.view}${search ? `?${search}` : ""}`;

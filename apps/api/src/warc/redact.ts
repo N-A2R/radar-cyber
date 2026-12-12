@@ -3,6 +3,9 @@
  * identifier may enter a WARC file. Grey sources stay accepted; only
  * personal data is removed from the captured body.
  */
+import { isIP } from "node:net";
+import { isPublicIp } from "../security/network.js";
+
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const PHONE = /(?:\+33[\s.-]?\(?0\)?|0)[\s.-]?[1-9](?:[\s.-]?\d{2}){4}\b/g;
 const NIR = /\b[12]\s?\d{2}\s?(?:0[1-9]|1[0-2])\s?\d{2,3}\s?\d{3}\s?\d{3}\s?\d{2}\b/g;
@@ -32,11 +35,10 @@ export function isPublicHttpUrl(raw: string): boolean {
 	}
 	if (!/^https?:$/.test(url.protocol) || url.username || url.password) return false;
 	const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-	if (PRIVATE_HOST.test(host) || host === "::1") return false;
-	if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return false;
-	const private172 = /^172\.(\d+)\./.exec(host);
-	if (private172 && Number(private172[1]) >= 16 && Number(private172[1]) <= 31) return false;
-	if (/^169\.254\./.test(host) || /^0\./.test(host)) return false;
+	if (PRIVATE_HOST.test(host)) return false;
+	// Toute adresse IP passe par la politique réseau partagée (IPv6 privée,
+	// CGNAT, IPv4-mapped incluse) : une liste locale incomplète les laissait passer.
+	if (isIP(host) !== 0) return isPublicIp(host);
 	return true;
 }
 

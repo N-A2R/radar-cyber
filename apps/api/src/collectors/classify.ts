@@ -184,8 +184,9 @@ function escapeRegExp(term: string): string {
 }
 
 /**
- * Un terme est délimité à gauche, et à droite aussi sauf s'il finit par `-`
- * (`cve-` doit matcher `cve-2024-1234`). Un `s` final optionnel couvre le
+ * Un terme est délimité à gauche, et à droite aussi, sauf s'il finit par `-` :
+ * `cve-` exige alors un identifiant CVE réel (`(?=\d{4}-\d{4,})`, comme
+ * pertinence.ts), jamais le préfixe seul ni une sous-chaîne libre. Un `s` final optionnel couvre le
  * pluriel anglais/français (« cyberattaques », « breaches »). Les frontières
  * utilisent les classes Unicode lettres/chiffres : un tiret ou une apostrophe
  * coupe le mot.
@@ -193,7 +194,9 @@ function escapeRegExp(term: string): string {
 function termPattern(term: string): string {
   const left = String.raw`(?<![\p{L}\p{N}])`;
   const body = escapeRegExp(term);
-  const right = term.endsWith("-") ? "" : String.raw`s?(?![\p{L}\p{N}])`;
+  const right = term.endsWith("-")
+    ? String.raw`(?=\d{4}-\d{4,})`
+    : String.raw`s?(?![\p{L}\p{N}])`;
   return `${left}${body}${right}`;
 }
 

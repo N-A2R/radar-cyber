@@ -240,3 +240,9 @@ test("export mensuel : filtre par mois et mois invalide rejeté", async () => {
   const invalide = await app.inject({ method: "GET", url: "/api/violations-rgpd/export.csv?mois=2026-13" });
   assert.equal(invalide.statusCode, 400);
 });
+
+test("bornesMois ne mappe pas les années 0-99 sur le XXe siècle", async () => {
+  const { bornesMois } = await import("../src/export/violations-rgpd.js");
+  assert.deepEqual(bornesMois("0024-01"), ["0024-01-01T00:00:00.000Z", "0024-02-01T00:00:00.000Z"]);
+  assert.deepEqual(bornesMois("2026-12"), ["2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z"]);
+});

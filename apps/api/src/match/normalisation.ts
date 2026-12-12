@@ -36,8 +36,8 @@ export const GENERIC_TOKENS = new Set([
  * `œ`/`æ` ne se décomposent pas en NFD : traités explicitement, en minuscule
  * comme en majuscule, avant la décomposition.
  */
-export function normalizeNom(texte: string): string {
-	return texte
+export function normalizeNom(texte: unknown): string {
+	return String(texte ?? "")
 		.replace(/œ/g, "oe")
 		.replace(/Œ/g, "OE")
 		.replace(/æ/g, "ae")

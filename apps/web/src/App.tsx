@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
 import { TopNav, TopNavItem } from "@astryxdesign/core/TopNav";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -37,12 +38,12 @@ import { buildBuckets, eventsInBucket, withEmptyBuckets } from "./map/timeline.j
 // squelette occupe la même zone jusqu'à l'arrivée du chunk.
 function ViewSkeleton() {
   return (
-    <div className="view-skeleton" role="status" aria-live="polite">
+    <Card variant="transparent" padding={0} className="view-skeleton" role="status" aria-live="polite">
       <span className="view-skeleton__label">chargement…</span>
       <span className="view-skeleton__line" />
       <span className="view-skeleton__line" />
       <span className="view-skeleton__line" />
-    </div>
+    </Card>
   );
 }
 
@@ -105,7 +106,7 @@ export function pageVisible(): boolean {
 
 /** Vue, panneau, onglet et fiche ouverte = navigation ; le reste = filtrage. */
 function urlKey(state: AppUrlState): string {
-  return `${state.view}\u0000${state.mapPanel}\u0000${state.actionTab}\u0000${state.sourcesTab}\u0000${state.journalTab}\u0000${state.org ?? ""}`;
+  return `${state.view}\u0000${state.mapPanel}\u0000${state.actionTab}\u0000${state.sourcesTab}\u0000${state.journalTab}\u0000${state.org ?? ""}\u0000${state.event ?? ""}`;
 }
 
 type AppExportInput = {
@@ -278,11 +279,13 @@ export default function App() {
   const [loading, setLoading] = useState(!MOCK_MODE);
   const [reloadSignal, setReloadSignal] = useState(0);
   const recharger = useCallback(() => setReloadSignal((n) => n + 1), []);
-  const [family, setFamily] = useState<string | null>(null);
-  // Un lien `#/today?family=…` garde son filtre dans le fil de la Carte.
-  useEffect(() => {
-    setFamily(urlState.today.family);
-  }, [urlState.today.family]);
+  // La famille affichée vient de l'URL (`#/today?family=…` ou `#/map?family=…`) :
+  // choisir un filtre l'écrit dans `today.family`, donc un lien copié ou un
+  // rechargement le retrouvent. Hors `urlKey`, l'effet URL fait un replaceState.
+  const family = urlState.today.family;
+  const onFamily = useCallback((next: string | null) => {
+    setUrlState((prev) => (prev.today.family === next ? prev : { ...prev, today: { ...prev.today, family: next } }));
+  }, []);
   // Ordre du fil : « régional d'abord » par défaut, « tout » = ordre de l'API.
   const [regionalFirst, setRegionalFirst] = useState(true);
   /**
@@ -293,15 +296,23 @@ export default function App() {
   const [portee, setPortee] = useState<"region" | "toutes" | "vulnerabilites">("region");
   // Le fil d'événements change sans relancer les endpoints du shell.
   const porteeRef = useRef(portee);
+  // Sépare les écritures : un tick de polling en vol ne doit pas écraser un
+  // load initial plus récent, ni l'inverse. Incrémentée par chaque effet qui
+  // reload (initial, changement de périmètre).
+  const generationRef = useRef(0);
   const porteeInitiale = useRef(true);
   const orgsRef = useRef<Org[]>([]);
   const mainRef = useRef<HTMLElement | null>(null);
   const urlKeyRef = useRef<string | null>(null);
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
+  const selectedEventId = urlState.event;
   const sheetOrgId = urlState.org;
   const setSheetOrgId = useCallback((id: number | null) => {
-    setUrlState((prev) => (prev.org === id ? prev : { ...prev, org: id }));
+    setUrlState((prev) =>
+      prev.org === id && prev.event === null ? prev : { ...prev, org: id, event: null });
+  }, []);
+  const closeInspector = useCallback(() => {
+    setUrlState((prev) =>
+      prev.org === null && prev.event === null ? prev : { ...prev, org: null, event: null });
   }, []);
   const [connected, setConnected] = useState(false);
   // Le fond par défaut est le plan sombre : l'imagerie satellite est superbe
@@ -313,6 +324,9 @@ export default function App() {
   const [mapEvents, setMapEvents] = useState<MapTimelineEvent[]>([]);
   const [mapTotal, setMapTotal] = useState(0);
   const [mapLoading, setMapLoading] = useState(false);
+  // Bucket auquel appartiennent les événements affichés : un changement de
+  // bucket les vide immédiatement, un rechargement du même bucket les garde.
+  const mapLoadedBucketRef = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(() => getAuthToken());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
@@ -463,6 +477,8 @@ export default function App() {
     // son `statement_timeout` — le `Promise.all` rejetait, et organisations,
     // événements et sources n'étaient jamais posés en état.
     const load = async () => {
+      const generation = ++generationRef.current;
+      const isCurrent = () => generation === generationRef.current;
       const labels = ["organisations", "événements", "sources", "graphe", "vue NA", "état détaillé", "causes des sources rouges", "graphe temporel"] as const;
       const results = await Promise.allSettled([
         api.orgs(),
@@ -474,6 +490,7 @@ export default function App() {
         api.healthCauses(),
         api.graphTemporal(),
       ]);
+      if (!isCurrent()) return;
       const [o, e, s, g, na, hd, hc, tg] = results;
       if (o.status === "fulfilled") setOrgs(o.value);
       if (e.status === "fulfilled") setEvents(e.value);
@@ -494,8 +511,12 @@ export default function App() {
       const failed = results.flatMap((r, i) => (r.status === "rejected" ? [labels[i]] : []));
       setError(failed.length > 0 ? `indisponible : ${failed.join(", ")}` : null);
       setLoading(false);
-      const arcs = await loadFlows().catch(() => []);
-      setFlows(arcs);
+      try {
+        const arcs = await loadFlows();
+        if (isCurrent()) setFlows(arcs);
+      } catch (err) {
+        console.error("chargement des flux échoué", err);
+      }
     };
     void load();
   }, [loadFlows, token, reloadSignal]);
@@ -509,10 +530,11 @@ export default function App() {
       return;
     }
     porteeRef.current = portee;
+    const generation = ++generationRef.current;
     const controller = new AbortController();
     api.events(FEED_LIMIT, "regional", portee, controller.signal)
       .then((nouveaux) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || generation !== generationRef.current) return;
         setEvents(nouveaux);
         const orgsConnues = orgsRef.current;
         if (orgsConnues.length > 0) {
@@ -521,7 +543,7 @@ export default function App() {
           setInstantane({ at, data: { orgs: orgsConnues, events: nouveaux } });
         }
       })
-      .catch(() => { /* le fil garde les événements déjà chargés */ });
+      .catch((err: unknown) => { console.error("chargement des événements échoué", err); });
     return () => controller.abort();
   }, [portee, token, memoire]);
 
@@ -535,13 +557,13 @@ export default function App() {
         view === "map" ? urlState.mapPanel : undefined,
         view === "sources" ? urlState.sourcesTab : undefined,
       );
-      if (plan.graph) api.graph(90).then(setGraph).catch(() => {});
+      if (plan.graph) api.graph(90).then(setGraph).catch((err: unknown) => { console.error("polling graphe échoué", err); });
       if (plan.health) {
-        api.healthDetail().then(setHealthDetail).catch(() => {});
-        api.healthCauses().then(setHealthCauses).catch(() => {});
+        api.healthDetail().then(setHealthDetail).catch((err: unknown) => { console.error("polling état détaillé échoué", err); });
+        api.healthCauses().then(setHealthCauses).catch((err: unknown) => { console.error("polling causes des sources rouges échoué", err); });
       }
-      if (plan.na) api.naOverview().then(setNaOverview).catch(() => {});
-      if (plan.flows) loadFlows().then(setFlows).catch(() => {});
+      if (plan.na) api.naOverview().then(setNaOverview).catch((err: unknown) => { console.error("polling vue NA échouée", err); });
+      if (plan.flows) loadFlows().then(setFlows).catch((err: unknown) => { console.error("polling flux échoué", err); });
     };
     const timer = setInterval(rafraichir, 30_000);
     document.addEventListener("visibilitychange", rafraichir);
@@ -561,7 +583,7 @@ export default function App() {
     api
       .naEvents(urlState.naDept)
       .then((f) => setNaFil(f))
-      .catch(() => setNaFil(null));
+      .catch((err: unknown) => { console.error("chargement des événements NA échoué", err); });
   }, [urlState.naDept, token]);
 
   // The scrubber is populated only while the Carte panneau is open. In mock
@@ -579,12 +601,17 @@ export default function App() {
       .then((response) => {
         if (!controller.signal.aborted) setMapBuckets(withEmptyBuckets(response.buckets, 12));
       })
-      .catch(() => { if (!controller.signal.aborted) setMapBuckets([]); });
+      .catch((err: unknown) => { if (!controller.signal.aborted) console.error("chargement des buckets cartographiques échoué", err); });
     return () => controller.abort();
   }, [timelineVisible, token, reloadSignal]);
 
   useEffect(() => {
     if (!timelineVisible) return;
+    if (mapLoadedBucketRef.current !== mapBucket) {
+      mapLoadedBucketRef.current = mapBucket;
+      setMapEvents([]);
+      setMapTotal(0);
+    }
     if (MOCK_MODE) {
       const visible = eventsInBucket(mockData.events, mapBucket);
       setMapEvents(visible.slice(0, 1000));
@@ -600,11 +627,8 @@ export default function App() {
         setMapEvents(response.events);
         setMapTotal(response.total);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setMapEvents([]);
-          setMapTotal(0);
-        }
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) console.error("chargement des événements du bucket échoué", err);
       })
       .finally(() => { if (!controller.signal.aborted) setMapLoading(false); });
     return () => controller.abort();
@@ -781,10 +805,9 @@ export default function App() {
   const openOrgSheet = useCallback((id: number) => setSheetOrgId(id), [setSheetOrgId]);
 
   const openEventInspector = useCallback((id: string) => {
-    setSelectedEventId(id);
-    setSelectedOrgId(null);
-    setSheetOrgId(null);
-  }, [setSheetOrgId]);
+    setUrlState((prev) =>
+      prev.event === id && prev.org === null ? prev : { ...prev, event: id, org: null });
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -934,8 +957,7 @@ export default function App() {
   }, []);
   useEffect(() => () => affectedController.current?.abort(), []);
 
-  const inspectorOpen =
-    selectedEventId !== null || selectedOrgId !== null || sheetOrgId !== null;
+  const inspectorOpen = selectedEventId !== null || sheetOrgId !== null;
 
   // Le fil n'est utile qu'à la Carte. Ailleurs, chaque destination garde
   // toute la largeur : pas de colonne permanente qui parasite la lecture.
@@ -960,7 +982,7 @@ export default function App() {
 
   return (
     <ExportProvider>
-    <div className="shell" data-view={view}>
+    <Card variant="transparent" padding={0} className="shell" data-view={view}>
       <Button
         type="button"
         className="skip-link"
@@ -972,10 +994,10 @@ export default function App() {
       ) : null}
 
       <header className="rail">
-        <div className="wordmark">
+        <Card variant="transparent" padding={0} className="wordmark">
           <b>Radar Cyber</b>
           <span>Nouvelle-Aquitaine</span>
-        </div>
+        </Card>
 
         <TopNav
           className="rail__nav"
@@ -987,7 +1009,7 @@ export default function App() {
               href={toHash({ ...urlState, view: id })}
               isSelected={view === id}
               aria-current={view === id ? "page" : undefined}
-              onClick={(event) => { event.preventDefault(); navigate(id); }}
+              onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(id); }}
             >
               {id === "action" && unseenAlerts > 0 ? (
                 <span className="rail__nav-label">
@@ -1036,11 +1058,11 @@ export default function App() {
 
       {error ? <p className="shell__error" role="alert" aria-live="assertive">API : {error}</p> : null}
       {logoutState === "failed" ? (
-        <div className="shell__error" role="alert" aria-live="assertive">
+        <Card variant="transparent" padding={0} className="shell__error" role="alert" aria-live="assertive">
           <span>Session distante encore active : la révocation a échoué, vous restez connecté.</span>
           <Button label="Réessayer" variant="ghost" size="sm" onClick={() => void onLogout()} />
           <Button label="Se déconnecter quand même" variant="ghost" size="sm" onClick={() => finishLogout(true)} />
-        </div>
+        </Card>
       ) : null}
       {/* Offline first: the cache age replaces the live claim; an API error
           with no offline event still reports stale snapshot data. */}
@@ -1055,7 +1077,9 @@ export default function App() {
         </p>
       ) : null}
 
-      <div
+      <Card
+        variant="transparent"
+        padding={0}
         className="shell__body"
         data-feed={feedState}
         data-inspector={inspectorOpen ? "open" : "closed"}
@@ -1071,7 +1095,7 @@ export default function App() {
             >
               ‹
             </button>
-            <div className="family-filter" role="group" aria-label="Périmètre du fil">
+            <Card variant="transparent" padding={0} className="family-filter" role="group" aria-label="Périmètre du fil">
               <span className="family-filter__label">Périmètre</span>
               <button
                 type="button"
@@ -1098,18 +1122,15 @@ export default function App() {
               >
                 <span>Vulnérabilités</span>
               </button>
-            </div>
+            </Card>
             <Suspense fallback={<ViewSkeleton />}>
               <EventList
                 events={ordered}
                 byFamily={byFamily}
                 family={family}
-                onFamily={setFamily}
+                onFamily={onFamily}
                 selectedEventId={selectedEventId}
-                onSelectEvent={(id) => {
-                  setSelectedEventId(id);
-                  setSelectedOrgId(null);
-                }}
+                onSelectEvent={openEventInspector}
                 loading={loading}
                 error={null}
                 onRetry={recharger}
@@ -1147,7 +1168,7 @@ export default function App() {
               mapTotal={mapTotal}
               mapLoading={mapLoading}
               family={family}
-              onFamily={setFamily}
+              onFamily={onFamily}
               onOpenOrg={openOrgSheet}
               onOpenEvent={openEventInspector}
               initialPanel={urlState.mapPanel}
@@ -1203,6 +1224,7 @@ export default function App() {
               corpusError={corpusError}
               initialTab={urlState.sourcesTab}
               onTabChange={setSourcesTab}
+              demo={MOCK_MODE}
             />
           ) : null}
 
@@ -1220,23 +1242,19 @@ export default function App() {
           <section className="shell__inspect">
             <Suspense fallback={<ViewSkeleton />}>
             {sheetOrgId !== null ? (
-              <OrgSheet orgId={sheetOrgId} onClose={() => setSheetOrgId(null)} mock={MOCK_MODE} />
+              <OrgSheet orgId={sheetOrgId} onClose={closeInspector} mock={MOCK_MODE} />
             ) : (
               <Inspector
                 eventId={selectedEventId}
-                orgId={selectedOrgId}
+                orgId={null}
                 onOpenOrg={openOrgSheet}
-                onClose={() => {
-                  setSelectedEventId(null);
-                  setSelectedOrgId(null);
-                  setSheetOrgId(null);
-                }}
+                onClose={closeInspector}
               />
             )}
             </Suspense>
           </section>
         ) : null}
-      </div>
+      </Card>
 
       <Suspense fallback={null}>
       <CommandPalette
@@ -1247,7 +1265,7 @@ export default function App() {
         mock={MOCK_MODE ? { orgs, events } : null}
       />
       </Suspense>
-    </div>
+    </Card>
     </ExportProvider>
   );
 }

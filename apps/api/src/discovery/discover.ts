@@ -11,6 +11,7 @@ import {
 	decodeSitemapBody,
 	detectFeedFormat,
 	feedCandidatesFromUrls,
+	canonicalFeedUrl,
 	isSameSite,
 	normalizeHost,
 	parseRobotsSitemaps,
@@ -233,14 +234,15 @@ export async function discoverFeeds(options: DiscoveryOptions): Promise<Discover
 				const candidates = feedCandidatesFromUrls(urls, seed.domain);
 				for (const url of candidates.slice(0, options.maxCandidatesPerSeed ?? 10)) {
 					if (Date.now() >= deadline) break;
-					if (feeds.has(url) || !isSameSite(url, seed.domain)) {
+					const canonique = canonicalFeedUrl(url);
+					if (feeds.has(canonique) || !isSameSite(url, seed.domain)) {
 						if (!isSameSite(url, seed.domain)) report.outsideNaSkipped++;
 						continue;
 					}
 					report.candidatesProbed++;
 					const format = await validateFeed(stage, url);
 					if (format) {
-						feeds.set(url, { url, seedDomain: seed.domain, orgId: seed.orgId, format });
+						feeds.set(canonique, { url, seedDomain: seed.domain, orgId: seed.orgId, format });
 						options.onLog?.(`feed discovered: ${url}`);
 					}
 				}

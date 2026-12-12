@@ -5,6 +5,7 @@ import {
 	MOTEUR_RATTACHEMENT,
 	VERSIONS_HISTORIQUES,
 	decrireVersion,
+	gazetteerPourVersion,
 	resoudreAvecVersion,
 	DEPLOIEMENTS,
 	moteurActifA,
@@ -70,5 +71,12 @@ test("rejouer @2/@3 échoue explicitement au lieu d'exécuter @4", () => {
 			new RegExp(`${version} n'est pas rejouable`),
 		);
 		assert.match(decrireVersion(version), /non rejouable/);
+	}
+});
+
+test("une version d'une autre famille ne retombe pas sur le moteur courant", () => {
+	const gaz = gazetteerPourVersion([]);
+	for (const version of ["contrat@1", "regles@7"] as const) {
+		assert.throws(() => resoudreAvecVersion(gaz, "Acme", version), /autre famille/);
 	}
 });

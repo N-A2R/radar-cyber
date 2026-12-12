@@ -488,7 +488,8 @@ export function detecterRuptures(
 ): Rupture[] {
 	const ruptures: Rupture[] = [];
 	const tranches = new Map<string, EvenementInstantane[]>();
-	for (const evenement of evenementsLies) {
+	const valides = evenementsLies.filter((evenement) => dateIso(evenement.valid_at));
+	for (const evenement of valides) {
 		const cle = evenement.family;
 		const liste = tranches.get(cle) ?? [];
 		liste.push(evenement);
@@ -547,8 +548,8 @@ export function analyserIncident(
 	if (!dateIso(dateReference)) {
 		throw new ErreurRapportAnticipation("DATE_INVALIDE", `${incident.id} : date de référence invalide`);
 	}
-	if (!dateIso(instantane.j21) || !dateIso(instantane.fenetre.debut)) {
-		throw new ErreurRapportAnticipation("FENETRE_INVALIDE", `${incident.id} : J-21 ou début de fenêtre invalide`);
+	if (!dateIso(instantane.j21) || !dateIso(instantane.fenetre.debut) || !dateIso(instantane.fenetre.fin)) {
+		throw new ErreurRapportAnticipation("FENETRE_INVALIDE", `${incident.id} : J-21, début ou fin de fenêtre invalide`);
 	}
 	if (joursEntre(instantane.fenetre.debut, instantane.j21) !== JOURS_AVANCE - 1) {
 		ajouter("FENETRE_INCOHERENTE", "la fenêtre ne couvre pas exactement 21 jours");

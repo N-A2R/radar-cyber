@@ -12,7 +12,7 @@ import { hashSessionToken } from "../src/auth.js";
 import { HISTORIQUE_HASHE, lireAcces } from "../src/security/access-log.js";
 import { closePools, query } from "../src/db.js";
 import { installErrorHandler } from "../src/errors.js";
-import { installAccessControl } from "../src/security/rbac.js";
+import { installAccessControl, installIdentityResolution } from "../src/security/rbac.js";
 import { lireJournal } from "../src/journal/index.js";
 
 const TAG = `rbac${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -38,6 +38,7 @@ before(async () => {
 
   app = Fastify({ logger: false });
   installErrorHandler(app);
+  installIdentityResolution(app);
   installAccessControl(app);
   const reponse = async () => ({ ok: true });
   app.get("/api/health", reponse);
@@ -139,4 +140,23 @@ test("les lignes du journal des accès ne se réécrivent pas", async () => {
     query("UPDATE access_log SET statut=200 WHERE correlation_id='rbac-inconnue'"),
     /ne se réécrivent pas/,
   );
+});
+
+test("une clé API valide n'écrase pas la session présente (précédence session)", async () => {
+  const { generateApiKey, hashApiKey } = await import("../src/api-key.js");
+  const cle = generateApiKey();
+  const r = await query<{ id: number }>(
+    `INSERT INTO api_key (user_id, name, key_hash, key_prefix, scope, quota)
+     VALUES ($1, $2, $3, $4, 'read', 10) RETURNING id`,
+    [IDS.admin, `cle-${TAG}`, hashApiKey(cle), cle.slice(0, 12)],
+  );
+  try {
+    const avecBoth = await app.inject({
+      method: "GET", url: "/api/audit/acces",
+      headers: { authorization: `Bearer ${TOKENS.lecteur}`, "x-api-key": cle },
+    });
+    assert.equal(avecBoth.statusCode, 403, "la session lecteur l'emporte sur la clé admin");
+  } finally {
+    await query("DELETE FROM api_key WHERE id = $1", [r.rows[0]!.id]);
+  }
 });

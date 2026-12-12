@@ -11,10 +11,12 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { SCORE_LEVELS, SCORE_WEIGHTS } from "../analyse/confidence-score.js";
 import { query } from "../db.js";
+import { badRequest, notFound } from "../errors.js";
 
-const Id = z.coerce.number().int().positive();
-const EventParams = z.object({ eventId: Id });
-const AttachmentParams = z.object({ eventId: Id, orgId: Id });
+const EventId = z.coerce.number().int().positive().safe();
+const OrgId = z.coerce.number().int().positive().max(2147483647);
+const EventParams = z.object({ eventId: EventId });
+const AttachmentParams = z.object({ eventId: EventId, orgId: OrgId });
 
 type ConfidenceRow = {
   event_id: string;
@@ -96,9 +98,9 @@ export default async function confidenceRoute(app: FastifyInstance) {
     };
   });
 
-  app.get("/confidence/events/:eventId", async (req, reply) => {
+  app.get("/confidence/events/:eventId", async (req) => {
     const parsed = EventParams.safeParse(req.params);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid event id" });
+    if (!parsed.success) throw badRequest("invalid event id");
     const id = parsed.data.eventId;
     const result = await query<ConfidenceRow>(
       `SELECT event_id::text, fact_key, score, level, sources_distinct,
@@ -107,13 +109,13 @@ export default async function confidenceRoute(app: FastifyInstance) {
       [id],
     );
     const row = result.rows[0];
-    if (!row) return reply.code(404).send({ error: "event has no stored confidence score" });
+    if (!row) throw notFound("event has no stored confidence score");
     return present(row);
   });
 
-  app.get("/confidence/attachments/:eventId/:orgId", async (req, reply) => {
+  app.get("/confidence/attachments/:eventId/:orgId", async (req) => {
     const parsed = AttachmentParams.safeParse(req.params);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid attachment id" });
+    if (!parsed.success) throw badRequest("invalid attachment id");
     const { eventId, orgId } = parsed.data;
     const result = await query<ConfidenceRow>(
       `SELECT event_id::text, org_id::text, fact_key, score, level, sources_distinct,
@@ -122,7 +124,7 @@ export default async function confidenceRoute(app: FastifyInstance) {
       [eventId, orgId],
     );
     const row = result.rows[0];
-    if (!row) return reply.code(404).send({ error: "attachment has no stored confidence score" });
+    if (!row) throw notFound("attachment has no stored confidence score");
     return present(row);
   });
 }
