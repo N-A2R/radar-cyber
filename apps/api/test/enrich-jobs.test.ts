@@ -122,24 +122,28 @@ test("backoff exponentiel borné et aucune boucle infinie", async () => {
 
 test("un échec répété reste visible avec une tentative planifiée", async () => {
   const target: EnrichTarget = { type: "domain", value: `echec-${suffix}.invalid` };
-  for (let tentative = 1; tentative <= 3; tentative++) {
+  // Chemin lecture : recordEnrichmentFailure crée la ligne au premier appel
+  // puis ne compte plus rien (ni attempts, ni échéance) aux suivants.
+  let premiereEcheance: string | null | undefined;
+  for (let lecture = 1; lecture <= 3; lecture++) {
     const job = await recordEnrichmentFailure(target, new Error("whois indisponible"));
     assert.equal(job?.state, "failed");
-    assert.equal(job?.attempts, tentative);
+    assert.equal(job?.attempts, 1, `lecture ${lecture} ne doit pas incrementer attempts`);
     assert.ok(job?.next_try_at);
+    premiereEcheance ??= job?.next_try_at;
+    assert.equal(job?.next_try_at, premiereEcheance, "l'échéance ne bouge pas en lecture");
   }
   const job = await findEnrichJob(target);
   assert.ok(job);
   assert.equal(job.state, "failed");
-  assert.equal(job.attempts, 3);
+  assert.equal(job.attempts, 1);
   assert.ok(job.next_try_at);
 
-  // Un rejeu qui échoue aussi reste visible : il n'efface ni le compteur ni
-  // l'échéance, et ne déclenche aucune boucle de rejeu automatique.
+  // Un rejeu (exécution worker) qui échoue incrémente le compteur worker.
   const replay = await replayEnrichJob(job.id, alwaysFails);
   assert.equal(replay?.ok, false);
   assert.equal(replay?.job.state, "failed");
-  assert.equal(replay?.job.attempts, 4);
+  assert.equal(replay?.job.attempts, 2);
   assert.ok(replay?.job.next_try_at);
 
   const criterion =
