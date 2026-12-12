@@ -193,6 +193,9 @@ export class LiveAttackLayer {
   private map: unknown = null;
 
   onAdd(_map: unknown, gl: WebGL2RenderingContext): void {
+    // Ré-ajout de la couche : libérer l'ancien renderer (programme GL et buffers)
+    // avant d'en créer un nouveau.
+    this.renderer?.dispose();
     this.renderer = new LiveAttackRenderer(gl);
     this.renderer.setAttacks(this.pending);
   }
