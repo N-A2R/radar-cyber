@@ -16,7 +16,7 @@
  * Performance : orgs + assets chargés en mémoire au début du run et indexés
  * par domaine normalisé et par token de nom.
  */
-import { query, withClient } from "../db.js"
+import { query, withTransaction } from "../db.js"
 import { designateOrganization, preparerGazetteer } from "./relevance.js"
 import { estTexteFrancais } from "../match/territorial.js"
 
@@ -249,11 +249,11 @@ export async function correlateEvents(log: (msg: string) => void): Promise<void>
     lons.push(hit.lon)
   }
 
+  let rattachements = 0
   if (eventIds.length > 0) {
-    await withClient(async (client) => {
-      await client.query("BEGIN")
+    rattachements = await withTransaction(async (client) => {
       // Rattachement + héritage géo (entity_location quand l'event n'a pas de lat/lon).
-      await client.query(
+      const principal = await client.query(
         `UPDATE event e
          SET org_id = d.org_id,
              lat = coalesce(e.lat, d.lat),
@@ -263,6 +263,7 @@ export async function correlateEvents(log: (msg: string) => void): Promise<void>
          WHERE e.id = d.event_id::bigint`,
         [eventIds, orgIds, lats, lons],
       )
+      const cumul = principal.rowCount ?? 0
       // Relation org → targeted_by → event, idempotente (UNIQUE en base).
       await client.query(
         `INSERT INTO relation (src_kind, src_id, dst_kind, dst_id, relation_type, origin, confidence)
@@ -284,10 +285,10 @@ export async function correlateEvents(log: (msg: string) => void): Promise<void>
            JOIN event e ON e.id = d.event_id::bigint`,
         [eventIds, orgIds],
       )
-      await client.query("COMMIT")
+      return cumul
     })
   }
 
   const after = await query<{ n: number }>("SELECT count(*)::int AS n FROM event WHERE org_id IS NOT NULL")
-  log(`corrélation : ${aliasCharges} alias chargés · ${eventIds.length} rattachement(s), ${before.rows[0]?.n ?? 0} → ${after.rows[0]?.n ?? 0} événement(s) rattaché(s)`)
+  log(`corrélation : ${aliasCharges} alias chargés · ${rattachements} rattachement(s), ${before.rows[0]?.n ?? 0} → ${after.rows[0]?.n ?? 0} événement(s) rattaché(s)`)
 }
