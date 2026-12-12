@@ -303,9 +303,13 @@ jobs:
             echo "aucun test affecté — shard ${{ matrix.shard }} ignoré"
           fi
 
-      # Séquentiel partout : merge queue et nightly produisent les durées réelles qui
-      # pondèrent le shard plan. Le parallélisme par shard est le rôle du
-      # smoke sur PR.
+      # Merge queue : parallélisme par shard via test/parallel/run.ts, qui
+      # répartit les fichiers entre deux workers (base jetable chacun, env
+      # hérité). Il ne parse aucun flag — son argv ne contient que des
+      # fichiers — donc aucun reporter ne transite : pas de
+      # duration-reporter, qui ferait écrire les deux workers dans le même
+      # fichier de poids et fausserait le plan. Nightly : séquentiel avec
+      # reporters, seul producteur des durées réelles qui pondèrent le plan.
       - name: Tests API (shard ${{ matrix.shard }})
         shell: bash
         working-directory: apps/api
@@ -316,12 +320,16 @@ jobs:
             exit 0
           fi
           mapfile -t files < /tmp/api-shard.txt
-          ./node_modules/.bin/tsx test/run.ts \
-            --test-reporter=spec \
-            --test-reporter=./test/duration-reporter.mjs \
-            --test-reporter-destination=stdout \
-            --test-reporter-destination=/tmp/api-durations/reporter-${{ matrix.shard }}.txt \
-            "${files[@]}"
+          if [ "${{ github.event_name }}" = "merge_group" ]; then
+            ./node_modules/.bin/tsx test/parallel/run.ts "${files[@]}"
+          else
+            ./node_modules/.bin/tsx test/run.ts \
+              --test-reporter=spec \
+              --test-reporter=./test/duration-reporter.mjs \
+              --test-reporter-destination=stdout \
+              --test-reporter-destination=/tmp/api-durations/reporter-${{ matrix.shard }}.txt \
+              "${files[@]}"
+          fi
 
       - name: Durées du shard ${{ matrix.shard }} (artifact)
         if: always() && github.event_name != 'pull_request'
