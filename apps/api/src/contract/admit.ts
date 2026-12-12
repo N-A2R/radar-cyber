@@ -227,7 +227,11 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 	let sourceUrl: string | undefined;
 	const rawUrl = text(raw.sourceUrl, stripNul);
 	if (rawUrl) {
-		try { sourceUrl = new URL(rawUrl).toString(); }
+		try {
+			const parsedUrl = new URL(rawUrl);
+			if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") sourceUrl = parsedUrl.toString();
+			else repair("url-illisible");
+		}
 		catch { repair("url-illisible"); }
 	}
 
