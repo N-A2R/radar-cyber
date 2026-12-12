@@ -138,6 +138,13 @@ function entetesCommuns(type = "") {
   };
 }
 
+/** Code d'erreur seul (jamais de message, qui contiendrait un chemin absolu). */
+function codeErreur(erreur) {
+  if (!erreur || typeof erreur !== "object") return "inconnu";
+  const code = erreur.code ?? erreur.cause?.code;
+  return typeof code === "string" && code ? code : "inconnu";
+}
+
 /**
  * Fichier existant sous la racine, ou null (chemin hors racine => null aussi).
  *
@@ -146,14 +153,16 @@ function entetesCommuns(type = "") {
  * Résidu documenté : la fenêtre realpath -> open reste une course TOCTOU
  * (un lien peut être échangé entre les deux) ; elle ne peut plus fausser
  * ni Content-Length ni le contenu lu par rapport au fichier vérifié.
+ * Absent seulement pour ENOENT/ENOTDIR ; les autres codes remontent au 500 journalisé.
  */
 async function fichierServable(racineReelle, candidat) {
   if (!candidat || !candidat.startsWith(`${racineReelle}${sep}`)) return null;
   let reelle;
   try {
     reelle = await fs.realpath(candidat);
-  } catch {
-    return null;
+  } catch (erreur) {
+    if (erreur?.code === "ENOENT" || erreur?.code === "ENOTDIR") return null;
+    throw erreur;
   }
   if (reelle !== racineReelle && !reelle.startsWith(`${racineReelle}${sep}`)) return null;
   let handle;
@@ -165,9 +174,10 @@ async function fichierServable(racineReelle, candidat) {
       return null;
     }
     return { handle, info, reelle };
-  } catch {
+  } catch (erreur) {
     await handle?.close().catch(() => {});
-    return null;
+    if (erreur?.code === "ENOENT" || erreur?.code === "ENOTDIR") return null;
+    throw erreur;
   }
 }
 
@@ -300,9 +310,20 @@ async function proxyApi(req, res, url, cible) {
     const flux = Readable.fromWeb(reponse.body);
     flux.on("error", () => { /* pipeline propage l'erreur au catch */ });
     await pipeline(flux, res);
-  } catch {
-    if (!res.headersSent) ecrireJson(res, 502, { error: "API indisponible" });
-    else res.destroy();
+  } catch (erreur) {
+    const nom = erreur instanceof Error ? erreur.name : "Inconnu";
+    // Pathname seul : jamais la query ni les headers, qui peuvent porter des jetons.
+    console.error(`[serve] proxy ${url.pathname} ${nom} ${codeErreur(erreur)}`);
+    if (res.headersSent || res.writableEnded || res.destroyed) {
+      res.destroy();
+    } else if (nom === "AbortError") {
+      // Abort du client (`res` close) : la socket est partie, ne rien répondre.
+      res.destroy();
+    } else if (nom === "TimeoutError") {
+      ecrireJson(res, 504, { error: "Délai de l'API dépassé" });
+    } else {
+      ecrireJson(res, 502, { error: "API indisponible" });
+    }
   }
 }
 
@@ -334,8 +355,9 @@ export function createWebServer(options = {}) {
       if (!racineReelle) {
         try {
           racineReelle = await fs.realpath(distDir);
-        } catch {
-          ecrireJson(res, 503, { error: `Build absent : ${distDir}` });
+        } catch (erreur) {
+          console.error(`[serve] racine illisible ${codeErreur(erreur)}`);
+          ecrireJson(res, 503, { error: "Shell indisponible" });
           return;
         }
       }
@@ -357,9 +379,10 @@ export function createWebServer(options = {}) {
       }
       await servirIndex(req, res, racineReelle);
     } catch (erreur) {
+      const nom = erreur instanceof Error ? erreur.name : "Inconnu";
+      console.error(`[serve] erreur ${nom} ${codeErreur(erreur)}`);
       if (!res.headersSent) ecrireJson(res, 500, { error: "Erreur interne" });
       else res.destroy();
-      console.error("[serve] erreur", erreur instanceof Error ? erreur.message : erreur);
     }
   });
 }
