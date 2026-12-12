@@ -151,9 +151,16 @@ async function purgerBrutParRegistre(
 }
 
 /** Entier borné [1..3650] ; NaN/non-fini/non-entier/hors borne -> défaut (jamais 0/négatif, qui purgerait tout). */
-export function boundedRetentionDays(value: unknown, defaut: number): number {
+export function boundedRetentionDays(
+  value: unknown,
+  defaut: number,
+  label?: string,
+  log?: (msg: string) => void,
+): number {
   const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) && Number.isInteger(n) && n >= 1 && n <= 3650 ? n : defaut;
+  if (Number.isFinite(n) && Number.isInteger(n) && n >= 1 && n <= 3650) return n;
+  if (label && log) log(`${label} invalide (${String(value)}) — défaut ${defaut} j appliqué`);
+  return defaut;
 }
 
 export async function runRetention(
@@ -167,7 +174,12 @@ export async function runRetention(
   // Durée déclarée d'office pour une source de brut encore absente du registre.
   const rawDays = boundedRetentionDays(opts?.rawDays ?? process.env.RADAR_RETENTION_RAW_DAYS, 90);
   const dryRun = opts?.dryRun ?? false;
-  const auditDays = boundedRetentionDays(process.env.RADAR_AUDIT_RETENTION_DAYS, 90);
+  const auditDays = boundedRetentionDays(
+    process.env.RADAR_AUDIT_RETENTION_DAYS ?? 90,
+    90,
+    "RADAR_AUDIT_RETENTION_DAYS",
+    log,
+  );
   const tables = opts?.tables ?? ["event", "indicator", "collector_run", "collecte_cycle", "quarantine_raw"];
 
   const result: RetentionResult = {
@@ -281,15 +293,20 @@ export async function runRetention(
   // Rétention du journal des accès : seule suppression autorisée sur cette
   // table. Les refus restent dans le journal de vérité, non soumis à cette
   // rétention, ce qui conserve la preuve d'un incident même après 90 jours.
-  if (dryRun) {
-    const { rows } = await ingestQuery<{ c: string }>(
-      "SELECT count(*)::text AS c FROM access_log WHERE recorded_at < now() - ($1 || ' days')::interval",
-      [auditDays],
-    );
-    result.accessLog = Number(rows[0]?.c ?? 0);
-  } else {
-    const { rows } = await ingestQuery<{ n: number }>("SELECT purger_access_log($1) AS n", [auditDays]);
-    result.accessLog = Number(rows[0]?.n ?? 0);
+  try {
+    if (dryRun) {
+      const { rows } = await ingestQuery<{ c: string }>(
+        "SELECT count(*)::text AS c FROM access_log WHERE recorded_at < now() - ($1 || ' days')::interval",
+        [auditDays],
+      );
+      result.accessLog = Number(rows[0]?.c ?? 0);
+    } else {
+      const { rows } = await ingestQuery<{ n: number }>("SELECT purger_access_log($1) AS n", [auditDays]);
+      result.accessLog = Number(rows[0]?.n ?? 0);
+    }
+  } catch (error) {
+    result.accessLog = 0;
+    log(`journal des accès : purge impossible (${String(error).slice(0, 100)}) — rétention poursuivie`);
   }
   if (result.accessLog > 0) log(`journal des accès : ${result.accessLog} ligne(s) purgée(s) (${auditDays} j)`);
 
