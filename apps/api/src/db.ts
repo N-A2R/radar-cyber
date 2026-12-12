@@ -25,6 +25,18 @@ const TEST_ALLOW_EXIT_ON_IDLE = process.env.NODE_ENV === "test";
  * timeout alors que la base répondait. Un pool par usage garantit qu'une
  * collecte lente ne bloque jamais une requête utilisateur.
  */
+/**
+ * pg émet 'error' sur le Pool quand un client idle meurt (connexio coupée,
+ * redémarrage PG…). Sans listener, Node lève en uncaughtException et le
+ * process s'arrête : on journalise et on laisse le pool recréer ses clients.
+ */
+function onPoolError(name: string) {
+	return (err: Error) => {
+		const code = err && "code" in err && typeof err.code === "string" ? err.code : undefined;
+		console.error(JSON.stringify({ event: "pg_pool_error", pool: name, message: err?.message, code }));
+	};
+}
+
 export const pool = new Pool({
 	connectionString,
 	max: Number(process.env.RADAR_PG_API_MAX ?? 8),
@@ -33,6 +45,7 @@ export const pool = new Pool({
 	allowExitOnIdle: TEST_ALLOW_EXIT_ON_IDLE,
 	application_name: "radar-api",
 });
+pool.on("error", onPoolError("radar-api"));
 
 export const ingestPool = new Pool({
 	connectionString,
@@ -43,6 +56,7 @@ export const ingestPool = new Pool({
 	allowExitOnIdle: TEST_ALLOW_EXIT_ON_IDLE,
 	application_name: "radar-ingest",
 });
+ingestPool.on("error", onPoolError("radar-ingest"));
 
 export type QueryResult<T> = { rows: T[]; rowCount: number | null };
 
