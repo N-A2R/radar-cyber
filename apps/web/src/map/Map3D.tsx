@@ -458,7 +458,9 @@ export default function Map3D(props: Map3DProps) {
         liveRaf = requestAnimationFrame(tick)
       } catch {
         // WebGL2 unavailable: the map stays readable, the live layer is optional.
+        // Ne pas ouvrir le flux : sans couche, les attaques accumulées ne seraient jamais affichées.
         liveLayer = null
+        return
       }
       liveAbort?.abort()
       liveAbort = new AbortController()
@@ -789,8 +791,9 @@ export default function Map3D(props: Map3DProps) {
       debugWindow.__radarMap = carte
 
       const showPopup = (lngLat: maplibregl.LngLatLike, content: HTMLElement) => {
-        popup!.setLngLat(lngLat).setDOMContent(content)
-        if (!popup!.isOpen()) popup!.addTo(map!)
+        popup ??= new maplibregl.Popup({ closeButton: false })
+        popup.setLngLat(lngLat).setDOMContent(content)
+        if (!popup.isOpen()) popup.addTo(map!)
       }
 
       let hoveredId: string | number | null = null
