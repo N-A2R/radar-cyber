@@ -7,7 +7,7 @@ import { desaccords, regrouper, resume } from "../analyse/corroboration.js";
 import { publieesPourOrg } from "../domain/rectification.js";
 import { construireHistorique } from "../analyse/historique.js";
 import { parseBody, invalidBody } from "./body-validation.js";
-import { evenementPublicSql } from "../security/tlp.js";
+import { evenementPublicSql, PUBLIC_COLUMN } from "../security/tlp.js";
 
 type OrgListRow = {
   id: number;
@@ -122,7 +122,10 @@ export default async function (app: FastifyInstance) {
     let asOf: string | null = null;
     if (asOfRaw) {
       const t = Date.parse(asOfRaw);
-      if (!Number.isNaN(t)) asOf = new Date(t).toISOString();
+      // Une date invalide ne doit pas etre ignoree en silence : on repondrait
+      // les organisations actuelles comme si c'etait l'etat a cette date.
+      if (Number.isNaN(t)) throw badRequest("asOf invalide");
+      asOf = new Date(t).toISOString();
     }
     const entetes = (total: number) => {
       reply.header("X-Total-Count", String(total));
@@ -141,7 +144,7 @@ export default async function (app: FastifyInstance) {
              ORDER BY o.name, o.id LIMIT $1 OFFSET $2
            )
            SELECT p.id, p.name, p.slug, p.kind, p.sector, p.city, p.dept, p.website, p.domain, p.lat, p.lon,
-                  (SELECT count(*)::int FROM event e WHERE e.org_id = p.id) AS event_count
+                  (SELECT count(*)::int FROM event e WHERE e.org_id = p.id AND ${evenementPublicSql("e")}) AS event_count
            FROM page p ORDER BY p.name, p.id`,
           [limit, offset],
         ),
@@ -155,7 +158,7 @@ export default async function (app: FastifyInstance) {
         `${ORGS_ASOF_CTE},
          page AS (SELECT v.* FROM valides v ORDER BY v.name, v.id LIMIT $2 OFFSET $3)
          SELECT p.id, p.name, p.slug, p.kind, p.sector, p.city, p.dept, p.website, p.domain, p.lat, p.lon,
-                (SELECT count(*)::int FROM event e WHERE e.org_id = p.id) AS event_count
+                (SELECT count(*)::int FROM event e WHERE e.org_id = p.id AND ${evenementPublicSql("e")}) AS event_count
          FROM page p ORDER BY p.name, p.id`,
         [asOf, limit, offset],
       ),
@@ -246,13 +249,13 @@ export default async function (app: FastifyInstance) {
         [orgId]
       ),
       query<CountRow>(
-        "SELECT COUNT(*)::int AS n FROM quarantine_raw WHERE lower(org_hint) = ANY($1::text[])",
+        `SELECT COUNT(*)::int AS n FROM quarantine_raw q WHERE lower(q.org_hint) = ANY($1::text[]) AND upper(btrim(coalesce(q.tlp, ''))) IN ${PUBLIC_COLUMN}`,
         [hints]
       ),
       query<ClaimRecentRow>(
         `SELECT id, source, groupe, tlp, claimed_at
-         FROM quarantine_raw WHERE lower(org_hint) = ANY($1::text[])
-         ORDER BY claimed_at DESC NULLS LAST, id DESC
+         FROM quarantine_raw q WHERE lower(q.org_hint) = ANY($1::text[]) AND upper(btrim(coalesce(q.tlp, ''))) IN ${PUBLIC_COLUMN}
+         ORDER BY q.claimed_at DESC NULLS LAST, q.id DESC
          LIMIT 10`,
         [hints]
       ),
