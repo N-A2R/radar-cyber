@@ -313,6 +313,9 @@ export default function App() {
   const [mapEvents, setMapEvents] = useState<MapTimelineEvent[]>([]);
   const [mapTotal, setMapTotal] = useState(0);
   const [mapLoading, setMapLoading] = useState(false);
+  // Bucket auquel appartiennent les événements affichés : un changement de
+  // bucket les vide immédiatement, un rechargement du même bucket les garde.
+  const mapLoadedBucketRef = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(() => getAuthToken());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
@@ -588,6 +591,11 @@ export default function App() {
 
   useEffect(() => {
     if (!timelineVisible) return;
+    if (mapLoadedBucketRef.current !== mapBucket) {
+      mapLoadedBucketRef.current = mapBucket;
+      setMapEvents([]);
+      setMapTotal(0);
+    }
     if (MOCK_MODE) {
       const visible = eventsInBucket(mockData.events, mapBucket);
       setMapEvents(visible.slice(0, 1000));
