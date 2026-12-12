@@ -46,6 +46,7 @@ import { parseMalformedOnion } from "./parsers/malformed.js";
 import { hasEncodingDefect, repairItems } from "./parsers/auto-repair.js";
 import { constaterTransition } from "./reveil.js";
 import { libelleMotif, versEvidence, type ExplicationRattachement } from "../journal/rattachement.js";
+import { COLLECTEURS_DEDIES_IDS } from "./index.js";
 
 type SourceRow = {
   id: string;
@@ -1238,21 +1239,31 @@ async function processSource(source: SourceRow, orgIndex: RelevanceOrg[], covera
     await constaterTransition(source.id, "ok", result.added);
   } catch (e) {
     const err = String((e as Error)?.message ?? e);
-    await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, source.id]).catch(() => {});
+    await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, source.id]).catch((e) => runLog?.(`[collect] ${source.id} : écriture last_error impossible — ${String((e as Error)?.message ?? e).slice(0, 120)}`));
     const motifErr = classerMotifEchec({ erreur: err }) ?? "reseau";
     if (runId !== null) {
-      await closeRun(runId, { status: "error", error: err, itemsRejected: { motif: motifErr } }).catch(() => {});
+      await closeRun(runId, { status: "error", error: err, itemsRejected: { motif: motifErr } }).catch((e) => runLog?.(`[collect] ${source.id} : clôture collector_run (error) impossible — ${String((e as Error)?.message ?? e).slice(0, 120)}`));
     } else {
       // L'ouverture du run elle-même a échoué : on garde la trace d'échec
       // historique, sans prétendre citer un run inexistant.
       await ingestQuery(
         "INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, items_rejected, error) VALUES ($1, now(), 'error', 0, 0, $2, $3)",
         [source.id, JSON.stringify({ motif: motifErr }), err]
-      ).catch(() => {});
+      ).catch((e) => runLog?.(`[collect] ${source.id} : trace collector_run d'échec (sans run) impossible — ${String((e as Error)?.message ?? e).slice(0, 120)}`));
     }
     await constaterTransition(source.id, "error", 0, err);
   }
 }
+
+/**
+ * Verrou par source du moteur générique : même registre de clés que
+ * `server.ts` (`collecte:<id>`), mais local au module — `server.ts` importe
+ * ce fichier, l'inverse serait circulaire. Sans lui, un cycle planifié et
+ * une relance manuelle (ou deux cycles chevauchants) collectaient la même
+ * source en parallèle et s'écrasaient mutuellement le curseur. L'acquisition
+ * conditionne le lancement de `processSource`, jamais l'inverse.
+ */
+const sourcesEnCours = new Set<string>();
 
 export async function runGenericSources(
 	log: (msg: string) => void,
@@ -1260,12 +1271,21 @@ export async function runGenericSources(
 ): Promise<void> {
 	// Les sources ci-dessous ont un collecteur dédié (collectors/index.ts) :
 	// le moteur générique ne doit pas tenter de les parser comme des flux.
+	// La liste est dérivée de COLLECTEURS_DEDIES_IDS (source unique, index.ts) :
+	// une liste recopiée avait laissé passer `poc_github` et `fuites`, collectés
+	// alors deux fois en parallèle (curseurs écrasés). Référencée ici, dans la
+	// fonction, jamais en tête de module : aucun risque de TDZ via le cycle
+	// d'imports index → collecteurs → (éventuellement) ce module.
+	// `hermes_radar_cyber` s'ajoute : collecteur dédié hors registre
+	// (`runHermesCollector`, server.ts), même ajout que `sourcesJamaisCollectees`
+	// (index.ts) — l'omettre rouvrirait un double-collecte dédié+générique.
 	const params: unknown[] = [];
+	params.push([...COLLECTEURS_DEDIES_IDS, "hermes_radar_cyber"]);
 	// Un `false` est écarté côté SQL : même `sourceIds` + `force` ne le relancent pas.
 	let sql =
 		"SELECT id, name, family, url, kind, format, parser, interval_sec, last_ok_at, last_error_at, relevance, department, reader FROM source" +
 		" WHERE enabled AND kind <> 'quarantine' AND (pret_a_collecter IS NULL OR pret_a_collecter IS TRUE)" +
-		" AND id NOT IN ('cert_fr','cisa_kev','ransomlook','epss','hermes_radar_cyber','nvd_cve','ctlog','poc','certfr_misp')";
+		` AND id <> ALL($${params.length}::text[])`;
 	if (opts?.sourceIds?.length) {
 		params.push(opts.sourceIds);
 		sql += ` AND id = ANY($${params.length})`;
@@ -1310,7 +1330,17 @@ export async function runGenericSources(
   const workers = Array.from({ length: CONCURRENCY }, async () => {
     while (index < rows.length) {
       const source = rows[index++];
-      await processSource(source, orgIndex, coverage, pertinenceConfig, opts?.force === true, opts?.intervalles, opts?.fetchTexte);
+      const cle = `collecte:${source.id}`;
+      if (sourcesEnCours.has(cle)) {
+        log(`ingestion générique : ${source.id} déjà en cours (${cle}), on saute cette source`);
+        continue;
+      }
+      sourcesEnCours.add(cle);
+      try {
+        await processSource(source, orgIndex, coverage, pertinenceConfig, opts?.force === true, opts?.intervalles, opts?.fetchTexte);
+      } finally {
+        sourcesEnCours.delete(cle);
+      }
     }
   });
   // Un worker rejeté ne doit pas libérer la garde pendant que les autres
