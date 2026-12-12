@@ -177,8 +177,12 @@ export default async function (app: FastifyInstance) {
     // Une provenance inconnue doit être un refus lisible, pas une violation de
     // clé étrangère en 500. Le contrat ne touche pas la base : ce contrôle
     // d'existence reste ici, où la connexion vit.
+    // Seules les sources citées par le lot sont interrogées : charger toute la
+    // table (plusieurs milliers de lignes) à chaque requête d'ingestion était
+    // du travail évitable, la sémantique du contrôle est la même.
+    const idsCites = [...new Set([DEFAULT_SOURCE_ID, ...events.flatMap((e) => (e.source_id ? [e.source_id] : []))])];
     const known = new Set<string>(
-      (await ingestQuery<{ id: string }>("SELECT id FROM source")).rows.map((r) => r.id)
+      (await ingestQuery<{ id: string }>("SELECT id FROM source WHERE id = ANY($1::text[])", [idsCites])).rows.map((r) => r.id)
     );
     // Un run par source effectivement écrite : la requête HTTP est elle-même
     // un collecteur, et chaque événement qu'elle admet le cite (migration 206).
