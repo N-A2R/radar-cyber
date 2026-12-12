@@ -32,7 +32,7 @@ import { Card } from '@astryxdesign/core/Card'
 import * as maplibregl from 'maplibre-gl'
 import type { ExpressionSpecification } from 'maplibre-gl'
 import { FAMILY_HEX, familyHexFallback, resolveTokenColor, clearTokenCache, type FlowArc } from './arcs.js'
-import { connectAttackStream, fetchLiveAttacks, LiveAttackLayer, mergeAttacks, type LiveAttack } from './live3d.js'
+import { connectAttackStream, fetchLiveAttacks, LiveAttackLayer, mergeAttacks, mergeSnapshotAttacks, type LiveAttack } from './live3d.js'
 import DEP_GEOJSON_RAW from './departements-na.geojson?raw'
 import { styleSecours } from '../offline'
 import { FAMILY_LABELS } from './libelles'
@@ -466,7 +466,7 @@ export default function Map3D(props: Map3DProps) {
       liveAbort = new AbortController()
       void fetchLiveAttacks('/api/live-map', liveAbort.signal).then((list) => {
         if (disposed || !liveWanted || map !== target) return
-        liveAttacks = mergeAttacks(list, liveAttacks)
+        liveAttacks = mergeSnapshotAttacks(liveAttacks, list)
         liveLayer?.setAttacks(liveAttacks)
       }).catch(() => {})
       liveCloseFeed = connectAttackStream('/api/live-map/stream', (attack) => {

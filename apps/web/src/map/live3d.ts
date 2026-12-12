@@ -218,17 +218,38 @@ export class LiveAttackLayer {
   }
 }
 
-/** File de données : instantané puis ajouts SSE, sans doublon ni texte libre. */
+/** File de données : instantané puis ajouts SSE, sans doublon ni texte libre.
+ * À observedAt égal, le côté reçu en dernier (second argument) gagne. */
 export function mergeAttacks(previous: readonly LiveAttack[], incoming: readonly LiveAttack[]): LiveAttack[] {
   const byId = new Map<string, LiveAttack>();
   for (const a of [...previous, ...incoming]) {
     if (!a || typeof a.id !== "string") continue;
     const current = byId.get(a.id);
-    if (!current || String(a.observedAt) > String(current.observedAt)) byId.set(a.id, a);
+    if (!current || String(a.observedAt) >= String(current.observedAt)) byId.set(a.id, a);
   }
   return [...byId.values()]
     .sort((a, b) => String(b.observedAt).localeCompare(String(a.observedAt)))
     .slice(0, 500);
+}
+
+/** Fusion d'un snapshot HTTP avec les attaques SSE déjà reçues.
+ * Le snapshot fait foi pour tout ce qu'il couvre : une attaque live absente du
+ * snapshot ne survit que si elle a été observée après son cutoff (max
+ * observedAt du snapshot), sinon elle a été filtrée ou pas encore persistée
+ * côté serveur et ne doit pas survivre toute la session. À observedAt égal,
+ * le snapshot — reçu après les événements SSE — gagne (second argument). */
+export function mergeSnapshotAttacks(liveAttacks: readonly LiveAttack[], snapshot: readonly LiveAttack[]): LiveAttack[] {
+  const snapshotIds = new Set<string>();
+  let cutoff = "";
+  for (const a of snapshot) {
+    if (!a || typeof a.id !== "string") continue;
+    snapshotIds.add(a.id);
+    if (String(a.observedAt) > cutoff) cutoff = String(a.observedAt);
+  }
+  const survivors = liveAttacks.filter(
+    (a) => a && typeof a.id === "string" && (snapshotIds.has(a.id) || cutoff === "" || String(a.observedAt) > cutoff),
+  );
+  return mergeAttacks(survivors, snapshot);
 }
 
 export function normalizeAttack(raw: Record<string, unknown>): LiveAttack | null {
