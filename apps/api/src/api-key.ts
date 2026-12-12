@@ -65,7 +65,8 @@ export async function resolveApiKey(req: FastifyRequest): Promise<ApiKey | null>
   const row = r.rows[0];
   if (!row || row.revoked_at !== null) throw unauthorized("invalid api key");
   return {
-    id: row.id,
+    // bigserial : pg rend l'int8 en chaîne (aucun setTypeParser dans db.ts).
+    id: Number(row.id),
     name: row.name,
     prefix: row.key_prefix,
     scope: row.scope,

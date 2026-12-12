@@ -36,7 +36,7 @@ type KeyRow = {
 
 function publicKey(row: KeyRow) {
   return {
-    id: row.id,
+    id: Number(row.id),
     name: row.name,
     prefix: row.key_prefix,
     scope: row.scope,
