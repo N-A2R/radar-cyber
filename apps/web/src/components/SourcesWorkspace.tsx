@@ -64,6 +64,8 @@ export type SourcesWorkspaceProps = {
   initialTab?: SourcesTabKey;
   /** Notifie le shell d'un changement de panneau (URL, analytics). */
   onTabChange?: (tab: SourcesTabKey) => void;
+  /** Mode démonstration du shell : le corpus n'a alors aucune donnée réelle. */
+  demo?: boolean;
 };
 
 export default function SourcesWorkspace({
@@ -85,6 +87,7 @@ export default function SourcesWorkspace({
   warcProof = null,
   initialTab = "registre",
   onTabChange,
+  demo = false,
 }: SourcesWorkspaceProps) {
   const [active, setActive] = useState<SourcesTabKey>(initialTab);
   // Le shell peut changer de hash (retour navigateur, lien partagé) : le
@@ -212,7 +215,7 @@ export default function SourcesWorkspace({
         >
           {active === "corpus" ? (
             <Card variant="transparent" padding={0} className="sws__corpus">
-              <CorpusView data={corpusData} loading={corpusLoading ?? loading} error={corpusError} />
+              <CorpusView data={corpusData} loading={corpusLoading ?? loading} error={corpusError} demo={demo} />
               <ArchiveProofCard proof={warcProof} />
             </Card>
           ) : null}

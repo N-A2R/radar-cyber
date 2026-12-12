@@ -1214,6 +1214,7 @@ export default function App() {
               corpusError={corpusError}
               initialTab={urlState.sourcesTab}
               onTabChange={setSourcesTab}
+              demo={MOCK_MODE}
             />
           ) : null}
 
