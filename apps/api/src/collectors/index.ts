@@ -264,6 +264,8 @@ export type ResultatCycle = {
  * synchrone sur le plan trié par `planifierCycle` conserve l'ordre de
  * dispatch (jamais-collectées d'abord) — seule la complétion devient
  * parallèle. Les compteurs restent incrémentés après `await`, comme avant.
+ * `resultat.erreurs` est ensuite trié par position dans le plan : le pool
+ * fait achever les étapes dans le désordre, le rapport, lui, suit le plan.
  */
 export async function executerPlan(
 	plan: PlanCycle,
@@ -280,21 +282,24 @@ export async function executerPlan(
 		? Math.max(1, Math.floor(concurrenceDemandee))
 		: 1;
 	let curseur = 0;
+	const erreursIndexees: { index: number; erreur: string }[] = [];
 	const workers = Array.from({ length: Math.min(concurrence, plan.aExecuter.length) }, async () => {
 		while (curseur < plan.aExecuter.length) {
-			const etape = plan.aExecuter[curseur++] as EtapeCycle;
+			const index = curseur++;
+			const etape = plan.aExecuter[index] as EtapeCycle;
 			try {
 				await traiter(etape);
 				resultat.reussis++;
 			} catch (e) {
 				const message = e instanceof Error ? e.message : String(e);
 				resultat.echecs++;
-				resultat.erreurs.push(`${etape.collecteur.id}: ${message}`);
+				erreursIndexees.push({ index, erreur: `${etape.collecteur.id}: ${message}` });
 				options.log?.(`cycle : ${etape.collecteur.id} en échec, on continue — ${message}`);
 			}
 		}
 	});
 	await Promise.all(workers);
+	resultat.erreurs = erreursIndexees.map(({ erreur }) => erreur);
 	const apresMo = mesurerMemoireMo();
 	resultat.memoire = { avantMo, apresMo, deltaMo: apresMo - avantMo };
 	return resultat;
@@ -357,10 +362,21 @@ type ResultatCollecte = { events: NormalizedEvent[]; cursor?: Record<string, unk
  * seulement, comme pour la décision admin, et le fait est écrit dans le journal
  * dans la même transaction que le changement d'état.
  */
-export async function executerCollecteur(c: Collector, ctx: CollectContext): Promise<ResultatCollecte> {
+export async function executerCollecteur(
+	c: Collector,
+	ctx: CollectContext,
+	options?: { santeDifferee?: boolean },
+): Promise<ResultatCollecte> {
 	try {
 		const resultat = await c.run(ctx);
-		await constaterSucces(c.id, ctx.log);
+		// `santeDifferee` : l'appelant ingère les événements *après* ce retour
+		// (server.ts) et ne veut le succès constaté qu'une fois l'ingestion
+		// admise — sinon un lot 100 % rejeté repartait d'un compteur à 0,
+		// d'un last_ok_at frais et d'erreurs effacées, et le seuil « morte »
+		// n'était jamais atteint. L'appelant doit alors appeler
+		// constaterSucces après ingestion, et constaterEchec en cas d'échec
+		// d'ingestion (voir le catch de server.ts).
+		if (!options?.santeDifferee) await constaterSucces(c.id, ctx.log);
 		return resultat;
 	} catch (e) {
 		await constaterEchec(c.id, e, ctx.log);
@@ -376,7 +392,7 @@ async function tracer(client: {
 	if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
 }
 
-async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
+export async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
 	try {
 		const { rows: avant } = await query<{ echecs: number }>(
 			"SELECT echecs_consecutifs AS echecs FROM source WHERE id = $1", [sourceId],
@@ -404,7 +420,7 @@ async function constaterSucces(sourceId: string, log: (msg: string) => void): Pr
 	}
 }
 
-async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
+export async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
 	const message = erreur instanceof Error ? erreur.message : String(erreur);
 	try {
 		const constat = await withTransaction(async (client) => {

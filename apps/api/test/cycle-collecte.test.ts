@@ -143,6 +143,49 @@ test("reprise après erreur : un collecteur en échec n'interrompt pas le cycle"
 	assert.equal(typeof resultat.memoire.deltaMo, "number");
 });
 
+test("executerPlan : les erreurs suivent l'ordre du plan, pas l'ordre de complétion du pool", async () => {
+	// Portes déterministes relâchées en ordre inverse du plan : sans tri par
+	// position, les erreurs arriveraient 3, 2, 0 (ordre de complétion). Le
+	// `log` d'échec signale que l'étape fautive est bien passée dans le pool.
+	const ids = [...IDS.slice(0, 3), `${IDS[3]}-ordre`];
+	const portes = new Map(ids.map((id) => [id, Promise.withResolvers<void>()]));
+	const signaux = new Map(ids.map((id) => [id, Promise.withResolvers<void>()]));
+	const plan = {
+		aExecuter: ids.map((id) => ({
+			sourceId: id,
+			collecter: true,
+			raison: "due" as const,
+			sante: null,
+			curseur: {},
+			collecteur: fauxCollecteur(id),
+		})),
+		sautees: [],
+	};
+	const execution = executerPlan(plan, async (etape) => {
+		if (etape.collecteur.id === (IDS[1] as string)) return;
+		await portes.get(etape.collecteur.id)?.promise;
+		throw new Error(`échec simulé ${etape.collecteur.id}`);
+	}, {
+		concurrence: 4,
+		log: (msg) => {
+			for (const id of ids) if (msg.includes(id)) signaux.get(id)?.resolve();
+		},
+	});
+	for (const id of [...ids].reverse()) {
+		if (id === (IDS[1] as string)) continue;
+		portes.get(id)?.resolve();
+		await signaux.get(id)?.promise;
+	}
+	const resultat = await execution;
+	assert.equal(resultat.reussis, 1);
+	assert.equal(resultat.echecs, 3);
+	assert.deepEqual(resultat.erreurs, [
+		`${IDS[0]}: échec simulé ${IDS[0]}`,
+		`${IDS[2]}: échec simulé ${IDS[2]}`,
+		`${IDS[3]}-ordre: échec simulé ${IDS[3]}-ordre`,
+	], "les erreurs sont triées par position dans le plan");
+});
+
 test("priorité : une source jamais collectée passe avant une source ancienne", async () => {
 	const ancien = IDS[4] as string;
 	const jamais = IDS[5] as string;
