@@ -28,7 +28,9 @@ interface Options {
 	help: boolean;
 }
 
-const TLP_FILTER = "e.tlp IS DISTINCT FROM 'TLP:RED' AND e.tlp IS DISTINCT FROM 'RED'";
+const TLP_FILTER =
+	"upper(btrim(coalesce(e.tlp, ''))) NOT IN ('TLP:RED', 'RED') " +
+	"AND upper(btrim(coalesce(e.evidence->>'tlp', ''))) NOT IN ('TLP:RED', 'RED')";
 
 const USAGE = `Rapport hebdomadaire du radar.
 
@@ -85,7 +87,7 @@ async function loadReport(days: number): Promise<ReportData> {
 		WHERE a.created_at >= $1
 		  AND NOT EXISTS (
 		    SELECT 1 FROM event e
-		    WHERE e.id = a.event_id AND (e.tlp = 'TLP:RED' OR e.tlp = 'RED')
+		    WHERE e.id = a.event_id AND (upper(btrim(coalesce(e.tlp, ''))) IN ('TLP:RED', 'RED') OR upper(btrim(coalesce(e.evidence->>'tlp', ''))) IN ('TLP:RED', 'RED'))
 		  )`;
 	const familiesQuery = `
 		SELECT e.family, count(*)::int AS events, max(e.severity)::int AS max_severity
