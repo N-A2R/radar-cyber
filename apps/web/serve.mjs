@@ -11,7 +11,7 @@
  *   accès au disque ; les liens symboliques sont vérifiés après realpath.
  */
 import { createServer as createHttpServer } from "node:http";
-import { createReadStream, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -127,7 +127,15 @@ function entetesCommuns(type = "") {
   };
 }
 
-/** Fichier existant sous la racine, ou null (chemin hors racine => null aussi). */
+/**
+ * Fichier existant sous la racine, ou null (chemin hors racine => null aussi).
+ *
+ * Le handle ouvert est retourné avec le fstat pris dessus : taille, type et
+ * lecture viennent du même fichier ouvert, sans re-stat par pathname.
+ * Résidu documenté : la fenêtre realpath -> open reste une course TOCTOU
+ * (un lien peut être échangé entre les deux) ; elle ne peut plus fausser
+ * ni Content-Length ni le contenu lu par rapport au fichier vérifié.
+ */
 async function fichierServable(racineReelle, candidat) {
   if (!candidat || !candidat.startsWith(`${racineReelle}${sep}`)) return null;
   let reelle;
@@ -137,18 +145,25 @@ async function fichierServable(racineReelle, candidat) {
     return null;
   }
   if (reelle !== racineReelle && !reelle.startsWith(`${racineReelle}${sep}`)) return null;
+  let handle;
   try {
-    const info = await fs.stat(reelle);
-    return info.isFile() ? reelle : null;
+    handle = await fs.open(reelle, "r");
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      await handle.close();
+      return null;
+    }
+    return { handle, info, reelle };
   } catch {
+    await handle?.close().catch(() => {});
     return null;
   }
 }
 
 async function servirFichier(req, res, chemin, racineReelle) {
-  const fichier = await fichierServable(racineReelle, chemin);
-  if (!fichier) return false;
-  const info = await fs.stat(fichier);
+  const servable = await fichierServable(racineReelle, chemin);
+  if (!servable) return false;
+  const { handle, info, reelle: fichier } = servable;
   const estIndex = fichier.endsWith(`${sep}index.html`);
   const type = TYPES.get(extname(fichier).toLowerCase()) ?? "application/octet-stream";
   res.writeHead(200, {
@@ -162,20 +177,25 @@ async function servirFichier(req, res, chemin, racineReelle) {
         : "public, max-age=300",
   });
   if (req.method === "HEAD") {
+    await handle.close();
     res.end();
     return true;
   }
-  await pipeline(createReadStream(fichier), res);
+  try {
+    await pipeline(handle.createReadStream(), res);
+  } finally {
+    await handle.close().catch(() => {});
+  }
   return true;
 }
 
 async function servirIndex(req, res, racineReelle) {
-  const index = await fichierServable(racineReelle, resolve(racineReelle, "index.html"));
-  if (!index) {
+  const servable = await fichierServable(racineReelle, resolve(racineReelle, "index.html"));
+  if (!servable) {
     ecrireJson(res, 503, { error: "Shell indisponible" });
     return;
   }
-  const info = await fs.stat(index);
+  const { handle, info } = servable;
   res.writeHead(200, {
     ...entetesCommuns("text/html; charset=utf-8"),
     "Content-Type": "text/html; charset=utf-8",
@@ -183,10 +203,15 @@ async function servirIndex(req, res, racineReelle) {
     "Cache-Control": "no-store",
   });
   if (req.method === "HEAD") {
+    await handle.close();
     res.end();
     return;
   }
-  await pipeline(createReadStream(index), res);
+  try {
+    await pipeline(handle.createReadStream(), res);
+  } finally {
+    await handle.close().catch(() => {});
+  }
 }
 
 async function proxyApi(req, res, url, cible) {
