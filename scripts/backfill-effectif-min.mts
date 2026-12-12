@@ -11,12 +11,14 @@
  *
  * Ce script ne fait QUE des
  *   UPDATE org SET effectif_min = $1
- *   WHERE siren = ANY($2::text[]) AND effectif_min IS NULL
+ *   WHERE siren = ANY($2::text[]) AND effectif_min IS NULL AND valid_to IS NULL
  * Jamais d'INSERT, jamais d'écrasement d'une valeur déjà renseignée : la
  * clause `IS NULL` rend l'exécution idempotente et rejouable sans risque.
+ * `valid_to IS NULL` borne tout à la version courante de `org` (bitemporelle) :
+ * une version close n'est ni candidate ni mise à jour.
  *
  * L'ensemble des SIREN à traiter est lu une fois dans `org`
- * (`effectif_min IS NULL`) : la mémoire est bornée par le référentiel, pas par
+ * (`effectif_min IS NULL` sur la version courante) : la mémoire est bornée par le référentiel, pas par
  * les dizaines de millions de lignes des stocks nationaux. Au moins un stock
  * suffit : `--ul` seul utilise la tranche de l'unité légale, sans passer par
  * les établissements.
@@ -120,7 +122,7 @@ export async function backfillEffectif(
 	for (;;) {
 		const page = await executer(
 			`SELECT id, siren FROM org
-			  WHERE effectif_min IS NULL AND siren IS NOT NULL AND id > $1
+			  WHERE effectif_min IS NULL AND siren IS NOT NULL AND valid_to IS NULL AND id > $1
 			  ORDER BY id LIMIT $2`,
 			[dernierId, PAQUET],
 		);
@@ -170,7 +172,7 @@ export async function backfillEffectif(
 		const res = await executer(
 			`SELECT count(*)::int AS presents,
 			        count(*) FILTER (WHERE effectif_min IS NULL)::int AS nulls
-			 FROM org WHERE siren = ANY($1::text[])`,
+			 FROM org WHERE siren = ANY($1::text[]) AND valid_to IS NULL`,
 			[sirens],
 		);
 		presents += Number(res.rows[0]?.presents ?? 0);
@@ -192,7 +194,7 @@ export async function backfillEffectif(
 			for (let i = 0; i < sirens.length; i += PAQUET) {
 				const res = await executer(
 					`UPDATE org SET effectif_min = $1
-					 WHERE siren = ANY($2::text[]) AND effectif_min IS NULL`,
+					 WHERE siren = ANY($2::text[]) AND effectif_min IS NULL AND valid_to IS NULL`,
 					[effectif, sirens.slice(i, i + PAQUET)],
 				);
 				maj += res.rowCount ?? 0;

@@ -36,6 +36,7 @@ const SIREN_DEPT_HORS = sirenUnique(`${TAG}:dept-hors`);
 const SIREN_DUP = sirenUnique(`${TAG}:dup`);
 const SIREN_NN = sirenUnique(`${TAG}:nn`);
 const SIREN_LIMITE_2 = sirenUnique(`${TAG}:limite-2`);
+const SIREN_F = sirenUnique(`${TAG}:f`);
 
 const DIR = mkdtempSync(join(tmpdir(), "backfill-effectif-"));
 
@@ -108,6 +109,12 @@ const queryFnIsole: QueryFn = async (texte, parametres = []) => {
 	return query(texte, parametres);
 };
 
+/** Stock UL réduit au seul SIREN F, réservé au test bitemporel. */
+const UL_ZIP_F = zipCsv(
+	"StockUniteLegaleF.csv",
+	["siren,trancheeffectifsunitelegale", `${SIREN_F},12`].join("\n") + "\n",
+);
+
 /** effectif_min lu en base pour un siren de test. */
 async function effectif(siren: string): Promise<number | null> {
 	const res = await query<{ effectif_min: number | null }>(
@@ -161,6 +168,19 @@ test("backfill effectif_min : dry-run, apply filtré IS NULL, idempotence", asyn
 	const rejeu = await backfillEffectif({ etabZip: ETAB_ZIP, ulZip: UL_ZIP, apply: true });
 	assert.equal(rejeu.maj, 0);
 	assert.equal(await effectif(SIREN_A), 50);
+});
+
+test("bitemporal : le backfill ignore les versions closes de org", async () => {
+	await query(
+		`INSERT INTO org (name, slug, kind, siren, effectif_min, valid_from, valid_to, superseded_at)
+		 VALUES ($1, $2, 'entreprise', $3, NULL, now() - interval '2 days',
+		         now() - interval '1 day', now() - interval '1 day')`,
+		["Orgo Backfill Supersedee", `${TAG}-supersedee`, SIREN_F],
+	);
+	const applique = await backfillEffectif({ ulZip: UL_ZIP_F, apply: true });
+	assert.equal(applique.sirensAvecTranche, 0, "version close retenue comme candidate");
+	assert.equal(applique.maj, 0, "version close mise à jour par le backfill");
+	assert.equal(await effectif(SIREN_F), null, "effectif_min écrit sur une version close");
 });
 
 test("ul seul : stock unité légale sans établissements, passe bornée aux candidats de la base", async () => {
