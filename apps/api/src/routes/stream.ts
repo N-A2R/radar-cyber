@@ -9,7 +9,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { badRequest, serviceUnavailable } from "../errors.js";
 import { query } from "../db.js";
-import { latestAlertId, selectNewAlerts } from "../notify/alert-feed.js";
+import { latestAlertId, selectNewAlertsWithCursor } from "../notify/alert-feed.js";
 import { evenementPublicSql } from "../security/tlp.js";
 import { auditerFluxSse } from "../security/rbac.js";
 import { ecrireEntetesSse } from "../security/headers.js";
@@ -182,6 +182,19 @@ export default async function (app: FastifyInstance) {
           cleanup();
           return;
         }
+        // Poll initial des alertes, convergent malgré le filtre TLP.
+        try {
+          const { alerts, cursor } = await selectNewAlertsWithCursor(lastAlertId, MAX_ALERTES);
+          for (const alert of alerts) {
+            lastAlertId = Math.max(lastAlertId, alert.id);
+            if (!ecrire(`id: alert-${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`)) return;
+          }
+          // Convergence TLP : même si aucune alerte publique n'est retournée,
+          // le curseur avance au max réel du snapshot pour ne pas rescanner
+          // indéfiniment les alertes filtrées au-delà.
+          lastAlertId = Math.max(lastAlertId, cursor);
+        } catch { /* ignore */
+        }
       } else {
         const maxRes = await query<{ m: string }>("SELECT COALESCE(MAX(id),0)::text AS m FROM event");
         lastId = Number(maxRes.rows[0]?.m ?? 0);
@@ -200,11 +213,12 @@ export default async function (app: FastifyInstance) {
               lastId = Math.max(lastId, Number(row.id));
               if (!ecrire(evenementSse(row))) return;
             }
-            const alerts = await selectNewAlerts(lastAlertId, MAX_ALERTES);
+            const { alerts, cursor } = await selectNewAlertsWithCursor(lastAlertId, MAX_ALERTES);
             for (const alert of alerts) {
               lastAlertId = Math.max(lastAlertId, alert.id);
               if (!ecrire(`id: alert-${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`)) return;
             }
+            lastAlertId = Math.max(lastAlertId, cursor);
           } catch {
             // Panne DB : sans cleanup, le flux reste muet à vie et son
             // compteur de clients n'est jamais libéré.
