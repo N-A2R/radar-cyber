@@ -650,7 +650,9 @@ async function instruireDroitReponse() {
 void guarded("droit de réponse", instruireDroitReponse);
 planifierTick(() => void guarded("droit de réponse", instruireDroitReponse), DROIT_REPONSE_TICK_MS);
 
-const DELAI_FERMETURE_POOLS_MS = Number(process.env.RADAR_SHUTDOWN_TIMEOUT_MS ?? 10_000) || 10_000;
+/** Entier fini > 0 exigé : une valeur négative ferait sauter toute la fermeture gracieuse. */
+const delaiEnv = Number(process.env.RADAR_SHUTDOWN_TIMEOUT_MS ?? 10_000);
+const DELAI_FERMETURE_POOLS_MS = Number.isInteger(delaiEnv) && delaiEnv > 0 ? delaiEnv : 10_000;
 let promesseArret: Promise<void> | undefined;
 /**
  * Arrêt propre unique (signal ou erreur non interceptée) : aucun tick ne
