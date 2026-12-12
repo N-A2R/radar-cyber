@@ -102,13 +102,42 @@ type SourceRow = {
   last_event_at: string | null;
   dernier_run: string | null;
   dernier_run_statut: string | null;
-  /** Motifs de rejet agrégés du dernier run mesuré. */
-  motifs: Record<string, number> | null;
+  /** Motifs de rejet agrégés du dernier run mesuré. `jsonb` libre : la forme
+   * tronquée de `runs.ts` (`{ tronque: true, apercu }`) peut y figurer. */
+  motifs: Record<string, unknown> | null;
 };
 
 /** État opérationnel exposé par GET /api/sources, distinct de `enabled`. */
 export type StatutCollecteSource =
   | "en-attente-branchement" | "en-erreur" | "ok" | "jamais-collectee" | "desactivee";
+
+/**
+ * Normalise les motifs relus depuis `items_rejected` (jsonb libre).
+ * Quand le run dépasse 8 Kio, `collecte/runs.ts` stocke
+ * `{ tronque: true, apercu: string }` : ce n'est pas un dictionnaire de
+ * compteurs — l'aperçu est un préfixe JSON coupé, dont aucun compteur
+ * fiable ne peut être extrait. On l'ignore donc plutôt que de l'exposer
+ * comme motifs (« tronque »/« apercu » affichés, dominant en `NaN`).
+ * Idem pour toute valeur non numérique ou non finie (anciennes lignes).
+ * Aucun motif sain ⇒ `null`, comme « non mesuré ».
+ */
+export function normaliserMotifsRejet(raw: unknown): {
+  motifs: Record<string, number> | null;
+  motifDominant: string | null;
+} {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { motifs: null, motifDominant: null };
+  if ("tronque" in raw && raw.tronque === true) return { motifs: null, motifDominant: null };
+  const motifs: Record<string, number> = {};
+  let motifDominant: string | null = null;
+  for (const [motif, valeur] of Object.entries(raw)) {
+    if (typeof valeur !== "number" || !Number.isFinite(valeur)) continue;
+    motifs[motif] = valeur;
+    if (motifDominant === null || valeur > motifs[motifDominant]) motifDominant = motif;
+  }
+  return Object.keys(motifs).length > 0
+    ? { motifs, motifDominant }
+    : { motifs: null, motifDominant: null };
+}
 
 /**
  * `false` gagne sur tout le reste : une source en attente de branchement n'est
@@ -243,13 +272,9 @@ export default async function (app: FastifyInstance) {
         evenementsTotal: Number(s.evenements_total),
         dernierRun: s.dernier_run,
         dernierRunStatut: s.dernier_run_statut,
-        motifs: s.motifs && typeof s.motifs === "object" ? s.motifs : null,
-        // Le motif dominant est celui qui coûte le plus d'entrées : c'est lui
-        // qui explique le silence, pas la liste complète.
-        motifDominant:
-          s.motifs && typeof s.motifs === "object"
-            ? (Object.entries(s.motifs).sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[0] ?? null)
-            : null,
+        // Forme tronquée (> 8 Kio au stockage) ignorée, valeurs non
+        // numériques filtrées : `motifs` reste un `Record<string, number>`.
+        ...normaliserMotifsRejet(s.motifs),
         rendement: rendement === null ? null : Math.round(rendement * 1000) / 1000,
         ...(valeur.get(s.id) ?? {}),
       };
