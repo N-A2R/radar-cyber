@@ -19,12 +19,12 @@ testGlobals.IS_REACT_ACT_ENVIRONMENT = true;
 
 const VIEWS: ViewKey[] = ["map", "action", "sources", "journal"];
 
-function Publisher({ view, rows }: { view: ViewKey; rows: DataRow[] }) {
+function Publisher({ view, rows }: { view: string; rows: DataRow[] }) {
   useScreenExport(view, rows);
   return null;
 }
 
-function Harness({ view, rows }: { view: ViewKey; rows: DataRow[] }) {
+function Harness({ view, rows }: { view: string; rows: DataRow[] }) {
   return (
     <ExportProvider>
       <ExportMenu />
@@ -67,6 +67,24 @@ function blobText(blob: Blob): Promise<string> {
   reader.onerror = () => reject(reader.error);
   reader.readAsText(blob);
   return promise;
+}
+
+async function downloadCsvText(view: string, rows: DataRow[]): Promise<string> {
+  const blobs: Blob[] = [];
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: (blob: Blob) => { blobs.push(blob); return "blob:test"; } });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await mount(<Harness view={view} rows={rows} />);
+  await settle();
+  const trigger = host.querySelector<HTMLButtonElement>("button")!;
+  await act(async () => { trigger.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await settle();
+  const button = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find((candidate) => candidate.textContent?.trim() === "CSV");
+  await act(async () => { button!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(blobs).toHaveLength(1);
+  expect(blobs[0].type).toContain("text/csv");
+  return blobText(blobs[0]);
 }
 
 const payloads: Record<string, unknown> = {
@@ -232,6 +250,38 @@ describe("screen export", () => {
     expect(blobs).toHaveLength(1);
     expect(blobs[0].type).toContain("text/csv");
     expect(await blobText(blobs[0])).toContain("Grey feed");
+  });
+
+  it("exports the enriched directory row published by DirectoryView", async () => {
+    // DirectoryView maps effectifMin/exposureScore to effectif/exposition under the legacy "directory" view.
+    const csv = await downloadCsvText("directory", [{
+      id: 1, organisation: "Acme SA", department: "33",
+      effectif: 120, exposition: 0.93,
+    }]);
+    const [header, data] = csv.trimEnd().split("\r\n");
+    const labels = header.split(",");
+    const cells = data.split(",");
+    expect(labels).toContain("Effectif");
+    expect(labels).toContain("Exposition");
+    expect(cells[labels.indexOf("Effectif")]).toBe("120");
+    expect(cells[labels.indexOf("Exposition")]).toBe("0.93");
+  });
+
+  it("exports unscored directory cells as empty, never zero", async () => {
+    const csv = await downloadCsvText("directory", [{
+      id: 2, organisation: "Unscored SA", department: "33",
+      effectif: null, exposition: null,
+    }]);
+    const [header, data] = csv.trimEnd().split("\r\n");
+    const labels = header.split(",");
+    const cells = data.split(",");
+    expect(labels).toContain("Effectif");
+    expect(labels).toContain("Exposition");
+    const effectifCell = cells[labels.indexOf("Effectif")];
+    const expositionCell = cells[labels.indexOf("Exposition")];
+    expect([effectifCell, expositionCell]).toEqual(["", ""]);
+    expect(effectifCell).not.toBe("0");
+    expect(expositionCell).not.toBe("0");
   });
 
   it("downloads a PDF file when PDF is clicked", async () => {

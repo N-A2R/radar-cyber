@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ApiError, type OrgDetail as OrgDetailData, type OrgLien } from "../api";
 import { renduCorroboration, renduHistorique } from "./corroboration-view";
-import { bandeExposition } from "./ExpositionScore";
+import { bandeExposition, libelleExposition } from "./ExpositionScore";
 import { mockOrgDetail } from "../mock";
 import { DroitReponseBloc } from "./DroitReponseSection";
 import { Card } from "@astryxdesign/core/Card";
@@ -190,11 +190,9 @@ export function OrgSheetBody({ data, onClose }: { data: OrgDetailData; onClose?:
         <span
           className="exposition-score"
           data-band={bandeExposition(org.exposureScore)}
-          title="score d'exposition cyber mesuré ; non scorée si absent"
+          title="score d'exposition cyber mesuré (0–100) ; non scorée si absent"
         >
-          {org.exposureScore == null
-            ? "non scorée"
-            : `Exposition ${Math.round(org.exposureScore * 100)}/100`}
+          {`Exposition ${libelleExposition(org.exposureScore)}`}
         </span>
       </p>
 
@@ -359,8 +357,8 @@ export function OrgSheetBody({ data, onClose }: { data: OrgDetailData; onClose?:
       />
 
       <section className="orgsheet__section">
-        <h3 className="orgsheet__section-title">exposition sur 12 mois</h3>
-        <Card variant="transparent" padding={0} className="orgsheet__chart" role="img" aria-label={`exposition mensuelle, maximum ${peak}`}>
+        <h3 className="orgsheet__section-title">événements rattachés sur 12 mois</h3>
+        <Card variant="transparent" padding={0} className="orgsheet__chart" role="img" aria-label="événements rattachés sur 12 mois">
           {exposure.map((p) => (
             <Card variant="transparent" padding={0} key={p.month} className="orgsheet__bar-slot">
               <span

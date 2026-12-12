@@ -323,6 +323,7 @@ export default function DirectoryView({
 					<h1>Annuaire</h1>
 					<p className="directory__tally">
 						<b>{total.toLocaleString("fr-FR")}</b> organisation{total > 1 ? "s" : ""}
+						{effectifMin !== null ? <span className="directory__tally-note"> · total du filtre</span> : null}
 						{server ? null : <><span aria-hidden="true"> · </span>{orgs.length.toLocaleString("fr-FR")} au référentiel</>}
 						{server && remote ? (
 							<span className="directory__timing"> · {remote.tookMs} ms côté serveur</span>
@@ -393,7 +394,7 @@ export default function DirectoryView({
 					</button>
 					<button type="button" aria-pressed={effectifMin !== null}
 						onClick={() => { setEffectifMin((v) => v === null ? 50 : null); resetPage(); }}
-						title="Organisations de Nouvelle-Aquitaine dont l'effectif connu atteint 50 salariés">
+						title="effectif connu >= 50 salariés (référentiel Nouvelle-Aquitaine)">
 						NA 50+
 					</button>
 				</Card>

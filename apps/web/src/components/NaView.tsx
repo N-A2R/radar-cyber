@@ -9,9 +9,9 @@
  *
  * Le filtre département vit dans l'URL (`?naDept=33`) : la vue se partage.
  */
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import departementsGeojson from "../map/departements-na.geojson";
-import type { NaOverview, NaFil, Org } from "../api";
+import { api, type DirectoryRow, type NaOverview, type NaFil, type Org } from "../api";
 import type { NaViewProps } from "../contracts";
 import ExpositionScore from "./ExpositionScore";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
@@ -68,8 +68,17 @@ function libelleOrganisationsTouchées(n: number): string {
   return `${n} organisation${n > 1 ? "s" : ""} touchée${n > 1 ? "s" : ""}`;
 }
 
-/** Tri local de la liste d'organisations du département sélectionné. */
+/** Tri de la liste du département : le serveur classe, l'UI ne réordonne rien. */
 type TriOrg = "risque" | "evenements" | "nom";
+
+const TRI_DIRECTORY: Record<TriOrg, { sort: string; dir: "asc" | "desc" }> = {
+  risque: { sort: "exposureScore", dir: "desc" },
+  evenements: { sort: "eventCount", dir: "desc" },
+  nom: { sort: "name", dir: "asc" },
+};
+
+/** Taille de page du dialogue avec /api/directory. */
+const LIMITE_ORGS = 200;
 
 /** Bornes des départements : une projection équirectangulaire suffit. */
 const LON_MIN = -1.85;
@@ -187,40 +196,57 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
   const quitterSurvol = (code: string) => setSurvol((s) => (s === code ? null : s));
   const survole = survol ? compteParDept.get(survol) : null;
 
-  /** Filtre et tri locaux : ils ne touchent ni l'URL ni les agrégats de la carte. */
+  /** Filtre et tri de la liste serveur : ni URL ni agrégats de la carte. */
   const [na50, setNa50] = useState(false);
   const [triOrg, setTriOrg] = useState<TriOrg>("risque");
   const idTriOrg = useId();
 
-  /** Toutes les organisations chargées du département, avant filtre local. */
-  const orgsDuDept = useMemo(
-    () => (dept ? orgs.filter((o) => o.dept === dept) : []),
-    [orgs, dept],
-  );
-  /** Le compteur existant porte sur l'échantillon complet, sans filtre. */
-  const orgsDeptTouchees = orgsDuDept.filter((o) => o.eventCount > 0);
+  /* La liste d'un département vient de /api/directory, jamais de l'échantillon
+     global chargé par App. Toute requête est annulable : une réponse tardive
+     ne doit pas écraser le résultat d'un filtre plus récent. */
+  const [listeOrg, setListeOrg] = useState<DirectoryRow[] | null>(null);
+  const [listeTotal, setListeTotal] = useState<number | null>(null);
+  const [listeChargement, setListeChargement] = useState(false);
+  const [listeErreur, setListeErreur] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [relanceListe, setRelanceListe] = useState(0);
 
-  /** Liste affichée : filtre effectif puis tri choisi (tableau non muté). */
-  const orgsDept = useMemo(() => {
-    const liste = na50
-      ? orgsDuDept.filter((o) => (o.effectifMin ?? -1) >= 50)
-      : [...orgsDuDept];
-    const parNom = (a: Org, b: Org) => a.name.localeCompare(b.name, "fr");
-    if (triOrg === "nom") return liste.sort(parNom);
-    if (triOrg === "evenements") {
-      return liste.sort((a, b) => b.eventCount - a.eventCount || parNom(a, b));
+  useEffect(() => { setPage(0); }, [dept, na50, triOrg]);
+
+  useEffect(() => {
+    if (!dept) {
+      setListeOrg(null);
+      setListeTotal(null);
+      setListeErreur(null);
+      setListeChargement(false);
+      return;
     }
-    // Un score nul est mesuré (0/100) : seules les absences vont en fin.
-    return liste.sort(
-      (a, b) =>
-        (b.exposureScore ?? -1) - (a.exposureScore ?? -1) ||
-        b.eventCount - a.eventCount ||
-        parNom(a, b),
-    );
-  }, [orgsDuDept, na50, triOrg]);
-  const orgsAffichees = orgsDept.filter((o) => o.eventCount > 0);
+    const controller = new AbortController();
+    const { sort, dir } = TRI_DIRECTORY[triOrg];
+    setListeChargement(true);
+    setListeErreur(null);
+    setListeOrg(null);
+    setListeTotal(null);
+    api.directory(
+      { dept, effectifMin: na50 ? 50 : null, sort, dir, limit: LIMITE_ORGS, page },
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setListeOrg(result.rows);
+        setListeTotal(result.total);
+        setListeChargement(false);
+      })
+      .catch((err: Error) => {
+        if (controller.signal.aborted || err.name === "AbortError") return;
+        setListeErreur(err.message);
+        setListeChargement(false);
+      });
+    return () => controller.abort();
+  }, [dept, na50, triOrg, page, relanceListe]);
 
-  /** Synthèse sur les organisations chargées, pas sur le résultat filtré. */
+  /** Page renvoyée par le serveur, dans son ordre : aucun tri local. */
+  const orgsDuDept: DirectoryRow[] = listeOrg ?? [];
   const scoresDept = orgsDuDept
     .map((o) => o.exposureScore)
     .filter((s): s is number => s != null);
@@ -228,13 +254,8 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
     scoresDept.length > 0
       ? Math.round((scoresDept.reduce((a, s) => a + s, 0) * 100) / scoresDept.length)
       : null;
-  const orgsRefDept = dept ? (compteParDept.get(dept)?.orgs ?? 0) : 0;
-  const echantillonPartiel = orgsDuDept.length < orgsRefDept;
-  const titreSynthese = `Moyenne calculée sur les organisations chargées du département (hors filtre NA 50+) : somme(exposureScore × 100) / nombre d'organisations scorées, soit ${scoresDept.length} scorée(s) sur ${orgsDuDept.length} chargée(s). Les organisations non scorées sont exclues de la moyenne ; aucun score n'est supposé.${
-    echantillonPartiel
-      ? ` La liste porte sur un échantillon chargé : ${orgsDuDept.length} organisations sur ${orgsRefDept} au référentiel.`
-      : ""
-  }`;
+  const nbPages = listeTotal === null ? 0 : Math.max(1, Math.ceil(listeTotal / LIMITE_ORGS));
+  const titreSynthese = `Scores mesurés par /api/directory sur les organisations affichées de cette page : somme(exposureScore × 100) / nombre scoré, soit ${scoresDept.length} scorée(s) sur ${orgsDuDept.length} affichée(s). Aucun score n'est supposé ; le total du département vient du serveur.`;
   const evtsDept = dept ? (compteParDept.get(dept)?.evenements ?? 0) : 0;
 
   if (loading && !overview && orgs.length === 0) {
@@ -312,7 +333,13 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
                 <Card variant="transparent" padding={0} data-testid="na-vide-dept">
                   <EmptyState
                     className="na-vide"
-                    message={`Aucun événement sur ce département. ${compteParDept.get(dept)?.orgs.toLocaleString("fr-FR")} organisations au référentiel, aucune organisation touchée à ce jour — le trou est affiché, pas caché.`}
+                    message={`Aucun événement sur ce département. ${
+                      listeTotal !== null
+                        ? `${listeTotal.toLocaleString("fr-FR")} organisations listées par le serveur, `
+                        : overview
+                          ? `${(compteParDept.get(dept)?.orgs ?? 0).toLocaleString("fr-FR")} organisations au référentiel, `
+                          : ""
+                    }aucune organisation touchée à ce jour — le trou est affiché, pas caché.`}
                     actionLabel={onRetry ? "Recharger la région" : "Voir toute la région"}
                     onAction={onRetry ?? (() => onSelectDept(null))}
                   />
@@ -345,94 +372,129 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
                   </ul>
                 </>
               )}
-              {orgsDuDept.length > 0 && (
+              {dept && (
                 <>
-                  <section className="na-org-controles" aria-label="Filtre et tri des organisations">
-                    <button
-                      type="button"
-                      className="na-org-filtre"
-                      aria-pressed={na50}
-                      onClick={() => setNa50((v) => !v)}
-                    >
-                      NA 50+
-                    </button>
-                    <label className="na-org-tri-label" htmlFor={idTriOrg}>
-                      Tri des organisations
-                    </label>
-                    <select
-                      id={idTriOrg}
-                      className="na-org-tri"
-                      value={triOrg}
-                      onChange={(e) => setTriOrg(e.target.value as TriOrg)}
-                    >
-                      <option value="risque">Risque (défaut)</option>
-                      <option value="evenements">Événements</option>
-                      <option value="nom">Nom</option>
-                    </select>
-                  </section>
-                  <p className="na-synthese" title={titreSynthese}>
-                    {`Exposition mesurée : ${scoresDept.length} organisation${
-                      scoresDept.length > 1 ? "s" : ""
-                    } scorée${scoresDept.length > 1 ? "s" : ""} sur ${orgsDuDept.length} chargée${
-                      orgsDuDept.length > 1 ? "s" : ""
-                    } · `}
-                    {expositionMoyenne === null
-                      ? "moyenne non calculable (aucune organisation scorée)"
-                      : `exposition moyenne ${expositionMoyenne}/100`}
-                    {echantillonPartiel
-                      ? ` · échantillon chargé : ${orgsDuDept.length} sur ${orgsRefDept} organisations du référentiel`
-                      : ""}
-                  </p>
-                </>
-              )}
-              {orgsAffichees.length > 0 ? (
-                <>
-                  <p className="na-note">
-                    {libelleOrganisationsTouchées(orgsDeptTouchees.length)} sur{" "}
-                    {orgsDuDept.length.toLocaleString("fr-FR")} organisations du référentiel :
-                  </p>
-                  <ul className="na-liste">
-                    {orgsAffichees.map((o) => (
-                      <li key={o.id}>
+                  {listeChargement && (
+                    <p className="na-chargement" role="status">Chargement de la liste des organisations…</p>
+                  )}
+                  {listeErreur && (
+                    <Card variant="transparent" padding={0} className="na-erreur-bloc" role="alert">
+                      <h5>Liste des organisations indisponible</h5>
+                      <p className="na-erreur">{listeErreur}</p>
+                      <button
+                        type="button"
+                        className="na-org-filtre"
+                        onClick={() => setRelanceListe((n) => n + 1)}
+                      >
+                        Relancer le chargement de la liste
+                      </button>
+                    </Card>
+                  )}
+                  {listeOrg !== null && !listeChargement && !listeErreur && (
+                    <>
+                      <section className="na-org-controles" aria-label="Filtre et tri des organisations">
                         <button
                           type="button"
-                          className="na-ligne na-ligne-org"
-                          data-org={o.id}
-                          onClick={() => onOpenOrg(o.id)}
+                          className="na-org-filtre"
+                          aria-pressed={na50}
+                          onClick={() => setNa50((v) => !v)}
                         >
-                          <span className="na-ligne-nom">{o.name}</span>
-                          <span className="na-ligne-compte">
-                            {libelleEvenements(o.eventCount)}
-                            {o.city ? ` · ${o.city}` : ""}
-                          </span>
-                          <span className="na-org-metas">
-                            <span className="na-org-score">
-                              {o.exposureScore != null && "Exposition "}
-                              <ExpositionScore score={o.exposureScore} />
-                            </span>
-                            {o.effectifMin != null && (
-                              <span className="na-org-effectif">{`${o.effectifMin}+`}</span>
-                            )}
-                          </span>
+                          NA 50+
                         </button>
-                      </li>
-                    ))}
-                  </ul>
+                        <label className="na-org-tri-label" htmlFor={idTriOrg}>
+                          Tri des organisations
+                        </label>
+                        <select
+                          id={idTriOrg}
+                          className="na-org-tri"
+                          value={triOrg}
+                          onChange={(e) => setTriOrg(e.target.value as TriOrg)}
+                        >
+                          <option value="risque">Risque (défaut)</option>
+                          <option value="evenements">Événements</option>
+                          <option value="nom">Nom</option>
+                        </select>
+                      </section>
+                      <p className="na-synthese" role="status" title={titreSynthese}>
+                        {`${scoresDept.length} scorée${scoresDept.length > 1 ? "s" : ""} · moyenne ${
+                          expositionMoyenne === null ? "non calculable" : `${expositionMoyenne}/100`
+                        } sur les ${orgsDuDept.length} affichée${orgsDuDept.length > 1 ? "s" : ""} · source : annuaire serveur`}
+                      </p>
+                      <p className="na-note" data-testid="na-liste-total">
+                        {`${(listeTotal ?? 0).toLocaleString("fr-FR")} organisations au total (source : serveur) · ${LIMITE_ORGS} par page`}
+                      </p>
+                      {orgsDuDept.length === 0 ? (
+                        <>
+                          <p className="na-note" role="status">
+                            Aucune organisation dans cette page (source : serveur).
+                          </p>
+                          {evtsDept > 0 && (
+                            <EmptyState
+                              className="na-vide"
+                              message="Des événements régionaux concernent ce département sans être rattachés à une organisation du référentiel — voir le fil « toute la région »."
+                              actionLabel="Voir toute la région"
+                              onAction={() => onSelectDept(null)}
+                            />
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="na-note">
+                            {orgsDuDept.length.toLocaleString("fr-FR")} organisation{orgsDuDept.length > 1 ? "s" : ""} affichée{orgsDuDept.length > 1 ? "s" : ""} sur cette page :
+                          </p>
+                          <ul className="na-liste">
+                            {orgsDuDept.map((o) => (
+                              <li key={o.id}>
+                                <button
+                                  type="button"
+                                  className="na-ligne na-ligne-org"
+                                  data-org={o.id}
+                                  onClick={() => onOpenOrg(o.id)}
+                                >
+                                  <span className="na-ligne-nom">{o.name}</span>
+                                  <span className="na-ligne-compte">
+                                    {libelleEvenements(o.eventCount)}
+                                    {o.city ? ` · ${o.city}` : ""}
+                                  </span>
+                                  <span className="na-org-metas">
+                                    <span className="na-org-score">
+                                      {o.exposureScore != null && "Exposition "}
+                                      <ExpositionScore score={o.exposureScore} />
+                                    </span>
+                                    {o.effectifMin != null && (
+                                      <span className="na-org-effectif">{`${o.effectifMin}+`}</span>
+                                    )}
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                      {nbPages > 1 && (
+                        <nav className="na-pagination" aria-label="Pagination des organisations">
+                          <button
+                            type="button"
+                            className="na-org-filtre"
+                            disabled={page === 0}
+                            onClick={() => setPage((p) => Math.max(0, p - 1))}
+                          >
+                            ← Page précédente
+                          </button>
+                          <span className="na-pagination-page" aria-live="polite">{`${page + 1} / ${nbPages}`}</span>
+                          <button
+                            type="button"
+                            className="na-org-filtre"
+                            disabled={page + 1 >= nbPages}
+                            onClick={() => setPage((p) => p + 1)}
+                          >
+                            Page suivante →
+                          </button>
+                        </nav>
+                      )}
+                    </>
+                  )}
                 </>
-              ) : orgsDeptTouchees.length > 0 ? (
-                <p className="na-note">
-                  Aucune organisation touchée ne répond au filtre NA 50+ ; le compteur ci-dessus
-                  porte sur l'échantillon complet.
-                </p>
-              ) : (
-                evtsDept > 0 && (
-                  <EmptyState
-                    className="na-vide"
-                    message="Des événements régionaux concernent ce département sans être rattachés à une organisation du référentiel — voir le fil « toute la région »."
-                    actionLabel="Voir toute la région"
-                    onAction={() => onSelectDept(null)}
-                  />
-                )
               )}
             </>
           )}

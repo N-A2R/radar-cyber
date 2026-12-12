@@ -14,10 +14,10 @@ describe("ExpositionScore", () => {
     expect(bandeExposition(null)).toBe("non-scoree");
     expect(bandeExposition(undefined)).toBe("non-scoree");
     expect(bandeExposition(0)).toBe("basse");
-    expect(bandeExposition(0.499)).toBe("basse");
-    expect(bandeExposition(0.5)).toBe("moyenne");
-    expect(bandeExposition(0.899)).toBe("moyenne");
-    expect(bandeExposition(0.9)).toBe("haute");
+    expect(bandeExposition(0.9299)).toBe("basse");
+    expect(bandeExposition(0.93)).toBe("moyenne");
+    expect(bandeExposition(0.9699)).toBe("moyenne");
+    expect(bandeExposition(0.97)).toBe("haute");
     expect(bandeExposition(1)).toBe("haute");
   });
 
@@ -37,7 +37,7 @@ describe("ExpositionScore", () => {
     expect(TEXTE(absent)).not.toMatch(/\d/);
 
     const mesure = renderToStaticMarkup(createElement(ExpositionScore, { score: 0.9299 }));
-    expect(mesure).toContain('data-band="haute"');
+    expect(mesure).toContain('data-band="basse"');
     expect(TEXTE(mesure)).toBe("93/100");
   });
 });

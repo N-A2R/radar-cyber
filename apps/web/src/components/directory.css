@@ -40,6 +40,12 @@
   font-weight: 500;
 }
 
+/* Le total affiché porte sur le filtre actif, pas sur tout le référentiel. */
+.directory__tally-note {
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+}
+
 .directory__search {
   flex: 0 1 320px;
 }

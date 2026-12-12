@@ -215,7 +215,8 @@
   background: var(--surface-2);
 }
 
-.na-erreur-bloc h2 {
+.na-erreur-bloc h2,
+.na-erreur-bloc h5 {
   margin: 0;
   font-size: var(--text-subtitle);
 }
@@ -336,6 +337,26 @@
 .na-org-tri:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* Pagination de la liste serveur : mêmes cibles de 44 px que les filtres,
+   l'état désactivé reste lisible sans couleur seule (bordure + opacité). */
+.na-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.na-pagination-page {
+  color: var(--muted);
+  font: var(--weight-medium) var(--text-body) / var(--leading-tight) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.na-pagination .na-org-filtre:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* Synthèse honnête : ce qui est mesuré, sur quel échantillon, sans score supposé. */

@@ -75,6 +75,13 @@ check(
   `${evenements.length} lignes`,
 );
 check(
+  "graphique 12 mois : événements rattachés",
+  pret.includes("événements rattachés sur 12 mois")
+    && pret.includes('aria-label="événements rattachés sur 12 mois"')
+    && !/exposition sur 12 mois/i.test(pret)
+    && !pret.includes("exposition mensuelle"),
+);
+check(
   "organisations liées et nature du lien",
   liees.every((o) => pret.includes(o.name))
     && pret.includes("organisation mère")
@@ -148,7 +155,11 @@ const htmlMesures = renderToStaticMarkup(
   <OrgSheetContenu state={{ status: "ready", data: avecMesures }} onClose={() => {}} />,
 );
 check("effectif affiché avec son +", htmlMesures.includes("120+"));
-check("score d'exposition affiché sur 100", htmlMesures.includes("Exposition 93/100"));
+check(
+  "score d'exposition affiché sur 100",
+  htmlMesures.includes("Exposition 93/100")
+    && /title="score d(?:&#x27;|')exposition cyber mesuré \(0–100\) ; non scorée si absent"/.test(htmlMesures),
+);
 
 const sansScore: OrgDetail = {
   ...fiche,
@@ -158,7 +169,11 @@ const htmlSansScore = renderToStaticMarkup(
   <OrgSheetContenu state={{ status: "ready", data: sansScore }} onClose={() => {}} />,
 );
 const expositionAbsente = texteBloc(htmlSansScore, 'class="exposition-score"', "</span>");
-check("exposition absente annoncée honnêtement", expositionAbsente.includes("non scorée"));
+check(
+  "exposition absente annoncée honnêtement",
+  expositionAbsente.includes("Exposition non scorée")
+    && !expositionAbsente.includes("Exposition Exposition"),
+);
 check("aucun chiffre de score quand l'exposition est absente", !/\d/.test(expositionAbsente));
 
 const sansEffectif: OrgDetail = {
