@@ -124,14 +124,14 @@ test("un échec répété reste visible avec une tentative planifiée", async ()
   const target: EnrichTarget = { type: "domain", value: `echec-${suffix}.invalid` };
   // Chemin lecture : recordEnrichmentFailure crée la ligne au premier appel
   // puis ne compte plus rien (ni attempts, ni échéance) aux suivants.
-  let premiereEcheance: string | null | undefined;
+  let premiereEcheance: number | null | undefined;
   for (let lecture = 1; lecture <= 3; lecture++) {
     const job = await recordEnrichmentFailure(target, new Error("whois indisponible"));
     assert.equal(job?.state, "failed");
     assert.equal(job?.attempts, 1, `lecture ${lecture} ne doit pas incrementer attempts`);
     assert.ok(job?.next_try_at);
-    premiereEcheance ??= job?.next_try_at;
-    assert.equal(new Date(job?.next_try_at ?? 0).getTime(), new Date(premiereEcheance ?? 0).getTime(), "l'échéance ne bouge pas en lecture");
+    premiereEcheance ??= job?.next_try_at ? new Date(job.next_try_at).getTime() : null;
+    assert.equal(new Date(job?.next_try_at ?? 0).getTime(), premiereEcheance ?? 0, "l'échéance ne bouge pas en lecture");
   }
   const job = await findEnrichJob(target);
   assert.ok(job);
