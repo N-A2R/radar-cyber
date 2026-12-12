@@ -408,6 +408,38 @@ test("base : lecture paginée, application idempotente, provenance et non-écras
 	assert.equal(miroirApres[0]?.verifie_at, horodatage);
 });
 
+test("bitemporal : lecture, couverture et application ignorent les versions closes de org", async () => {
+	const couvertureAvant = await mesurerCouverture();
+	const { rows } = await query<{ id: number }>(
+		`INSERT INTO org (name, slug, kind, city, dept, status, valid_from, valid_to, superseded_at)
+		 VALUES ('Orgo Supersedee', 'test-enrichissement-supersedee', 'entreprise', 'Bordeaux', '33',
+		         'confirme', now() - interval '2 days', now() - interval '1 day', now() - interval '1 day')
+		 RETURNING id`,
+	);
+	const id = rows[0]!.id;
+
+	// La version close est en défaut sur tous les champs mais ne doit pas être
+	// restituée comme organisation à enrichir, ni comptée dans la couverture.
+	const lus = await lireOrganisations({ champs: new Set(CHAMPS), apresId: id - 1, limite: 100 });
+	assert.equal(lus.some((o) => o.id === id), false, "version close lue par lireOrganisations");
+	const couvertureApres = await mesurerCouverture();
+	assert.equal(couvertureApres.total - couvertureAvant.total, 0, "version close comptée dans la couverture");
+
+	// Une proposition explicite sur une version close ne doit ni tracer de
+	// provenance ni écrire la colonne historique.
+	const applique = await appliquerLot([
+		{ orgId: id, champ: "domain", valeur: { domaine: "clos.fr" }, source: "test", confiance: 0.95, details: {} },
+	]);
+	assert.equal(applique.valeursTracees, 0, "provenance tracée sur une version close");
+	assert.equal(applique.colonnesMisesAJour, 0, "colonne mise à jour sur une version close");
+	const { rows: etat } = await query<{ domain: string | null }>("SELECT domain FROM org WHERE id = $1", [id]);
+	assert.equal(etat[0]!.domain, null);
+	const { rows: traces } = await query<{ n: number }>(
+		"SELECT count(*)::int AS n FROM org_enrichissement WHERE org_id = $1", [id],
+	);
+	assert.equal(traces[0]!.n, 0);
+});
+
 test("garde-fous d'écriture : géo partielle préservée, provenance prime sur la colonne, valeur incomplète rejetée", async () => {
 	const { rows } = await query<{ id: number }>(
 		`INSERT INTO org (name, slug, kind, city, dept, status)

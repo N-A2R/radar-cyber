@@ -54,8 +54,10 @@ export async function lireOrganisations(critere: CritereLecture): Promise<OrgEnr
 	const conditions = [...critere.champs].map((champ) => VIDE[champ]);
 	if (conditions.length === 0) return [];
 	const params: unknown[] = [critere.apresId];
+	// `org` est bitemporelle : seule la version courante (valid_to IS NULL)
+	// doit être lue, jamais une version close.
 	let sql = `SELECT ${colonnes()} FROM org o
-	           WHERE o.id > $1 AND (${conditions.join(" OR ")})`;
+	           WHERE o.id > $1 AND o.valid_to IS NULL AND (${conditions.join(" OR ")})`;
 	if (critere.depts && critere.depts.length > 0) {
 		params.push(critere.depts);
 		sql += ` AND o.dept = ANY($${params.length}::text[])`;
@@ -83,7 +85,8 @@ export async function mesurerCouverture(): Promise<CouvertureMesuree> {
 		        count(*) FILTER (WHERE o.siren IS NOT NULL AND btrim(o.siren) <> '')::text AS siren,
 		        count(*) FILTER (WHERE o.sector IS NOT NULL AND btrim(o.sector) <> '')::text AS secteur,
 		        count(*) FILTER (WHERE o.lat IS NOT NULL AND o.lon IS NOT NULL)::text AS geo
-		   FROM org o`,
+		   FROM org o
+		  WHERE o.valid_to IS NULL`,
 	);
 	const avant = couvertureVide();
 	const total = Number(rows[0]?.total ?? 0);
@@ -156,9 +159,12 @@ async function tracerProvenance(client: PoolClient, p: Proposition, valeur: Vale
 	const preuve: Valeur = { ...p.details, ...(typeof p.details.codeHttp === "number" ? { statut: p.details.codeHttp } : {}) };
 	let accepte = false;
 	for (const c of cibles) {
+		// `SELECT ... FROM org WHERE valid_to IS NULL` : aucune provenance n'est
+		// attachée à une version close, et un org courant se comporte comme avant.
 		const r = await client.query(
 			`INSERT INTO org_enrichissement (org_id, champ, valeur, source, confiance, preuve)
-			 VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+			 SELECT o.id, $2, $3, $4, $5, $6::jsonb FROM org o
+			  WHERE o.id = $1 AND o.valid_to IS NULL
 			 ON CONFLICT (org_id, champ) DO UPDATE
 			   SET valeur = EXCLUDED.valeur, source = EXCLUDED.source,
 			       confiance = EXCLUDED.confiance, preuve = EXCLUDED.preuve, verifie_at = now()
@@ -198,26 +204,26 @@ export async function appliquerLot(propositions: readonly Proposition[]): Promis
 					if (p.champ === "domain") {
 						r = await client.query(
 							`UPDATE org SET domain = $2
-							  WHERE id = $1 AND (domain IS NULL OR btrim(domain) = '')`,
+							  WHERE id = $1 AND valid_to IS NULL AND (domain IS NULL OR btrim(domain) = '')`,
 							[p.orgId, valeur.domaine],
 						);
 					} else if (p.champ === "siren") {
 						r = await client.query(
 							`UPDATE org SET siren = $2
-							  WHERE id = $1 AND (siren IS NULL OR btrim(siren) = '')`,
+							  WHERE id = $1 AND valid_to IS NULL AND (siren IS NULL OR btrim(siren) = '')`,
 							[p.orgId, valeur.siren],
 						);
 					} else if (p.champ === "secteur") {
 						r = await client.query(
 							`UPDATE org SET sector = $2, naf = COALESCE(naf, $3)
-							  WHERE id = $1 AND (sector IS NULL OR btrim(sector) = '')`,
+							  WHERE id = $1 AND valid_to IS NULL AND (sector IS NULL OR btrim(sector) = '')`,
 							[p.orgId, valeur.secteur, typeof valeur.naf === "string" ? valeur.naf : null],
 						);
 					} else {
 						const commune = typeof valeur.commune === "string" ? valeur.commune : null;
 						r = await client.query(
 							`UPDATE org SET lat = COALESCE(lat, $2), lon = COALESCE(lon, $3), geo_source = COALESCE(geo_source, $4)
-							  WHERE id = $1 AND (lat IS NULL OR lon IS NULL)`,
+							  WHERE id = $1 AND valid_to IS NULL AND (lat IS NULL OR lon IS NULL)`,
 							[p.orgId, valeur.lat, valeur.lon, `code-postal:${commune ?? "inconnu"}`],
 						);
 					}
