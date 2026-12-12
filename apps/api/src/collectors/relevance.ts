@@ -6,7 +6,7 @@ export { CYBER_KEYWORDS } from "./pertinence.js";
 import type { RelevanceConfig } from "./pertinence.js";
 import { ingestQuery } from "../db.js";
 import { gazetteerCourant, getGazetteer } from "./org-gazetteer.js";
-import { buildGazetteer, designateUneOrganisation, resoudre, type Gazetteer } from "../match/gazetteer.js";
+import { buildGazetteer, designateUneOrganisation, resoudre, type Gazetteer, type GazetteerMatch } from "../match/gazetteer.js";
 import { MOTS_GENERIQUES, MOTS_GENERIQUES_ENTREPRISE } from "../match/generique.js";
 import type { OrgRef } from "@radar/shared";
 import type { ExplicationRattachement } from "../journal/rattachement.js";
@@ -30,25 +30,6 @@ export interface OrgMatch {
    */
   explication?: ExplicationRattachement;
 }
-
-interface CachedOrg extends MatchOrgRow {
-  normName: string;
-  normSlug: string;
-  normDomain: string;
-  nameTokens: string[];
-  slugTokens: string[];
-}
-
-const ORG_MATCH_CACHE_TTL_MS = 10 * 60 * 1000;
-let orgMatchCache: { at: number; orgs: CachedOrg[] } | null = null;
-
-const STOPWORDS: Record<string, true> = {
-  pour: true, avec: true, dans: true, sur: true, les: true, des: true, une: true, aux: true,
-  par: true, est: true, sont: true, son: true, ses: true, leur: true, leurs: true, que: true,
-  qui: true, pas: true, plus: true, du: true, de: true, la: true, le: true, et: true, en: true,
-  au: true, nos: true, vos: true, ces: true, cet: true, cette: true, mais: true, ou: true,
-  donc: true, car: true, ni: true, ne: true, se: true, sa: true, ce: true, un: true, dun: true,
-};
 
 const LEGAL_FORMS_RE = /\b(sas|sarl|sa|sci|scp|eurl)\b/g;
 
@@ -79,29 +60,19 @@ export function normalizeMatchText(s: string): string {
     .trim();
 }
 
-function tokenizeMatchText(s: string): string[] {
-  const out: string[] = [];
-  const seen: Record<string, true> = {};
-  for (const token of normalizeMatchText(s).split(/[^a-z0-9]+/g)) {
-    if (token.length < 4 || STOPWORDS[token] || seen[token]) continue;
-    seen[token] = true;
-    out.push(token);
-  }
-  return out;
+/** Projection commune des verdicts du gazetteer (`resoudre` / `designateUneOrganisation`). */
+function orgMatchDe(resultat: GazetteerMatch): OrgMatch | null {
+	return resultat.org ? { orgId: resultat.org.id, confidence: resultat.confidence } : null;
 }
 
-function prepareOrgForMatch(org: MatchOrgRow): CachedOrg {
-  const normName = normalizeMatchText(org.name ?? "");
-  const normSlug = normalizeMatchText(org.slug ?? "");
-  const normDomain = normalizeMatchText(org.domain ?? "");
-  return {
-    ...org,
-    normName,
-    normSlug,
-    normDomain,
-    nameTokens: tokenizeMatchText(org.name ?? ""),
-    slugTokens: tokenizeMatchText(org.slug ?? ""),
-  };
+function explicationDe(resultat: GazetteerMatch): ExplicationRattachement {
+	return {
+		moteur: MOTEUR_RATTACHEMENT,
+		motif: resultat.reason,
+		alias: resultat.alias,
+		confiance: resultat.confidence,
+		...(resultat.tied.length > 0 ? { candidats: resultat.tied.map((o) => ({ id: o.id, name: o.name })) } : {}),
+	};
 }
 
 /**
@@ -125,8 +96,7 @@ export function matchOrgForTextFromList(text: string, orgs: MatchOrgRow[]): OrgM
 		}));
 	});
 	const gaz = buildGazetteer(rows);
-	const resultat = resoudre(gaz, text);
-	return resultat.org ? { orgId: resultat.org.id, confidence: resultat.confidence } : null;
+	return orgMatchDe(resoudre(gaz, text));
 }
 
 /**
@@ -142,8 +112,7 @@ export function matchOrgForTextFromList(text: string, orgs: MatchOrgRow[]): OrgM
 export async function matchOrgForText(text: string): Promise<OrgMatch | null> {
 	try {
 		const gaz = await getGazetteer();
-		const resultat = resoudre(gaz, text);
-		return resultat.org ? { orgId: resultat.org.id, confidence: resultat.confidence } : null;
+		return orgMatchDe(resoudre(gaz, text));
 	} catch {
 		return null;
 	}
@@ -161,19 +130,8 @@ export function designateOrganization(text: string): OrgMatch | null {
 	// rattachement — et c'est déjà arrivé sur la mesure de couverture.
 	if (!gaz) return null;
 	const resultat = designateUneOrganisation(gaz, text);
-	return resultat.org
-		? {
-				orgId: resultat.org.id,
-				confidence: resultat.confidence,
-				explication: {
-					moteur: MOTEUR_RATTACHEMENT,
-					motif: resultat.reason,
-					alias: resultat.alias,
-					confiance: resultat.confidence,
-					...(resultat.tied.length > 0 ? { candidats: resultat.tied.map((o) => ({ id: o.id, name: o.name })) } : {}),
-				},
-			}
-		: null;
+	const match = orgMatchDe(resultat);
+	return match ? { ...match, explication: explicationDe(resultat) } : null;
 }
 
 /**
@@ -189,14 +147,7 @@ export function expliquerRattachement(text: string): ExplicationRattachement {
 	if (!gaz) {
 		return { moteur: MOTEUR_RATTACHEMENT, motif: "aucun", alias: null, confiance: 0, indisponible: true };
 	}
-	const resultat = designateUneOrganisation(gaz, text);
-	return {
-		moteur: MOTEUR_RATTACHEMENT,
-		motif: resultat.reason,
-		alias: resultat.alias,
-		confiance: resultat.confidence,
-		...(resultat.tied.length > 0 ? { candidats: resultat.tied.map((o) => ({ id: o.id, name: o.name })) } : {}),
-	};
+	return explicationDe(designateUneOrganisation(gaz, text));
 }
 
 /** Le gazetteer déjà résolu par le chargement asynchrone. */
