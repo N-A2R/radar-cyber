@@ -7,6 +7,7 @@
  * ici pour ne pas laisser fuir un statut ou un payload brut.
  */
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { ZodError } from "zod";
 
 export type ErrorBody = { error: { code: string; message: string; details: unknown } };
 
@@ -63,13 +64,50 @@ type PgError = { code?: unknown; constraint?: unknown; detail?: unknown };
 /** Détail réservé au journal serveur : jamais sérialisé dans la réponse. */
 const PG_DETAILS = Symbol("pgDetails");
 
-/** 23505 = unicité violée, 23503 = référence absente. */
+/**
+ * 23505 = unicité violée, 23503 = référence absente (inchangés).
+ * Codes client (22P02/22007/22003/23502/23514) -> 422 ; transitoires
+ * (57014, 53300, classe 08xxx) -> 503.
+ */
 function fromPostgres(error: object): ApiError | null {
   const { code, constraint, detail } = error as PgError;
-  if (code !== "23505" && code !== "23503") return null;
-  const apiError = code === "23505"
-    ? conflict("doublon : contrainte d'unicité violée", undefined, "DUPLICATE_KEY")
-    : unprocessable("référence invalide : clé étrangère violée", undefined, "FOREIGN_KEY_VIOLATION");
+  if (typeof code !== "string") return null;
+  let apiError: ApiError | null = null;
+  switch (code) {
+    case "23505":
+      apiError = conflict("doublon : contrainte d'unicité violée", undefined, "DUPLICATE_KEY");
+      break;
+    case "23503":
+      apiError = unprocessable("référence invalide : clé étrangère violée", undefined, "FOREIGN_KEY_VIOLATION");
+      break;
+    case "22P02":
+      apiError = unprocessable("valeur invalide : représentation texte incorrecte", undefined, "INVALID_VALUE");
+      break;
+    case "22007":
+      apiError = unprocessable("valeur invalide : format de date/heure incorrect", undefined, "INVALID_DATETIME");
+      break;
+    case "22003":
+      apiError = unprocessable("valeur invalide : nombre hors limites", undefined, "NUMERIC_OUT_OF_RANGE");
+      break;
+    case "23502":
+      apiError = unprocessable("valeur invalide : colonne obligatoire absente", undefined, "NOT_NULL_VIOLATION");
+      break;
+    case "23514":
+      apiError = unprocessable("valeur invalide : contrainte de contrôle violée", undefined, "CHECK_VIOLATION");
+      break;
+    case "57014":
+      apiError = serviceUnavailable("délai dépassé : requête annulée");
+      break;
+    case "53300":
+      apiError = serviceUnavailable("base de données indisponible : trop de connexions");
+      break;
+    default:
+      if (code.startsWith("08")) {
+        apiError = serviceUnavailable("base de données indisponible : erreur de connexion");
+      }
+      break;
+  }
+  if (apiError === null) return null;
   Object.defineProperty(apiError, PG_DETAILS, {
     value: { code, constraint: constraint ?? null, detail: detail ?? null },
   });
@@ -78,6 +116,9 @@ function fromPostgres(error: object): ApiError | null {
 
 function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
+  if (error instanceof ZodError) {
+    return badRequest("invalid input", error.issues.map((i) => ({ path: i.path.join("."), message: i.message })));
+  }
   if (typeof error === "object" && error !== null) {
     const pg = fromPostgres(error);
     if (pg) return pg;
@@ -98,6 +139,14 @@ function errorBody(error: ApiError): ErrorBody {
 /** Installé sur l'instance racine : couvre aussi les plugins de routes. */
 export function installErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error, request, reply) => {
+    // Fastify v5 n'expose pas `hijacked` dans les types (`sent` le couvre en
+    // runtime) : lecture défensive pour les replies détournés hors `sent`.
+    const { hijacked } = reply as unknown as { hijacked?: boolean };
+    if (reply.sent || hijacked) {
+      request.log.error({ err: error }, "réponse déjà envoyée : erreur consignée sans second envoi");
+      reply.raw.destroy();
+      return;
+    }
     const apiError = toApiError(error);
     const pgDetails = Object.getOwnPropertyDescriptor(apiError, PG_DETAILS)?.value;
     if (pgDetails !== undefined) {
