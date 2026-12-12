@@ -1429,8 +1429,8 @@ export const api = {
   logout: () => post<{ ok: boolean }>("/auth/logout"),
   orgs: (asOf?: string) => get<Org[]>(asOf ? `/orgs?asOf=${encodeURIComponent(asOf)}` : "/orgs"),
   /** Compteur de la carte d'accueil : passe par le cache hors ligne comme les autres lectures. */
-  orgsLiees: () => get<OrgsLiees>("/orgs/liees"),
-  orgsLieesHistorique: (jours = 30) => get<{ points?: HistoriquePoint[] }>(`/orgs/liees/historique?jours=${jours}`),
+  orgsLiees: (signal?: AbortSignal) => get<OrgsLiees>("/orgs/liees", signal),
+  orgsLieesHistorique: (jours = 30, signal?: AbortSignal) => get<{ points?: HistoriquePoint[] }>(`/orgs/liees/historique?jours=${jours}`, signal),
   naOverview: () => get<NaOverview>("/na/overview"),
   naEvents: (dept: string) => get<NaFil>(`/na/events?dept=${encodeURIComponent(dept)}`),
   dossier: () => get<{ etat: Record<string, unknown>; dossier: { genere: string; sections: { cle: string; titre: string; points: string[] }[] } }>("/dossier"),
@@ -1552,14 +1552,14 @@ export const api = {
   flows: (days = 30, limit = 300, mode = "arcs") => get<Flows>(`/flows?days=${days}&limit=${limit}&mode=${mode}`),
   collecteMetrics: (limit = 20, signal?: AbortSignal) =>
     get<CollecteMetrics>(`/collecte/metrics?limit=${limit}`, signal),
-  alerts: (params: AlertQuery = {}) => {
+  alerts: (params: AlertQuery = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams();
     if (params.status) qs.set("status", params.status);
     if (params.severity) qs.set("severity", String(params.severity));
     qs.set("limit", String(params.limit ?? 500));
-    return get<Alert[]>(`/alerts?${qs.toString()}`);
+    return get<Alert[]>(`/alerts?${qs.toString()}`, signal);
   },
-  alertStats: () => get<AlertStatRow[]>("/alerts/stats"),
+  alertStats: (signal?: AbortSignal) => get<AlertStatRow[]>("/alerts/stats", signal),
   alertDetail: <T>(id: number, signal?: AbortSignal) => get<T>(`/alerts/${id}`, signal),
   /** Legacy review queue read, still used by the Review screen. */
   legacyReviewQueue: <T>(params: { limit?: number; page?: number; bucket?: string; q?: string } = {}) => {

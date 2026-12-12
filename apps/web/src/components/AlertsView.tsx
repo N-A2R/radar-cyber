@@ -178,6 +178,7 @@ export default function AlertsView({ canWrite, onUnauthorized, onOpenEvent, refr
   const [detail, setDetail] = useState<AlertDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const loadId = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (openId === null) {
@@ -204,14 +205,17 @@ export default function AlertsView({ canWrite, onUnauthorized, onOpenEvent, refr
 
   const reload = useCallback(() => {
     const current = ++loadId.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError(null);
     // Les compteurs globaux viennent de /alerts/stats : la liste est plafonnée
     // à 500 lignes, mais le bandeau ne doit pas laisser croire qu'il n'y a
     // que 500 alertes en base.
     Promise.all([
-      api.alerts({ status: status === "all" ? undefined : status, severity: severity ?? undefined, limit: 500 }),
-      api.alertStats().catch(() => null),
+      api.alerts({ status: status === "all" ? undefined : status, severity: severity ?? undefined, limit: 500 }, controller.signal),
+      api.alertStats(controller.signal).catch(() => null),
     ])
       .then(([list, globalStats]) => {
         if (current !== loadId.current) return;

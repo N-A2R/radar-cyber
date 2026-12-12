@@ -153,7 +153,7 @@ export default function LieesCard() {
     setLoading(true);
     setHistorique([]);
     setError(null);
-    api.orgsLiees()
+    api.orgsLiees(controller.signal)
       .then((json) => { if (!controller.signal.aborted) setData(json); })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -163,7 +163,7 @@ export default function LieesCard() {
           : status !== undefined ? `/api/orgs/liees → ${status}` : String(err));
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    api.orgsLieesHistorique(30)
+    api.orgsLieesHistorique(30, controller.signal)
       .then((json) => {
         if (controller.signal.aborted) return;
         const points = Array.isArray(json?.points) ? json.points : [];
