@@ -67,3 +67,32 @@ moment où ce document a été ouvert. Le gain est venu du référentiel
 (7 436 entreprises SIRENE, alias d'enseignes), pas de cette liste : les
 cohortes ci-dessus continuent de décrire **ce qui reste à chercher**, entité
 par entité, avec sa zone et sa voie.
+
+## Re-mesuré le 12 décembre 2026 sur la base `radar`
+
+> `tsx scripts/manques-referentiel.mts --json=bench/results/manques-referentiel-2026-12-12.json`
+> sur **1 673 270 organisations** (import SIRENE complet), et non plus 41 801.
+
+| | |
+|---|---|
+| Entités nommées mais absentes (liste plafonnée à 500) | 500 |
+| En France | **120** (contre 199 le 15 novembre) |
+| Sans indice de zone | 380 |
+| Reconnues par domaine exact, donc exclues | 65 |
+
+La baisse 199 → 120 vient de deux progrès mesurés, pas d'un relâchement de la règle :
+
+1. l'import SIRENE complet (1,67 M organisations) a résolu la plupart des
+   entités par leur nom ;
+2. la mesure reconnaît maintenant l'**égalité de domaine exact** avec une
+   organisation du référentiel : c'est la règle la plus forte du moteur de
+   rattachement (0,95, promotion automatique). 65 entités nommées par un
+   domaine déjà présent ne sont plus comptées comme manques. Aucune règle
+   floue n'a été ajoutée : le nom principal reste exigé jeton par jeton.
+
+Ce qui reste n'est pas chargeable sans source d'identité : l'API
+`recherche-entreprises.api.gouv.fr` est injoignable depuis ce poste, et une
+entité dont l'identité n'est pas établie reste sur la liste de courses.
+**Aucun SIREN n'est inventé.** Les SIREN déjà prouvés par les vagues
+précédentes ont été rattachés aux organisations existantes (62 organisations,
+voir la PR de contre-épreuves du référentiel).
