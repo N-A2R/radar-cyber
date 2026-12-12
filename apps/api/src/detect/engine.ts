@@ -3,6 +3,7 @@ import { classifyScope, isConfident, isScopeGateEnabled, SCOPE_CONFIDENCE_THRESH
 import { REVIEW_THRESHOLD, scoreAlert } from "./confidence.js";
 import { calibratedScore } from "./calibration.js";
 import { discardIfFalse } from "./false-events.js";
+import { loadRelevanceConfig } from "../collectors/pertinence.js";
 import { DEDUP_RULE_VERSION, findCrossFlowDuplicates } from "../dedup/event-pairs.js";
 import { recordDetectionDecision } from "./decision-log.js";
 
@@ -203,7 +204,7 @@ export async function evaluateEvent(
   if (!e) return 0;
   // Faux événements : bruit sans ancrage régional, écarté avant toute règle.
   // Une promotion humaine (`force`) conserve son alerte.
-  if (await discardIfFalse(e, { force: ctx?.force })) return 0;
+  if (await discardIfFalse(e, { force: ctx?.force, config: loadRelevanceConfig() })) return 0;
   let org: Record<string, unknown> | null = null;
   if (e.org_id) {
     const or = await query<Record<string, unknown>>("SELECT * FROM org WHERE id=$1", [e.org_id as number]);
