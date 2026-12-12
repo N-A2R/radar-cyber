@@ -114,22 +114,24 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
         }
         const items = parseNarrativeItems(response.text, source.parser, source.format);
         let itemsNew = 0;
+        const skipped = { title: 0, date: 0, langue: 0, pertinence: 0, admit: 0 };
+        let itemErrors = 0;
         for (const item of items) {
           const title = pick(item, source.parser.titleField, TITLE_FIELDS).slice(0, 400);
           const summary = pick(item, source.parser.summaryField, SUMMARY_FIELDS).slice(0, 2000);
           const link = pick(item, source.parser.linkField, LINK_FIELDS);
           const dateRaw = pick(item, source.parser.dateField, DATE_FIELDS);
-          if (title.length === 0) continue;
+          if (title.length === 0) { skipped.title++; continue; }
           const parsed = parseObservedAt(dateRaw, { fetchedAt });
-          if (parsed.source !== "feed" || parsed.at === null) continue;
+          if (parsed.source !== "feed" || parsed.at === null) { skipped.date++; continue; }
           const langue = languageVerdict(title, summary);
-          if (!langue.keep) continue;
+          if (!langue.keep) { skipped.langue++; continue; }
           if (source.relevance !== "strict") {
             const verdict = evaluatePertinence(
               { title, summary, url: link, sourceUrl: link },
               { config, ignoreDomains: [hostOf(source.url)] },
             );
-            if (!verdict.relevant) continue;
+            if (!verdict.relevant) { skipped.pertinence++; continue; }
           }
           const family = isFamily(source.family) && source.family !== "presse" ? source.family : "cti";
           const fingerprint = createHash("sha256").update(`${source.id}|${title}|${parsed.at.toISOString()}`).digest("hex");
@@ -147,11 +149,13 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
             evidence: withRunId({ live: true, feed: source.name, dateSource: parsed.source }, runId),
             geoType: "unknown",
           });
-          if (!admitted.ok) continue;
+          if (!admitted.ok) { skipped.admit++; continue; }
           counts.items++;
           const event = admitted.event;
           const portee = porteeRegionale(`${title} ${summary}`, null);
-          const inserted = await ingestQuery<{ inserted: boolean }>(
+          let inserted;
+          try {
+            inserted = await ingestQuery<{ inserted: boolean }>(
             `INSERT INTO event (dedup_key, family, assertion_type, title, summary, observed_at,
                valid_at, at, date_source, date_confidence, severity, confidence, source_id, source_url,
                evidence, geo_type, regional, regional_motif)
@@ -162,15 +166,24 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
               event.observedAt ?? null, parsed.source, parsed.confidence, event.severity,
               event.confidence ?? "C3", event.sourceId, event.sourceUrl ?? `urn:source:${source.id}`,
               JSON.stringify(event.evidence ?? {}), event.geoType, portee.regional, portee.motif],
-          );
+            );
+          } catch (error) {
+            itemErrors++;
+            log(`live source ${source.id} item error: ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+          }
           if (inserted.rows[0]?.inserted) {
             itemsNew++;
             counts.inserted++;
           }
         }
-        await closeRun(runId, { itemsIn: items.length, itemsNew });
+        const itemsSkipped = skipped.title + skipped.date + skipped.langue + skipped.pertinence + skipped.admit + itemErrors;
+        await closeRun(runId, { itemsIn: items.length, itemsNew, itemsSkipped });
         await markSourceOk(source.id);
         log(`live source ${source.id}: ${items.length} item(s), ${itemsNew} new`);
+        if (itemsSkipped > 0) {
+          log(`live source ${source.id}: skipped title=${skipped.title} date=${skipped.date} langue=${skipped.langue} pertinence=${skipped.pertinence} admit=${skipped.admit} itemErrors=${itemErrors}`);
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await ingestQuery(
