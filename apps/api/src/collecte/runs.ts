@@ -52,7 +52,8 @@ const MAX_ITEMS_REJECTED_BYTES = 8 * 1024;
 
 /** Compteur sain : négatif, `NaN` ou `Infinity` sont ramenés à 0. */
 function compteurSain(value: number | undefined): number {
-  return value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
+  // Colonnes entières en base : une fraction ne doit pas y arriver.
+  return value !== undefined && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
 /**
@@ -84,7 +85,8 @@ export async function closeRunWith(run: SqlRunner, runId: number, outcome: RunOu
       WHERE id = $1 AND status = 'running'`,
     [
       runId,
-      outcome.status ?? "ok",
+      // Un échec sans statut explicite reste un échec, jamais un run « ok ».
+      outcome.status ?? (outcome.error ? "error" : "ok"),
       compteurSain(outcome.itemsIn),
       compteurSain(outcome.itemsNew),
       compteurSain(outcome.itemsSkipped),
