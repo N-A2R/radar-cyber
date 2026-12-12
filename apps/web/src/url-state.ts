@@ -79,6 +79,8 @@ export type AppUrlState = {
 	directory: DirectoryUrlState;
 	/** Fiche organisation ouverte, pour un lien direct. */
 	org: number | null;
+	/** Événement ouvert dans l'inspecteur, pour un lien direct. */
+	event: string | null;
 	/** Filtres de l'ancien écran d'accueil (`family`, `dept`). */
 	today: TodayUrlState;
 	/** Département sélectionné dans le panneau régional. */
@@ -114,6 +116,7 @@ export const DEFAULT_STATE: AppUrlState = {
 	today: DEFAULT_TODAY,
 	review: DEFAULT_REVIEW,
 	org: null,
+	event: null,
 	naDept: null,
 };
 
@@ -182,6 +185,7 @@ export function parseHash(hash: string): AppUrlState {
 	const size = Number(params.get("size"));
 	const page = Number(params.get("page"));
 	const org = Number(params.get("org"));
+	const event = params.get("event");
 	const dept = params.get("dept");
 	const sort = params.get("sort") ?? "";
 	const family = params.get("family");
@@ -215,6 +219,7 @@ export function parseHash(hash: string): AppUrlState {
 			q: params.get("q") ?? "",
 		},
 		org: Number.isInteger(org) && org > 0 ? org : null,
+		event: event && /^[A-Za-z0-9_-]{1,64}$/.test(event) ? event : null,
 		naDept: naDept && /^[0-9]{2}$/.test(naDept) ? naDept : null,
 		directory: {
 			q: params.get("q") ?? "",
@@ -266,6 +271,7 @@ export function toHash(state: AppUrlState): string {
 		params.set("tab", state.journalTab);
 	}
 	if (state.org !== null) params.set("org", String(state.org));
+	if (state.event) params.set("event", state.event);
 	if (state.naDept) params.set("naDept", state.naDept);
 	const search = params.toString();
 	return `#/${state.view}${search ? `?${search}` : ""}`;
