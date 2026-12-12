@@ -98,7 +98,17 @@ export async function runDetectionPass(opts?: {
 	);
 	for (const row of fresh.rows) {
 		const id = Number(row.id);
-		alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
+		// Un événement empoisonné ne bloque ni les suivants ni le curseur : on
+		// journalise et on avance, la passe reste bornée.
+		try {
+			alerts += await evaluateEvent(id, { corroboration, rules: detectionConfig.rules, ruleThresholds: detectionConfig.ruleThresholds });
+		} catch (err) {
+			console.warn(JSON.stringify({
+				detect: "event_evaluation_failed",
+				eventId: id,
+				error: err instanceof Error ? err.message : String(err),
+			}));
+		}
 		eventCursor = Math.max(eventCursor ?? 0, id);
 	}
 
