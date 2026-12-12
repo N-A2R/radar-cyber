@@ -4,7 +4,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { scoreAlert, type AlertConfidence } from "../detect/confidence.js";
 import { loadCorroborationContext } from "../detect/engine.js";
 import { badRequest, notFound } from "../errors.js";
-import { evenementPublic, evenementPublicSql } from "../security/tlp.js";
+import { evenementPublic, evenementPublicSql, indicateurPublicSql } from "../security/tlp.js";
 
 import { z } from "zod";
 import { parseBody, invalidBody } from "./body-validation.js";
@@ -12,7 +12,10 @@ import { parseBody, invalidBody } from "./body-validation.js";
 /** Filtre TLP partagé : une alerte sans événement ne sort que si sa propre
  *  déclaration est publique. `evenementPublicSql` reste l'unique prédicat
  *  pour les alertes adossées à un fait (E4). */
-const ALERTE_PUBLIQUE_SQL = `(a.event_id IS NULL AND coalesce(a.evidence->>'tlp', 'CLEAR') = 'CLEAR') OR ${evenementPublicSql("e")}`;
+// L'indicateur joint doit lui aussi être public : une alerte sans événement
+// (evidence={indicator:…} posé par le moteur) exposait la valeur d'un
+// indicateur TLP restreint.
+const ALERTE_PUBLIQUE_SQL = `((a.indicator_id IS NULL OR ${indicateurPublicSql("i")}) AND ((a.event_id IS NULL AND coalesce(a.evidence->>'tlp', 'CLEAR') = 'CLEAR') OR ${evenementPublicSql("e")}))`;
 
 /**
  * La confiance affichée est celle calculée à la détection et persistée dans
@@ -59,7 +62,12 @@ export default async function (app: FastifyInstance) {
     const params: unknown[] = [];
     const where: string[] = [`(${ALERTE_PUBLIQUE_SQL})`];
     if (q.status) { params.push(q.status); where.push(`a.status=$${params.length}`); }
-    if (q.severity) { params.push(Number(q.severity)); where.push(`a.severity=$${params.length}`); }
+    if (q.severity) {
+      const severity = Number(q.severity);
+      if (!Number.isInteger(severity)) throw badRequest("invalid severity");
+      params.push(severity);
+      where.push(`a.severity=$${params.length}`);
+    }
     params.push(limit);
     const limitIdx = params.length;
     const sql = `SELECT a.*, e.title AS event_title, e.family AS event_family, e.tlp AS event_tlp, e.summary AS event_summary, e.confidence AS event_confidence, e.assertion_type AS event_assertion, i.type AS indicator_type, i.value AS indicator_value, o.name AS org_name, o.dept AS org_dept
