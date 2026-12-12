@@ -158,7 +158,12 @@ export default async function (app: FastifyInstance) {
               return;
             }
           }
-        } catch { /* ignore */ }
+        } catch {
+          // Rejeu initial en panne DB : on termine proprement au lieu de
+          // laisser un flux muet avec son compteur de clients pris.
+          cleanup();
+          return;
+        }
       } else {
         const maxRes = await query<{ m: string }>("SELECT COALESCE(MAX(id),0)::text AS m FROM event");
         lastId = Number(maxRes.rows[0]?.m ?? 0);
@@ -182,7 +187,11 @@ export default async function (app: FastifyInstance) {
               lastAlertId = Math.max(lastAlertId, alert.id);
               if (!ecrire(`id: alert-${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`)) return;
             }
-          } catch { /* ignore */ } finally {
+          } catch {
+            // Panne DB : sans cleanup, le flux reste muet à vie et son
+            // compteur de clients n'est jamais libéré.
+            cleanup();
+          } finally {
             enCours = false;
           }
         })();
