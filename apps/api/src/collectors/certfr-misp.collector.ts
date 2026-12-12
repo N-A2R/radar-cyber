@@ -452,6 +452,13 @@ export const collector: Collector = {
 	family: "cti",
 	intervalSec: 86400,
 	async run(ctx) {
+		// Deadline globale du lot, armée avant le manifeste : rien ne bornait le
+		// nombre total de fetches. Budget total = 6 × la borne par tentative de
+		// fetchResilient (20 s), vérifié entre chaque fetch ; le lot déjà
+		// récupéré est conservé tel quel quand le budget est dépassé. Un fetch
+		// démarré avant la deadline peut encore dépasser (3 tentatives + backoff
+		// dans http.ts) : c'est un garde-fou souple, pas une borne dure.
+		const deadline = ctx.now().getTime() + 6 * 20_000;
 		const manifeste = await ctx.fetchJson<unknown>(CERTFR_MISP_MANIFEST_URL);
 		const entrees = parserManifeste(manifeste);
 		if (entrees.length === 0) throw new Error("manifeste MISP CERT-FR vide ou illisible");
@@ -459,11 +466,6 @@ export const collector: Collector = {
 		const illisibles: string[] = [];
 		// Tri par date décroissante avant le slice : sinon le même préfixe du
 		// manifeste est relu à chaque cycle.
-		// Deadline globale du lot : la borne aval borne chaque fetch à 20 s
-		// (collectors/http.ts), mais rien ne bornait le nombre total de fetches.
-		// Budget total = 6 × cette borne, vérifié entre chaque fetch ; le lot
-		// déjà récupéré est conservé tel quel quand le budget est dépassé.
-		const deadline = ctx.now().getTime() + 6 * 20_000;
 		// Tri par date décroissante, UUID en départage : des dates égales ou
 		// illisibles gardent un ordre stable d'un cycle à l'autre.
 		const triees = [...entrees].sort((a, b) =>
