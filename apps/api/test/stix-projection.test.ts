@@ -118,3 +118,35 @@ test("import : un tag TLP inconnu n'avorte pas l'import, il est compté ignoré"
 	assert.equal(resultat.imported, 0);
 	assert.equal(resultat.skipped, 1, "l'objet mal tagué est ignoré, pas une erreur fatale");
 });
+
+test("export bundle : une relation dont une extrémité n'est pas publique est exclue", async () => {
+	// Objet public réel + cible restreinte/fantôme injectées dans la projection.
+	const publicId = "indicator--00000000-0000-4000-8000-00000000e2e1";
+	const cacheId = "indicator--00000000-0000-4000-8000-00000000e2e2";
+	await query(
+		`INSERT INTO stix_object (id, stix_type, tlp, pap, confidence, object, source_event_id)
+		 VALUES ($1,'indicator','WHITE','GREEN','C3',$2::jsonb,NULL)
+		 ON CONFLICT (id) DO NOTHING`,
+		[publicId, JSON.stringify({ type: "indicator", id: publicId })],
+	);
+	await query(
+		`INSERT INTO stix_relation (id, stix_type, relationship_type, source_ref, target_ref, object)
+		 VALUES ($1,'relationship','indicates',$2,$3,$4::jsonb), ($5,'relationship','indicates',$2,$6,$7::jsonb)
+		 ON CONFLICT (id) DO NOTHING`,
+		[
+			"relationship--0000-0000-0000-0000-00000relcible", publicId, cacheId,
+			JSON.stringify({ type: "relationship", id: "relationship--0000-0000-0000-0000-00000relcible", source_ref: publicId, target_ref: cacheId }),
+			"relationship--0000-0000-0000-0000-00000relfantome", "indicator--00000000-0000-4000-8000-0000000fantome",
+			JSON.stringify({ type: "relationship", id: "relationship--0000-0000-0000-0000-00000relfantome", source_ref: publicId, target_ref: "indicator--00000000-0000-4000-8000-0000000fantome" }),
+		],
+	);
+	try {
+		const bundle = await exportStixBundle();
+		const ids = bundle.objects.map((o) => String(o.id));
+		assert.ok(!ids.includes("relationship--0000-0000-0000-0000-00000relcible"), "cible restreinte : relation exclue");
+		assert.ok(!ids.includes("relationship--0000-0000-0000-0000-00000relfantome"), "cible fantôme : relation exclue");
+	} finally {
+		await query("DELETE FROM stix_relation WHERE id LIKE 'relationship--0000-0000-0000-0000-00000rel%'");
+		await query("DELETE FROM stix_object WHERE id = $1", [publicId]);
+	}
+});
