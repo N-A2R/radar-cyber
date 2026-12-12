@@ -49,6 +49,9 @@ beforeAll(async () => {
   await mkdir(join(dist, ".git"), { recursive: true });
   await writeFile(join(dist, ".git", "config"), "DOTFILE_SECRET_SENTINEL=2");
   await writeFile(join(dist, "assets", "app.js"), "export const app = 1;");
+  await writeFile(join(dist, ".env"), "DOTFILE_SECRET_SENTINEL=env-secret");
+  await mkdir(join(dist, ".git"), { recursive: true });
+  await writeFile(join(dist, ".git", "config"), "DOTFILE_SECRET_SENTINEL=git-secret");
   await writeFile(secretFile, "secret");
   api = createServer((req, res) => {
     apiPath = req.url ?? "";
@@ -128,6 +131,18 @@ describe("serveur statique de production", () => {
     const traverse = await brute("/assets/%2e%2e%2f%2e%2e%2fsecret.txt");
     expect(traverse.statut).toBe(400);
     expect(traverse.corps).not.toContain("secret");
+  });
+
+  it("rejette les dotfiles (/.env, /.git/config, /%2eenv) sans divulguer leur contenu", async () => {
+    for (const p of ["/.env", "/.git/config", "/%2eenv"]) {
+      const r = await brute(p);
+      expect(r.statut, p).toBe(404);
+      expect(r.corps, p).not.toContain("DOTFILE_SECRET_SENTINEL");
+      expect(r.corps, p).not.toContain("shell");
+    }
+    const temoin = await fetch(url("/index.html"));
+    expect(temoin.status).toBe(200);
+    expect(await temoin.text()).toBe("<html>shell</html>");
   });
 
   it("n'autorise que GET/HEAD sur les fichiers", async () => {
