@@ -281,8 +281,7 @@ async function proxyApi(req, res, url, cible) {
   try {
   // SSE reste ouvert tant que le client est connecté ; lui appliquer le timeout
   // HTTP normal faisait exploser le processus sur un stream légitime.
-  const fluxSse = url.pathname === "/api/stream"
-    || String(req.headers.accept ?? "").includes("text/event-stream");
+  const fluxSse = url.pathname === "/api/stream";
   const controller = new AbortController();
   res.on("close", () => controller.abort());
   const signal = fluxSse
