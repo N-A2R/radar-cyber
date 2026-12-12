@@ -37,13 +37,13 @@ async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSys
 		console.error(`Échec de comptage [${libelle}] : ${msg.slice(0, 300)}`);
 	}
 	// pg Client ne supporte pas les queries concurrentes — séquentiel obligatoire.
-	async function count(table: string, where = ""): Promise<number> {
+	async function count(table: string, where = ""): Promise<number | null> {
 		try {
 			const r = await client.query(`SELECT count(*)::int AS n FROM ${table} ${where}`);
-			return r.rows[0]?.n ?? 0;
+			return r.rows[0]?.n ?? null;
 		} catch (e) {
 			journaliserEchec(`count ${table} ${where}`.trim(), e);
-			return 0;
+			return null;
 		}
 	}
 	async function single<T>(sql: string, fallback: T, libelle: string): Promise<T> {
@@ -77,17 +77,17 @@ async function collectEtat(client: InstanceType<typeof Client>): Promise<EtatSys
 				)
 				AND s.enabled IS NOT DISTINCT FROM true
 			`);
-			return r.rows[0]?.n ?? 0;
+			return r.rows[0]?.n ?? null;
 		} catch (e) {
 			journaliserEchec("count sources muettes (24h)", e);
-			return 0;
+			return null;
 		}
 	})();
 
-	const mig = await single<{ n: number; derniere: string | null }>(
+	const mig = await single<{ n: number | null; derniere: string | null }>(
 		`SELECT (SELECT count(*)::int FROM schema_migrations) AS n,
 		        (SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1) AS derniere`,
-		{ n: 0, derniere: null },
+		{ n: null, derniere: null },
 		"migrations (schema_migrations)",
 	);
 
