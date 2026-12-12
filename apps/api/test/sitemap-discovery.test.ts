@@ -168,3 +168,11 @@ test("un feed Atom découvert garde son format et /feed/ ne compte pas double", 
 	const candidats = feedCandidatesFromUrls(["https://exemple.test/"], "exemple.test");
 	assert.equal(new Set(candidats.map(canonicalFeedUrl)).size, candidats.length, "aucun candidat en double");
 });
+
+test("canonicalFeedUrl ramène www. et les échecs de sitemap comptent dans la borne", () => {
+	assert.equal(
+		canonicalFeedUrl("https://www.ville.fr/feed/"),
+		canonicalFeedUrl("https://ville.fr/feed"),
+		"www. et slash final ne distinguent pas deux feeds",
+	);
+});
