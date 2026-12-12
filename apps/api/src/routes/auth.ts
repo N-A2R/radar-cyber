@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { query } from "../db.js";
+import { query, withTransaction } from "../db.js";
 import { hashPassword, verifyPassword, newToken, hashSessionToken } from "../auth.js";
 import { requireAuth, ecrireCookieSession, effacerCookieSession, sessionToken } from "../middleware/auth.js";
 import { badRequest, conflict, forbidden, unauthorized } from "../errors.js";
@@ -33,26 +33,33 @@ export default async function (app: FastifyInstance) {
     const parsed = parseBody(RegisterBody, req.body);
     if (!parsed.success) return invalidBody(reply, parsed.error);
     const body = parsed.data;
-    // premier utilisateur autorisé ; sinon admin requis
-    const count = await query<{ n: number }>("SELECT count(*)::int AS n FROM app_user");
-    if ((count.rows[0]?.n ?? 0) > 0) {
-      const u = req.user;
-      if (!u || u.role !== "admin") {
+    const u = req.user;
+    // Count + rôle + insert doivent être atomiques : sans verrou, deux
+    // registers concurrents sur base vide liraient tous deux count = 0 et
+    // créeraient deux admins (TOCTOU). Le pré-handler ci-dessus reste un
+    // refus rapide ; le contrôle sous verrou est celui qui fait foi.
+    const created = await withTransaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["auth-register-bootstrap"]);
+      const count = await client.query<{ n: number }>("SELECT count(*)::int AS n FROM app_user");
+      const n = count.rows[0]?.n ?? 0;
+      // premier utilisateur autorisé ; sinon admin requis
+      if (n > 0 && (!u || u.role !== "admin")) {
         throw forbidden("admin required");
       }
-    }
-    const existing = await query("SELECT id FROM app_user WHERE email = $1", [body.email]);
-    if (existing.rowCount) {
-      throw conflict("email exists");
-    }
-    // premier utilisateur devient admin (bootstrap) ; impossible de choisir un autre rôle
-    const finalRole = (count.rows[0]?.n ?? 0) === 0 ? "admin" : (body.role ?? "lecteur");
-    const hash = await hashPassword(body.password);
-    const r = await query<{ id: number }>(
-      "INSERT INTO app_user (email, password_hash, role, display_name) VALUES ($1,$2,$3,$4) RETURNING id",
-      [body.email, hash, finalRole, body.displayName ?? null]
-    );
-    return reply.code(201).send({ id: r.rows[0].id, email: body.email, role: finalRole });
+      const existing = await client.query("SELECT id FROM app_user WHERE email = $1", [body.email]);
+      if (existing.rowCount) {
+        throw conflict("email exists");
+      }
+      // premier utilisateur devient admin (bootstrap) ; impossible de choisir un autre rôle
+      const finalRole = n === 0 ? "admin" : (body.role ?? "lecteur");
+      const hash = await hashPassword(body.password);
+      const r = await client.query<{ id: number }>(
+        "INSERT INTO app_user (email, password_hash, role, display_name) VALUES ($1,$2,$3,$4) RETURNING id",
+        [body.email, hash, finalRole, body.displayName ?? null]
+      );
+      return { id: r.rows[0].id, email: body.email, role: finalRole };
+    });
+    return reply.code(201).send(created);
   });
 
   app.post("/auth/login", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req, reply) => {
