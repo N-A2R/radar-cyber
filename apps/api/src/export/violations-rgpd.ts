@@ -65,10 +65,13 @@ export function verifierMois(mois: string): string {
 export function bornesMois(mois: string): [string, string] {
   verifierMois(mois);
   const [annee, numero] = mois.split("-").map(Number) as [number, number];
-  return [
-    new Date(Date.UTC(annee, numero - 1, 1)).toISOString(),
-    new Date(Date.UTC(annee, numero, 1)).toISOString(),
-  ];
+  // Date.UTC mappe 0-99 sur 1900-1999 : 0024 deviendrait 1924.
+  const debut = new Date(0);
+  debut.setUTCFullYear(annee, numero - 1, 1);
+  debut.setUTCHours(0, 0, 0, 0);
+  const fin = new Date(debut);
+  fin.setUTCMonth(debut.getUTCMonth() + 1);
+  return [debut.toISOString(), fin.toISOString()];
 }
 
 export function celluleCsv(valeur: string | number | null | undefined): string {
