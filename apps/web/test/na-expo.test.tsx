@@ -7,7 +7,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import NaView, { type NaViewProps } from "../src/components/NaView";
+import NaView from "../src/components/NaView";
+import type { NaViewProps } from "../src/contracts";
 import type { Org } from "../src/api";
 
 type OrgExpo = Org & { effectifMin: number | null; exposureScore: number | null };
