@@ -46,6 +46,7 @@ import { instruireDemandesDroitReponse } from "./domain/rectification-delais.js"
 import exportMispRoute from "./routes/export-misp.js";
 import { serialiseurErreurAcces, serialiseurRequeteAcces } from "./middleware/auth.js";
 import { clientKey } from "./middleware/rate-limit.js";
+import { executerArretBorne } from "./shutdown.js";
 
 
 const port = Number(process.env.PORT ?? 8080);
@@ -669,24 +670,14 @@ function arreterProprement(code: number): Promise<void> {
 			app.log.error(e);
 		}
 		arreterLive = undefined;
-		try {
-			await app.close();
-		} catch (e) {
-			app.log.error(e);
-		}
-		const borne = Promise.withResolvers<never>();
-		const minuteur = setTimeout(
-			() => borne.reject(new Error(`closePools : délai de ${DELAI_FERMETURE_POOLS_MS} ms dépassé`)),
-			DELAI_FERMETURE_POOLS_MS,
-		);
-		try {
-			await Promise.race([closePools(), borne.promise]);
-		} catch (e) {
-			app.log.warn(`fermeture des pools interrompue : ${messageErreur(e)}`);
-		} finally {
-			clearTimeout(minuteur);
-		}
-		process.exit(code);
+		await executerArretBorne(code, {
+			delaiMs: DELAI_FERMETURE_POOLS_MS,
+			fermerApp: () => app.close(),
+			fermerPools: () => closePools(),
+			sortir: (c) => process.exit(c),
+			erreurApp: (e) => app.log.error(e),
+			erreurPools: (e) => app.log.warn(`fermeture des pools interrompue : ${messageErreur(e)}`),
+		});
 	})();
 	return promesseArret;
 }
