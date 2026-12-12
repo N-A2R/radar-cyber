@@ -313,6 +313,9 @@ export default function App() {
   const [mapBucket, setMapBucket] = useState("all");
   const [mapEvents, setMapEvents] = useState<MapTimelineEvent[]>([]);
   const [mapTotal, setMapTotal] = useState(0);
+  // Bucket whose events are currently in mapEvents/mapTotal. Any other
+  // bucket selected since must not inherit them, even while loading.
+  const mapBucketLoadedRef = useRef<string | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
   const [token, setToken] = useState<string | null>(() => getAuthToken());
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -586,6 +589,11 @@ export default function App() {
 
   useEffect(() => {
     if (!timelineVisible) return;
+    if (mapBucketLoadedRef.current !== mapBucket) {
+      mapBucketLoadedRef.current = mapBucket;
+      setMapEvents([]);
+      setMapTotal(0);
+    }
     if (MOCK_MODE) {
       const visible = eventsInBucket(mockData.events, mapBucket);
       setMapEvents(visible.slice(0, 1000));
@@ -602,10 +610,9 @@ export default function App() {
         setMapTotal(response.total);
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
-          setMapEvents([]);
-          setMapTotal(0);
-        }
+        // Keep the current events: a bucket change already cleared them
+        // above, and a failed reload of the same bucket must not blank
+        // the points already on the map.
       })
       .finally(() => { if (!controller.signal.aborted) setMapLoading(false); });
     return () => controller.abort();
@@ -1204,6 +1211,7 @@ export default function App() {
               corpusData={corpusData}
               corpusLoading={corpusLoading}
               corpusError={corpusError}
+              demo={MOCK_MODE}
               initialTab={urlState.sourcesTab}
               onTabChange={setSourcesTab}
             />

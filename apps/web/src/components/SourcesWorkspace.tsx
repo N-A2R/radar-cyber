@@ -58,6 +58,8 @@ export type SourcesWorkspaceProps = {
   corpusData?: CorpusStats | null;
   corpusLoading?: boolean;
   corpusError?: string | null;
+  /** Jeu de démonstration : transmis tel quel à `CorpusView`. */
+  demo?: boolean;
   /** Métadonnées d'un enregistrement d'archive, quand le shell en dispose. */
   warcProof?: WarcProof | null;
   /** Panneau ouvert au premier rendu ; les changements restent locaux. */
@@ -82,6 +84,7 @@ export default function SourcesWorkspace({
   corpusData = null,
   corpusLoading,
   corpusError = null,
+  demo = false,
   warcProof = null,
   initialTab = "registre",
   onTabChange,
@@ -212,7 +215,7 @@ export default function SourcesWorkspace({
         >
           {active === "corpus" ? (
             <Card variant="transparent" padding={0} className="sws__corpus">
-              <CorpusView data={corpusData} loading={corpusLoading ?? loading} error={corpusError} />
+              <CorpusView data={corpusData} loading={corpusLoading ?? loading} error={corpusError} demo={demo} />
               <ArchiveProofCard proof={warcProof} />
             </Card>
           ) : null}
