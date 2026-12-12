@@ -25,7 +25,7 @@ import {
 	preparerGazetteer,
 	type RelevanceOrg,
 } from "./relevance.js";
-import { evaluatePertinence, loadRelevanceConfig, type RelevanceConfig } from "./pertinence.js";
+import { evaluatePertinence, invalidateRelevanceConfig, loadRelevanceConfig, type RelevanceConfig } from "./pertinence.js";
 import { estTexteFrancais, porteeRegionale } from "../match/territorial.js";
 import { configuredLanguages, isActionableIndicator, languageVerdict, loadActiveIndex, type ActiveIndex } from "./filter.js";
 import { filterIndicators } from "./warninglist.js";
@@ -1329,6 +1329,7 @@ export async function runGenericSources(
 	const { rows } = await ingestQuery<SourceRow>(sql, params);
   log(`ingestion générique : ${rows.length} sources candidat(es)`);
   runLog = log;
+  invalidateRelevanceConfig();
   const pertinenceConfig = loadRelevanceConfig();
   log(`pertinence : ${pertinenceConfig.keywords.length} terme(s), ${pertinenceConfig.exclusions.length} exclusion(s), seuil ${pertinenceConfig.minScore}`);
   for (const warning of pertinenceConfig.warnings) log(`[pertinence] ${warning}`);
