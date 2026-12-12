@@ -26,21 +26,26 @@ export type Dossier = {
 };
 
 export type EtatSysteme = {
-	organisations: number;
-	sources: number;
-	sourcesActives: number;
-	sourcesMuettes: number;
-	evenements: number;
-	evenements30j: number;
-	indicateurs: number;
-	alertes: number;
-	journalEvenements: number;
-	archives: number;
-	regles: number;
-	migrations: number;
+	organisations: number | null;
+	sources: number | null;
+	sourcesActives: number | null;
+	sourcesMuettes: number | null;
+	evenements: number | null;
+	evenements30j: number | null;
+	indicateurs: number | null;
+	alertes: number | null;
+	journalEvenements: number | null;
+	archives: number | null;
+	regles: number | null;
+	migrations: number | null;
 	derniereMigration: string | null;
-	domainesConnus: number;
+	domainesConnus: number | null;
 };
+
+/** Un compteur absent (requête en échec) s'affiche « non mesuré », jamais 0. */
+function compte(n: number | null): string {
+	return n === null ? "non mesuré" : String(n);
+}
 
 /** Ce que le dossier doit dire, dans l'ordre où un successeur le demande. */
 export function construireDossier(etat: EtatSysteme, maintenant: string = new Date().toISOString(), ruptures: readonly AlerteRupture[] = []): Dossier {
@@ -50,11 +55,11 @@ export function construireDossier(etat: EtatSysteme, maintenant: string = new Da
 		cle: "etat",
 		titre: "Ce que contient le système aujourd'hui",
 		points: [
-			`${etat.organisations} organisations au référentiel, ${etat.domainesConnus} avec un domaine connu.`,
-			`${etat.sources} sources déclarées, ${etat.sourcesActives} actives ; ${etat.sourcesMuettes} n'ont rien rendu sur les dernières 24 h.`,
-			`${etat.evenements} événements en base, dont ${etat.evenements30j} sur 30 jours ; ${etat.indicateurs} indicateurs techniques.`,
-			`${etat.alertes} alertes ouvertes, ${etat.journalEvenements} entrées de journal, ${etat.archives} événements archivés.`,
-			`${etat.migrations} migrations appliquées ; la dernière est ${etat.derniereMigration ?? "inconnue"}.`,
+			`${compte(etat.organisations)} organisations au référentiel, ${compte(etat.domainesConnus)} avec un domaine connu.`,
+			`${compte(etat.sources)} sources déclarées, ${compte(etat.sourcesActives)} actives ; ${compte(etat.sourcesMuettes)} n'ont rien rendu sur les dernières 24 h.`,
+			`${compte(etat.evenements)} événements en base, dont ${compte(etat.evenements30j)} sur 30 jours ; ${compte(etat.indicateurs)} indicateurs techniques.`,
+			`${compte(etat.alertes)} alertes ouvertes, ${compte(etat.journalEvenements)} entrées de journal, ${compte(etat.archives)} événements archivés.`,
+			`${compte(etat.migrations)} migrations appliquées ; la dernière est ${etat.derniereMigration ?? "inconnue"}.`,
 		],
 	});
 

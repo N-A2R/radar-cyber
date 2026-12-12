@@ -8,20 +8,20 @@ import { Card } from "@astryxdesign/core/Card";
 
 type DossierPayload = {
 	etat: {
-		organisations: number;
-		sources: number;
-		sourcesActives: number;
-		sourcesMuettes: number;
-		evenements: number;
-		evenements30j: number;
-		indicateurs: number;
-		alertes: number;
-		journalEvenements: number;
-		archives: number;
-		regles: number;
-		migrations: number;
+		organisations: number | null;
+		sources: number | null;
+		sourcesActives: number | null;
+		sourcesMuettes: number | null;
+		evenements: number | null;
+		evenements30j: number | null;
+		indicateurs: number | null;
+		alertes: number | null;
+		journalEvenements: number | null;
+		archives: number | null;
+		regles: number | null;
+		migrations: number | null;
 		derniereMigration: string | null;
-		domainesConnus: number;
+		domainesConnus: number | null;
 	};
 	dossier: {
 		genere: string;
@@ -68,7 +68,7 @@ export default function DossierView() {
 			<header className="dossier__head">
 				<h1>Dossier de reprise</h1>
 				<p className="dossier__meta">
-					Généré le {new Date(data.dossier.genere).toLocaleString("fr-FR")} — {data.etat.organisations.toLocaleString("fr-FR")} organisations, {data.etat.sources} sources, {data.etat.journalEvenements} faits au journal, {data.etat.migrations} migrations
+					Généré le {new Date(data.dossier.genere).toLocaleString("fr-FR")} — {data.etat.organisations === null ? "non mesuré" : data.etat.organisations.toLocaleString("fr-FR")} organisations, {data.etat.sources ?? "non mesuré"} sources, {data.etat.journalEvenements ?? "non mesuré"} faits au journal, {data.etat.migrations ?? "non mesuré"} migrations
 					{data.etat.derniereMigration ? ` · dernière ${data.etat.derniereMigration}` : ""}
 				</p>
 				<p className="dossier__hint">Chaque chiffre vient d’une requête ; ce qui n’est pas mesuré est écrit « non mesuré ». Source : <code>GET /api/dossier</code> — <code>scripts/dossier-reprise.mts</code></p>
