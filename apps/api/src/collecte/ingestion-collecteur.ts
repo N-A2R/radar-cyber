@@ -103,3 +103,21 @@ export async function ecrireEvenementCollecteur(
 	}
 	return ligne;
 }
+
+/**
+ * Rejet propre à une ligne d'ingestion : contrainte PG (check 23514,
+ * foreign_key 23503, numeric hors bornes 22003, texte tronqué 22001) ou
+ * TypeError de sérialisation. Tout le reste est une panne infra.
+ */
+const CODES_REJET_LIGNE_INGESTION: Record<string, true> = {
+	"23514": true,
+	"23503": true,
+	"22003": true,
+	"22001": true,
+};
+
+export function estRejetLigneIngestion(e: unknown): boolean {
+	if (e instanceof TypeError) return true;
+	const code = (e as { code?: unknown } | null)?.code;
+	return typeof code === "string" && CODES_REJET_LIGNE_INGESTION[code] === true;
+}
