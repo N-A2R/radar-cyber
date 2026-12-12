@@ -1265,11 +1265,24 @@ export async function runGenericSources(
 		params.push(opts.sourceIds);
 		sql += ` AND id = ANY($${params.length})`;
 	}
+	// Échéance en SQL, avant le LIMIT : appliquer le filtre « due » en JS
+	// après coup ferait consommer le LIMIT par des sources pas encore dues,
+	// dont les seules échues par un échec récent. Bypass explicite quand
+	// `force` ou `sourceIds` ciblent la collecte, et quand des intervalles
+	// JS par source sont fournis (le SQL ne connaît que `interval_sec`).
+	// Une source jamais tentée (deux horodatages NULL) est toujours due ;
+	// GREATEST ignore les NULL, donc un échec seul fait référence.
+	const echeanceSql =
+		"GREATEST(last_ok_at, last_error_at) + 0.8 * COALESCE(interval_sec, 3600) * INTERVAL '1 second'";
+	if (!opts?.force && !opts?.sourceIds?.length && !Object.keys(opts?.intervalles ?? {}).length) {
+		sql += ` AND (last_ok_at IS NULL AND last_error_at IS NULL OR ${echeanceSql} < now())`;
+	}
 	// Jamais collectées d'abord : avec une concurrence bornée, une source sans
-	// aucun run sinon restait au bout de la file à chaque cycle.
+	// aucun run sinon restait au bout de la file à chaque cycle. Ensuite, tri
+	// par échéance croissante (plus échue d'abord).
 	sql += ` ORDER BY CASE WHEN last_ok_at IS NULL AND NOT EXISTS
 	            (SELECT 1 FROM collector_run r WHERE r.source_id = source.id) THEN 0 ELSE 1 END,
-	            last_ok_at ASC NULLS FIRST, id`;
+	            ${echeanceSql} ASC NULLS FIRST, id`;
 	if (opts?.limit) {
 		params.push(opts.limit);
 		sql += ` LIMIT $${params.length}`;
