@@ -73,6 +73,20 @@ test("le fournisseur TSA envoie un nonce, borne genTime et réessaie 3 fois", as
 	assert.deepEqual(attentes, [100, 200]);
 });
 
+test("un statut HTTP non-retryable arrête à la 1re tentative et le message le dit", async () => {
+	let appels = 0;
+	const fournisseur = fournisseurRfc3161({
+		url: "https://tsa.test.invalid/tsr",
+		tentatives: 3,
+		delaiBaseMs: 100,
+		alea: () => 0,
+		attente: async () => { throw new Error("aucune attente attendue sur statut non-retryable"); },
+		fetchImpl: async () => { appels += 1; return new Response("bad request", { status: 400 }); },
+	});
+	await assert.rejects(fournisseur(fixture.racine), /échec après 1 tentative — TSA : statut HTTP 400/);
+	assert.equal(appels, 1);
+});
+
 test("une clé de fait distingue deux titres de même préfixe de 120 caractères", () => {
 	const prefix = "x".repeat(120);
 	const commun = {
