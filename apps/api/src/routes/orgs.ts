@@ -22,6 +22,8 @@ type OrgListRow = {
   lat: number | null;
   lon: number | null;
   event_count: number;
+  effectif_min: number | null;
+  exposure_score: number | null;
 };
 
 type OrgRow = Omit<OrgListRow, "event_count"> & { created_at: string };
@@ -74,6 +76,8 @@ function mapOrg(row: OrgListRow) {
     lat: row.lat,
     lon: row.lon,
     eventCount: row.event_count,
+    effectifMin: row.effectif_min,
+    exposureScore: row.exposure_score,
   };
 }
 
@@ -98,7 +102,8 @@ function paginationOrgs(q: Record<string, string | undefined>) {
 }
 
 const ORGS_ASOF_CTE = `WITH valides AS (
-     SELECT DISTINCT ON (org_id) org_id AS id, name, slug, kind, sector, city, dept, website, domain, lat, lon
+     SELECT DISTINCT ON (org_id) org_id AS id, name, slug, kind, sector, city, dept, website, domain, lat, lon,
+            effectif_min
      FROM org_history
      WHERE valid_from <= $1::timestamptz AND (valid_to IS NULL OR valid_to > $1::timestamptz)
      ORDER BY org_id, recorded_at DESC, id DESC
@@ -142,12 +147,14 @@ export default async function (app: FastifyInstance) {
       const [page, total] = await Promise.all([
         query<OrgListRow>(
           `WITH page AS (
-             SELECT o.id, o.name, o.slug, o.kind, o.sector, o.city, o.dept, o.website, o.domain, o.lat, o.lon
+             SELECT o.id, o.name, o.slug, o.kind, o.sector, o.city, o.dept, o.website, o.domain, o.lat, o.lon, o.effectif_min
              FROM org o WHERE o.valid_to IS NULL
              ORDER BY o.name, o.id LIMIT $1 OFFSET $2
            )
            SELECT p.id, p.name, p.slug, p.kind, p.sector, p.city, p.dept, p.website, p.domain, p.lat, p.lon,
-                  (SELECT count(*)::int FROM event e WHERE e.org_id = p.id AND ${evenementPublicSql("e")}) AS event_count
+                  (SELECT count(*)::int FROM event e WHERE e.org_id = p.id AND ${evenementPublicSql("e")}) AS event_count,
+                  p.effectif_min,
+                  (SELECT os.score FROM org_score os WHERE os.org_id = p.id AND os.referentiel = 'ctem-priorite@1') AS exposure_score
            FROM page p ORDER BY p.name, p.id`,
           [limit, offset],
         ),
@@ -161,7 +168,9 @@ export default async function (app: FastifyInstance) {
         `${ORGS_ASOF_CTE},
          page AS (SELECT v.* FROM valides v ORDER BY v.name, v.id LIMIT $2 OFFSET $3)
          SELECT p.id, p.name, p.slug, p.kind, p.sector, p.city, p.dept, p.website, p.domain, p.lat, p.lon,
-                (SELECT count(*)::int FROM event e WHERE e.org_id = p.id AND ${evenementPublicSql("e")}) AS event_count
+                (SELECT count(*)::int FROM event e WHERE e.org_id = p.id AND ${evenementPublicSql("e")}) AS event_count,
+                p.effectif_min,
+                (SELECT os.score FROM org_score os WHERE os.org_id = p.id AND os.referentiel = 'ctem-priorite@1') AS exposure_score
          FROM page p ORDER BY p.name, p.id`,
         [asOf, limit, offset],
       ),
@@ -193,7 +202,9 @@ export default async function (app: FastifyInstance) {
     if (!Number.isSafeInteger(orgId) || orgId <= 0) throw notFound();
 
     const orgRes = await query<OrgRow>(
-      `SELECT id, name, slug, kind, sector, city, dept, website, domain, lat, lon, created_at
+      `SELECT id, name, slug, kind, sector, city, dept, website, domain, lat, lon, created_at,
+              effectif_min,
+              (SELECT os.score FROM org_score os WHERE os.org_id = org.id AND os.referentiel = 'ctem-priorite@1') AS exposure_score
        FROM org WHERE id=$1 AND valid_to IS NULL`,
       [orgId]
     );
@@ -372,6 +383,8 @@ export default async function (app: FastifyInstance) {
         lat: org.lat,
         lon: org.lon,
         created_at: org.created_at,
+        effectifMin: org.effectif_min,
+        exposureScore: org.exposure_score,
       },
       aliases: aliasRows.rows.map((r) => r.alias),
       domains: domainRows.rows.map((r) => r.value),

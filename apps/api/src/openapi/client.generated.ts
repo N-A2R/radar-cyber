@@ -1,5 +1,5 @@
 // Généré par scripts/generate-api-client.mts — ne pas éditer à la main.
-// API v1.2.0 — 58 opérations.
+// API v1.3.0 — 58 opérations.
 import type { z } from "zod";
 import type * as Schemas from "./schemas.js";
 import type * as Catalog from "./catalog.js";
@@ -13,6 +13,7 @@ export type EventRows = z.infer<typeof Schemas.EventRows>;
 export type Org = z.infer<typeof Schemas.Org>;
 export type OrgList = z.infer<typeof Schemas.OrgList>;
 export type OrgDetail = z.infer<typeof Schemas.OrgDetail>;
+export type DirectoryRow = z.infer<typeof Schemas.DirectoryRow>;
 export type Directory = z.infer<typeof Schemas.Directory>;
 export type SourceList = z.infer<typeof Schemas.SourceList>;
 export type SourceVerification = z.infer<typeof Schemas.SourceVerification>;

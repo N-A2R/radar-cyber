@@ -41,6 +41,13 @@
   stroke-linejoin: round;
 }
 
+/* Le trou reste neutre : le gris du niveau 0 n'est jamais une alerte, et son
+   contour le rend lisible sur le fond de la carte. */
+.na-dept.na-niveau-0 {
+  stroke: var(--line-strong);
+  stroke-width: 1.4;
+}
+
 .na-dept:hover,
 .na-dept-survol {
   filter: brightness(1.3);
@@ -139,6 +146,105 @@
   font-weight: var(--weight-semibold);
 }
 
+/* Cible de focus commune : la forme ne repose jamais sur la couleur seule. */
+.na-ligne:focus-visible,
+.na-reset:focus-visible,
+.na-fil-plus button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Détail d'un département : section autonome et hiérarchie h4/h5. */
+.na-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.na-detail:focus-visible,
+.na-detail-titre:focus-visible,
+.na-fil-defil:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.na-detail-titre,
+.na-detail-sous-titre {
+  margin: 0;
+}
+
+.na-detail-titre {
+  font-size: var(--text-subtitle);
+}
+
+.na-detail-sous-titre {
+  color: var(--muted);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+/* Fil plafonné : il défile seul, la carte et le ratio de la vue ne bougent
+   pas, et le défilement ne se propage pas au panneau ou à la page. */
+.na-fil-defil {
+  max-block-size: 22rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-inline-end: var(--space-2);
+  border-block: 1px solid var(--line);
+  scrollbar-gutter: stable;
+}
+
+.na-fil-plus {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* Erreur : distincte d'un vide, avec relance et sans simuler de chiffres. */
+.na-erreur-bloc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--sev-4);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.na-erreur-bloc h2 {
+  margin: 0;
+  font-size: var(--text-subtitle);
+}
+
+.na-erreur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.na-chargement,
+.na-vide-region {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-body);
+}
+
+.na-vide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.na-vide p {
+  margin: 0;
+}
+
 /* Dans le panneau latéral de la Carte, la vue régionale est une seule
    colonne : le nom d'un département reste horizontal et son compte se lit
    en dessous, sans rogner ni forcer un retour à la lettre. */
@@ -176,4 +282,95 @@
 .map-workspace__side .na-panneau {
   max-height: none;
   overflow: visible;
+}
+
+/* Le fil garde son propre plafond, plus court dans la colonne latérale. */
+.map-workspace__side .na-fil-defil {
+  max-block-size: 16rem;
+}
+
+/* Contrôles locaux de la liste d'organisations : ni URL ni agrégat.
+   Cibles de 44 px, état du filtre porté par aria-pressed (forme + couleur). */
+.na-org-controles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.na-org-filtre {
+  min-block-size: 44px;
+  padding: 0 var(--space-3);
+  /* --muted garde >= 3:1 sur --surface et --surface-2, en clair comme en sombre. */
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: var(--weight-medium) var(--text-body) / var(--leading-tight) var(--font-sans);
+  cursor: pointer;
+}
+
+.na-org-filtre[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--surface-3);
+  color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.na-org-tri-label {
+  color: var(--muted);
+  font: var(--weight-medium) var(--text-label) / var(--leading-tight) var(--font-sans);
+}
+
+.na-org-tri {
+  min-block-size: 44px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: var(--weight-regular) var(--text-body) / var(--leading-tight) var(--font-sans);
+}
+
+.na-org-filtre:focus-visible,
+.na-org-tri:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Synthèse honnête : ce qui est mesuré, sur quel échantillon, sans score supposé. */
+.na-synthese {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: var(--weight-regular) var(--text-body) / var(--leading-body) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Métadonnées d'une organisation : score mesuré, effectif seulement si connu. */
+.na-org-metas {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Enveloppe du score partagé : le libellé chiffré et la bande viennent
+   d'ExpositionScore, jamais d'ici. */
+.na-org-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25ch;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.na-org-effectif {
+  color: var(--muted);
+  font: var(--weight-regular) var(--text-xs) / var(--leading-tight) var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }

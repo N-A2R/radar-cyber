@@ -131,6 +131,46 @@ const introuvable = renderToStaticMarkup(
 );
 check("organisation inconnue", introuvable.includes("organisation inconnue"));
 
+/** Texte d'un bloc repéré par sa classe, balises retirées. */
+function texteBloc(html: string, marqueur: string, fermeture: string): string {
+  const debut = html.indexOf(marqueur);
+  if (debut < 0) return "";
+  const ouverture = html.indexOf(">", debut);
+  const fin = html.indexOf(fermeture, ouverture);
+  return html.slice(ouverture + 1, fin).replace(/<[^>]*>/g, "");
+}
+
+const avecMesures: OrgDetail = {
+  ...fiche,
+  org: { ...fiche.org, effectifMin: 120, exposureScore: 0.93 },
+};
+const htmlMesures = renderToStaticMarkup(
+  <OrgSheetContenu state={{ status: "ready", data: avecMesures }} onClose={() => {}} />,
+);
+check("effectif affiché avec son +", htmlMesures.includes("120+"));
+check("score d'exposition affiché sur 100", htmlMesures.includes("Exposition 93/100"));
+
+const sansScore: OrgDetail = {
+  ...fiche,
+  org: { ...fiche.org, effectifMin: 120, exposureScore: null },
+};
+const htmlSansScore = renderToStaticMarkup(
+  <OrgSheetContenu state={{ status: "ready", data: sansScore }} onClose={() => {}} />,
+);
+const expositionAbsente = texteBloc(htmlSansScore, 'class="exposition-score"', "</span>");
+check("exposition absente annoncée honnêtement", expositionAbsente.includes("non scorée"));
+check("aucun chiffre de score quand l'exposition est absente", !/\d/.test(expositionAbsente));
+
+const sansEffectif: OrgDetail = {
+  ...fiche,
+  org: { ...fiche.org, effectifMin: null, exposureScore: 0.93 },
+};
+const htmlSansEffectif = renderToStaticMarkup(
+  <OrgSheetContenu state={{ status: "ready", data: sansEffectif }} onClose={() => {}} />,
+);
+const identiteSansEffectif = texteBloc(htmlSansEffectif, 'class="orgsheet__identity"', "</p>");
+check("aucun + orphelin sans effectif", !identiteSansEffectif.includes("+"));
+
 console.log(failures === 0
   ? "\nFiche organisation : tous les contrôles passent."
   : `\nFiche organisation : ${failures} contrôle(s) en échec.`);

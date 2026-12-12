@@ -265,6 +265,10 @@ export type Org = {
   lat: number | null;
   lon: number | null;
   eventCount: number;
+  /** Borne basse de la tranche d'effectif (SIRENE), quand elle est connue. */
+  effectifMin?: number | null;
+  /** Score d'exposition cyber mesuré (0–1) ; null si l'organisation n'est pas scorée. */
+  exposureScore?: number | null;
 };
 
 export type Event = {
@@ -1149,6 +1153,8 @@ export type DirectoryQuery = {
   dept?: string | null;
   withEvents?: boolean;
   withoutEvents?: boolean;
+  /** Garde les organisations dont l'effectif connu atteint ce seuil. */
+  effectifMin?: number | null;
   sort?: string;
   dir?: "asc" | "desc";
   page?: number;
@@ -1511,6 +1517,7 @@ export const api = {
     if (params.dept) qs.set("dept", params.dept);
     if (params.withEvents) qs.set("withEvents", "1");
     if (params.withoutEvents) qs.set("withoutEvents", "1");
+    if (params.effectifMin) qs.set("effectifMin", String(params.effectifMin));
     if (params.sort) qs.set("sort", params.sort);
     if (params.dir) qs.set("dir", params.dir);
     if (params.page) qs.set("page", String(params.page));

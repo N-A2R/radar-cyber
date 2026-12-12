@@ -1,5 +1,5 @@
 /** Version sémantique de l'API, exposée dans la spec et l'en-tête `X-API-Version`. */
-export const API_VERSION = "1.2.0";
+export const API_VERSION = "1.3.0";
 export const CURRENT_PREFIX = "/api/v1";
 export const LEGACY_PREFIX = "/api";
 

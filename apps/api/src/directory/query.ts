@@ -20,7 +20,7 @@
 import { query } from "../db.js";
 import { rankOrgs, searchTokens, type RankReason } from "./rank.js";
 
-export type DirectorySort = "relevance" | "name" | "eventCount" | "city" | "dept";
+export type DirectorySort = "relevance" | "name" | "eventCount" | "city" | "dept" | "exposureScore";
 export type DirectoryDir = "asc" | "desc";
 
 export type DirectoryParams = {
@@ -28,6 +28,7 @@ export type DirectoryParams = {
 	kind?: string | null;
 	sector?: string | null;
 	dept?: string | null;
+	effectifMin?: number | null;
 	withEvents?: boolean;
 	/** L'inverse de `withEvents` : les organisations qu'on n'a jamais vues. */
 	withoutEvents?: boolean;
@@ -50,6 +51,9 @@ export type DirectoryOrg = {
 	lat: number | null;
 	lon: number | null;
 	eventCount: number;
+	effectifMin: number | null;
+	/** Score d'exposition mesuré (`ctem-priorite@1`) ; null si l'org n'est pas scorée. */
+	exposureScore: number | null;
 	/** Identifiant officiel (FINESS, UAI ou SIREN) et sa source. */
 	entityCode: string | null;
 	entitySource: string | null;
@@ -83,6 +87,7 @@ const SORT_COLUMNS: Record<Exclude<DirectorySort, "relevance">, string> = {
 	eventCount: "event_count",
 	city: "o.city",
 	dept: "o.dept",
+	exposureScore: "exposure_score",
 };
 
 type RawRow = {
@@ -100,14 +105,18 @@ type RawRow = {
 	entity_code: string | null;
 	entity_source: string | null;
 	event_count: number;
+	effectif_min: number | null;
+	exposure_score: number | string | null;
 	aliases: string[] | null;
 	total: string | null;
 };
 
 const SELECT_FIELDS = `
   o.id, o.name, o.slug, o.kind, o.sector, o.city, o.dept, o.website, o.domain, o.lat, o.lon,
-  o.entity_code, o.entity_source,
-  (SELECT COUNT(*)::int FROM event e WHERE e.org_id = o.id) AS event_count`;
+  o.entity_code, o.entity_source, o.effectif_min,
+  (SELECT COUNT(*)::int FROM event e WHERE e.org_id = o.id) AS event_count,
+  (SELECT os.score FROM org_score os
+    WHERE os.org_id = o.id AND os.referentiel = 'ctem-priorite@1') AS exposure_score`;
 
 /**
  * Chemin sans recherche : le décompte par organisation est agrégé une seule
@@ -121,8 +130,10 @@ const EVENT_COUNTS_CTE = `WITH event_counts AS MATERIALIZED (
 
 const SELECT_FIELDS_FROM_COUNTS = `
   o.id, o.name, o.slug, o.kind, o.sector, o.city, o.dept, o.website, o.domain, o.lat, o.lon,
-  o.entity_code, o.entity_source,
-  COALESCE(ec.n, 0)::int AS event_count`;
+  o.entity_code, o.entity_source, o.effectif_min,
+  COALESCE(ec.n, 0)::int AS event_count,
+  (SELECT os.score FROM org_score os
+    WHERE os.org_id = o.id AND os.referentiel = 'ctem-priorite@1') AS exposure_score`;
 
 function mapRow(row: RawRow): DirectoryOrg {
 	return {
@@ -140,6 +151,8 @@ function mapRow(row: RawRow): DirectoryOrg {
 		lat: row.lat === null ? null : Number(row.lat),
 		lon: row.lon === null ? null : Number(row.lon),
 		eventCount: Number(row.event_count ?? 0),
+		effectifMin: row.effectif_min ?? null,
+		exposureScore: row.exposure_score == null ? null : Number(row.exposure_score),
 		entityCode: row.entity_code ?? null,
 		entitySource: row.entity_source ?? null,
 	};
@@ -159,6 +172,7 @@ function buildWhere(params: DirectoryParams, skip?: "kind" | "sector" | "dept"):
 	if (params.kind && skip !== "kind") add("o.kind = ?", params.kind);
 	if (params.sector && skip !== "sector") add("o.sector = ?", params.sector);
 	if (params.dept && skip !== "dept") add("o.dept = ?", params.dept);
+	if (params.effectifMin != null) add("o.effectif_min >= ?", params.effectifMin);
 	// Les deux filtres sont exclusifs : « jamais vue » l'emporte si les deux arrivent.
 	if (params.withoutEvents) clauses.push("NOT EXISTS (SELECT 1 FROM event e WHERE e.org_id = o.id)");
 	else if (params.withEvents) clauses.push("EXISTS (SELECT 1 FROM event e WHERE e.org_id = o.id)");
@@ -287,12 +301,23 @@ export async function queryDirectory(params: DirectoryParams): Promise<Directory
 	let ranked = rankOrgs(pool, q);
 	if (sort !== "relevance") {
 		const key = sort;
+		const numeric = key === "eventCount" || key === "exposureScore";
 		ranked = [...ranked].sort((a, b) => {
-			const left = key === "eventCount" ? a.eventCount : String(a[key] ?? "");
-			const right = key === "eventCount" ? b.eventCount : String(b[key] ?? "");
-			const comparison = typeof left === "number" && typeof right === "number"
-				? left - right
-				: String(left).localeCompare(String(right), "fr");
+			if (numeric) {
+				const left = key === "eventCount" ? a.eventCount : a.exposureScore;
+				const right = key === "eventCount" ? b.eventCount : b.exposureScore;
+				// Un score absent se classe toujours en fin de liste, quel que soit le sens.
+				if (left == null || right == null) {
+					if (left == null && right == null) return 0;
+					return left == null ? 1 : -1;
+				}
+				const comparison = left - right;
+				if (comparison !== 0) return dir === "desc" ? -comparison : comparison;
+				return dir === "desc" ? b.id - a.id : a.id - b.id;
+			}
+			const left = String(a[key] ?? "");
+			const right = String(b[key] ?? "");
+			const comparison = left.localeCompare(right, "fr");
 			if (comparison !== 0) return dir === "desc" ? -comparison : comparison;
 			return dir === "desc" ? b.id - a.id : a.id - b.id;
 		});
