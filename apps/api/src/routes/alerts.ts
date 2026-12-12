@@ -123,8 +123,10 @@ export default async function (app: FastifyInstance) {
   app.get("/alerts/stats", async () => {
     const r = await query(
       `SELECT a.status, a.severity, COUNT(*)::text AS count
-         FROM alert a LEFT JOIN event e ON e.id = a.event_id
-        WHERE ${ALERTE_PUBLIQUE_SQL}
+         FROM alert a
+        LEFT JOIN event e ON e.id = a.event_id
+        LEFT JOIN indicator i ON i.id = a.indicator_id
+       WHERE ${ALERTE_PUBLIQUE_SQL}
         GROUP BY a.status, a.severity`,
     );
     return r.rows;
