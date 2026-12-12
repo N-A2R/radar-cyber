@@ -12,7 +12,11 @@
  *   2. `StockUniteLegale` — pour ces sirens : dénomination, dénominations
  *      usuelles, nature juridique, tranche d'effectifs unité légale.
  *   3. `GéolocalisationEtablissement` — pour ces sirets : latitude/longitude
- *      WGS84 (variables `y_latitude` / `x_longitude`, déjà en degrés).
+ *      WGS84 (variables `y_latitude` / `x_longitude`, déjà en degrés). Ce
+ *      passage est facultatif : sans `--geoloc`, les organisations sont
+ *      insérées avec lat/lon NULL, que l'enrichissement géographique
+ *      (`enrichir-referentiel.mts --champ=geo`) complète ensuite par code
+ *      postal/commune.
  *
  * Filtres assumés :
  *   - `etablissementSiege = true` : une unité légale = une ligne ; les sites
@@ -37,7 +41,7 @@
  * Usage :
  *   DATABASE_URL=... tsx scripts/import-sirene-stock-na.mts \
  *     --etab=stock-etablissement.zip --ul=stock-unitelegale.zip \
- *     --geoloc=geoloc.zip [--dry-run]
+ *     [--geoloc=geoloc.zip] [--dry-run]
  */
 import { spawn } from "node:child_process";
 import { closePools, query, ingestQuery } from "../apps/api/src/db.js";
@@ -55,8 +59,8 @@ const DRY_RUN = args.includes("--dry-run");
 const ETAB_ZIP = opt("etab");
 const UL_ZIP = opt("ul");
 const GEOLOC_ZIP = opt("geoloc");
-if (!ETAB_ZIP || !UL_ZIP || !GEOLOC_ZIP) {
-	console.error("usage: --etab=<zip> --ul=<zip> --geoloc=<zip> [--dry-run]");
+if (!ETAB_ZIP || !UL_ZIP) {
+	console.error("usage: --etab=<zip> --ul=<zip> [--geoloc=<zip>] [--dry-run]");
 	process.exit(1);
 }
 
@@ -133,18 +137,22 @@ async function main(): Promise<void> {
 		});
 	console.log(`  unités légales retenues : ${unites.size.toLocaleString("fr-FR")} (collectivités publiques écartées : ${collectivites.toLocaleString("fr-FR")}, particuliers : ${particuliers.toLocaleString("fr-FR")})`);
 
-	// Passage 3 — géolocalisation des sièges retenus.
-	console.log("Passage 3/3 — GéolocalisationEtablissement (lat/lon des sièges)...");
+	// Passage 3 — géolocalisation des sièges retenus (facultatif).
 	const coordonnees = new Map<string, { lat: string; lon: string }>();
-	await lireCsv(GEOLOC_ZIP,
-		["siret", "y_latitude", "x_longitude"],
-		(e) => {
-			if (!sieges.has(e.siret)) return;
-			if (e.y_latitude && e.x_longitude) {
-				coordonnees.set(e.siret, { lat: e.y_latitude, lon: e.x_longitude });
-			}
-		});
-	console.log(`  sièges géolocalisés : ${coordonnees.size.toLocaleString("fr-FR")} / ${sieges.size.toLocaleString("fr-FR")}`);
+	if (GEOLOC_ZIP) {
+		console.log("Passage 3/3 — GéolocalisationEtablissement (lat/lon des sièges)...");
+		await lireCsv(GEOLOC_ZIP,
+			["siret", "y_latitude", "x_longitude"],
+			(e) => {
+				if (!sieges.has(e.siret)) return;
+				if (e.y_latitude && e.x_longitude) {
+					coordonnees.set(e.siret, { lat: e.y_latitude, lon: e.x_longitude });
+				}
+			});
+		console.log(`  sièges géolocalisés : ${coordonnees.size.toLocaleString("fr-FR")} / ${sieges.size.toLocaleString("fr-FR")}`);
+	} else {
+		console.log("Passage 3/3 ignoré (--geoloc absent) : lat/lon laissés NULL, à compléter par l'enrichissement géo.");
+	}
 
 	// Fusion + insertion par paquets.
 	type LigneOrg = {
