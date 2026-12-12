@@ -53,8 +53,9 @@ export type AlerteSourceMuette = {
 /**
  * Une alerte, ou `null` si la source ne remplit pas les deux conditions.
  *
- * Les dates invalides sont écartées : « non mesuré » ne compte pas comme un
- * événement. Un événement pile à la limite des 3 jours ne rompt pas le silence.
+ * Les dates invalides et futures sont écartées individuellement : « non
+ * mesuré » ne compte pas comme un événement. Un événement pile à la limite
+ * des 3 jours ne rompt pas le silence.
  */
 export function detecterSourceMuette(
 	source: SourceSurveillee,
@@ -62,26 +63,27 @@ export function detecterSourceMuette(
 ): AlerteSourceMuette | null {
 	const valides = source.evenements
 		.map((e) => ({ evenement: e, instant: Date.parse(e.date) }))
-		.filter((e) => Number.isFinite(e.instant));
+		.filter((e) => Number.isFinite(e.instant) && e.instant <= maintenant);
 	if (valides.length === 0) return null;
-	const instants = valides.map((e) => e.instant);
 
-	const limiteSilence = maintenant - SEUIL_SILENCE_JOURS * JOUR_MS;
-	const dernier = Math.max(...instants);
-	if (dernier > limiteSilence) return null;
+	let dernier = -Infinity;
+	for (const { instant } of valides) {
+		if (instant > dernier) dernier = instant;
+	}
+	if (maintenant - dernier < SEUIL_SILENCE_JOURS * JOUR_MS) return null;
 
-	// Fenêtre de cadence : les 7 jours *avant* le silence, pas les 7 derniers
-	// jours (qui sont vides par définition). Une case par tranche de 24 h
-	// glissante, numérotée de 1 (la plus récente) à 7 ; il faut les 7 pour
-	// parler de production quotidienne.
-	const finCadence = limiteSilence;
-	const debutCadence = finCadence - FENETRE_CADENCE_JOURS * JOUR_MS;
+	// Fenêtre de cadence ancrée sur le dernier événement, pas sur maintenant :
+	// `(dernier - 7 j, dernier]`, une case par tranche de 24 h glissante
+	// numérotée de 0 (le jour du dernier événement) à 6 ; il faut les 7 pour
+	// parler de production quotidienne. Ancrage indépendant du silence, pour
+	// qu'une source muette depuis plus de 4 jours puisse encore alerter.
+	const debutCadence = dernier - FENETRE_CADENCE_JOURS * JOUR_MS;
 	const joursActifs = new Set<number>();
 	const faitsCadence: Array<number | string> = [];
 	for (const { evenement, instant } of valides) {
-		if (instant < debutCadence || instant >= finCadence) continue;
+		if (instant <= debutCadence) continue;
 		faitsCadence.push(evenement.id ?? evenement.date);
-		joursActifs.add(Math.ceil((finCadence - instant) / JOUR_MS));
+		joursActifs.add(Math.floor((dernier - instant) / JOUR_MS));
 	}
 	if (joursActifs.size !== FENETRE_CADENCE_JOURS) return null;
 
