@@ -45,6 +45,9 @@ beforeAll(async () => {
   secretFile = resolve(dist, "..", `${dist.split("/").pop()}-secret.txt`);
   await mkdir(join(dist, "assets"), { recursive: true });
   await writeFile(join(dist, "index.html"), "<html>shell</html>");
+  await writeFile(join(dist, ".env"), "DOTFILE_SECRET_SENTINEL=1");
+  await mkdir(join(dist, ".git"), { recursive: true });
+  await writeFile(join(dist, ".git", "config"), "DOTFILE_SECRET_SENTINEL=2");
   await writeFile(join(dist, "assets", "app.js"), "export const app = 1;");
   await writeFile(secretFile, "secret");
   api = createServer((req, res) => {
@@ -107,6 +110,15 @@ describe("serveur statique de production", () => {
     const manquant = await fetch(url("/assets/absent.js"));
     expect(manquant.status).toBe(404);
     expect(manquant.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("rejette les dotfiles (/.env, /.git/config, /%2eenv) sans divulguer leur contenu", async () => {
+    for (const chemin of ["/.env", "/.git/config", "/%2eenv"]) {
+      const reponse = await brute(chemin);
+      expect(reponse.statut, chemin).toBe(404);
+      expect(reponse.corps, chemin).not.toContain("DOTFILE_SECRET_SENTINEL");
+    }
+    expect((await brute("/index.html")).statut).toBe(200);
   });
 
   it("refuse les traversées de chemin encodées et ne divulgue pas le disque", async () => {

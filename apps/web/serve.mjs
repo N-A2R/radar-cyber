@@ -66,7 +66,10 @@ function cibleProxy(valeur) {
   return url;
 }
 
-/** Chemin local validé : ni échappement hors de dist, ni NUL, ni anti-slash. */
+/**
+ * Chemin local validé : ni échappement hors de dist, ni NUL, ni anti-slash.
+ * `false` = segment en dotfile (répondre 404) ; `null` = chemin invalide (400).
+ */
 function cheminLocal(racine, cheminUrl) {
   let decode;
   try {
@@ -75,6 +78,12 @@ function cheminLocal(racine, cheminUrl) {
     return null;
   }
   if (decode.includes("\0") || decode.includes("\\")) return null;
+  if (
+    decode
+      .split("/")
+      .some((segment) => segment.startsWith(".") && segment !== "." && segment !== "..")
+  )
+    return false;
   const candidat = resolve(racine, `.${decode}`);
   if (candidat !== racine && !candidat.startsWith(`${racine}${sep}`)) return null;
   return candidat;
@@ -279,6 +288,10 @@ export function createWebServer(options = {}) {
         }
       }
       const chemin = cheminLocal(racineReelle, url.pathname);
+      if (chemin === false) {
+        ecrireJson(res, 404, { error: "Ressource introuvable" });
+        return;
+      }
       if (!chemin) {
         ecrireJson(res, 400, { error: "Chemin invalide" });
         return;
