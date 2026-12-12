@@ -197,6 +197,7 @@ export function parseClaimCards(html: string): ClaimVictim[] | null {
 			link,
 			summary: cleanSummary ? cleanSummary.slice(0, 600) : undefined,
 		})
+		if (victims.length >= 500) break
 	}
 
 	// Décision. Une carte qui expose un champ de revendication (secteur,
