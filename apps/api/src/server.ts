@@ -271,6 +271,8 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 		// Le run est ouvert avant l'exécution : les événements écrits par
 		// l'orchestrateur le citent dans `evidence.run_id` (migration 206).
 		let runId: number | null = null;
+		// Hors `try` pour que le `catch` ferme le run avec les mêmes compteurs.
+		const contract = new AdmissionTally();
 		try {
 			runId = await openRun(c.id);
 			const result = await executerCollecteur(c, makeContext(cursor, (m) => app.log.info(m)));
@@ -278,7 +280,6 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 			// Le type `NormalizedEvent` n'était qu'une assertion du compilateur :
 			// les collecteurs renvoient ce qu'ils veulent à l'exécution. Le
 			// contrat vérifie pour de vrai, et compte ses écarts.
-			const contract = new AdmissionTally();
 			// Faits de journal pour cette source. Accumulés puis écrits en une
 			// passe : sans eux, 1 921 événements sur 3 758 n'avaient aucune
 			// trace, et `verify:journal` le disait sans qu'on l'écoute.
@@ -347,19 +348,40 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 			}
 			const newCursor = result.cursor ?? cursor;
 			await ingestQuery("UPDATE source SET cursor=$1, last_ok_at=now() WHERE id=$2", [JSON.stringify(newCursor), c.id]);
-			await closeRun(runId, { itemsIn, itemsNew });
+			await closeRun(runId, {
+				itemsIn,
+				itemsNew,
+				itemsSkipped: contract.rejectedCount + langueSkipped,
+				itemsRejected: contract.detail(),
+			});
 			app.log.info(`collecteur ${c.id} : ${itemsIn} élément(s), ${itemsNew} nouveau(x)${langueSkipped > 0 ? `, ${langueSkipped} langue(s) exclue(s)` : ""}`);
 			const contractLine = contract.logLine();
 			if (contractLine) app.log.warn(`collecteur ${c.id} : contrat — ${contractLine}`);
 		} catch (e: unknown) {
 			const err = e instanceof Error ? e.message : String(e);
 			app.log.error(e);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id])
+				.catch((secondaire: unknown) => {
+					app.log.error(secondaire, `collecteur ${c.id} : échec d'enregistrement de last_error`);
+				});
 			if (runId !== null) {
-				await closeRun(runId, { status: "error", itemsIn, itemsNew, error: err }).catch(() => {});
+				await closeRun(runId, {
+					status: "error",
+					itemsIn,
+					itemsNew,
+					itemsSkipped: contract.rejectedCount + langueSkipped,
+					itemsRejected: contract.detail(),
+					error: err,
+				}).catch((secondaire: unknown) => {
+					app.log.error(secondaire, `collecteur ${c.id} : échec de clôture du run ${runId} en erreur`);
+				});
 			} else {
-				await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, now(), 'error', $2, $3, $4)", [c.id, itemsIn, itemsNew, err]).catch(() => {});
+				await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, now(), 'error', $2, $3, $4)", [c.id, itemsIn, itemsNew, err])
+					.catch((secondaire: unknown) => {
+						app.log.error(secondaire, `collecteur ${c.id} : échec d'enregistrement du run en erreur`);
+					});
 			}
+			throw e;
 		} finally {
 			if (gardeAcquiseIci) inFlight.delete(cleSource);
 		}
