@@ -314,6 +314,9 @@ export default function App() {
   const [mapEvents, setMapEvents] = useState<MapTimelineEvent[]>([]);
   const [mapTotal, setMapTotal] = useState(0);
   const [mapLoading, setMapLoading] = useState(false);
+  // Bucket auquel appartiennent les événements affichés : un changement de
+  // bucket les vide immédiatement, un rechargement du même bucket les garde.
+  const mapLoadedBucketRef = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(() => getAuthToken());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
@@ -495,8 +498,11 @@ export default function App() {
       const failed = results.flatMap((r, i) => (r.status === "rejected" ? [labels[i]] : []));
       setError(failed.length > 0 ? `indisponible : ${failed.join(", ")}` : null);
       setLoading(false);
-      const arcs = await loadFlows().catch(() => []);
-      setFlows(arcs);
+      try {
+        setFlows(await loadFlows());
+      } catch (err) {
+        console.error("chargement des flux échoué", err);
+      }
     };
     void load();
   }, [loadFlows, token, reloadSignal]);
@@ -522,7 +528,7 @@ export default function App() {
           setInstantane({ at, data: { orgs: orgsConnues, events: nouveaux } });
         }
       })
-      .catch(() => { /* le fil garde les événements déjà chargés */ });
+      .catch((err: unknown) => { console.error("chargement des événements échoué", err); });
     return () => controller.abort();
   }, [portee, token, memoire]);
 
@@ -536,13 +542,13 @@ export default function App() {
         view === "map" ? urlState.mapPanel : undefined,
         view === "sources" ? urlState.sourcesTab : undefined,
       );
-      if (plan.graph) api.graph(90).then(setGraph).catch(() => {});
+      if (plan.graph) api.graph(90).then(setGraph).catch((err: unknown) => { console.error("polling graphe échoué", err); });
       if (plan.health) {
-        api.healthDetail().then(setHealthDetail).catch(() => {});
-        api.healthCauses().then(setHealthCauses).catch(() => {});
+        api.healthDetail().then(setHealthDetail).catch((err: unknown) => { console.error("polling état détaillé échoué", err); });
+        api.healthCauses().then(setHealthCauses).catch((err: unknown) => { console.error("polling causes des sources rouges échoué", err); });
       }
-      if (plan.na) api.naOverview().then(setNaOverview).catch(() => {});
-      if (plan.flows) loadFlows().then(setFlows).catch(() => {});
+      if (plan.na) api.naOverview().then(setNaOverview).catch((err: unknown) => { console.error("polling vue NA échouée", err); });
+      if (plan.flows) loadFlows().then(setFlows).catch((err: unknown) => { console.error("polling flux échoué", err); });
     };
     const timer = setInterval(rafraichir, 30_000);
     document.addEventListener("visibilitychange", rafraichir);
@@ -562,7 +568,7 @@ export default function App() {
     api
       .naEvents(urlState.naDept)
       .then((f) => setNaFil(f))
-      .catch(() => setNaFil(null));
+      .catch((err: unknown) => { console.error("chargement des événements NA échoué", err); });
   }, [urlState.naDept, token]);
 
   // The scrubber is populated only while the Carte panneau is open. In mock
@@ -580,12 +586,17 @@ export default function App() {
       .then((response) => {
         if (!controller.signal.aborted) setMapBuckets(withEmptyBuckets(response.buckets, 12));
       })
-      .catch(() => { if (!controller.signal.aborted) setMapBuckets([]); });
+      .catch((err: unknown) => { if (!controller.signal.aborted) console.error("chargement des buckets cartographiques échoué", err); });
     return () => controller.abort();
   }, [timelineVisible, token, reloadSignal]);
 
   useEffect(() => {
     if (!timelineVisible) return;
+    if (mapLoadedBucketRef.current !== mapBucket) {
+      mapLoadedBucketRef.current = mapBucket;
+      setMapEvents([]);
+      setMapTotal(0);
+    }
     if (MOCK_MODE) {
       const visible = eventsInBucket(mockData.events, mapBucket);
       setMapEvents(visible.slice(0, 1000));
@@ -601,11 +612,8 @@ export default function App() {
         setMapEvents(response.events);
         setMapTotal(response.total);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setMapEvents([]);
-          setMapTotal(0);
-        }
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) console.error("chargement des événements du bucket échoué", err);
       })
       .finally(() => { if (!controller.signal.aborted) setMapLoading(false); });
     return () => controller.abort();
