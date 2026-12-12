@@ -14,6 +14,7 @@
  */
 import { createHash } from "node:crypto";
 import { ingestQuery } from "../db.js";
+import { fetchBounded } from "../security/network.js";
 import { DEPT_LABELS, PREFECTURES, admitsDepartment } from "./relevance.js";
 
 const RANSOMLOOK = "https://www.ransomlook.io";
@@ -35,13 +36,14 @@ export type FetchJson = (url: string) => Promise<ReponseJson>;
 
 export const fetchJson: FetchJson = async (url) => {
   try {
-    const res = await fetch(url, {
+    const res = await fetchBounded(url, {
       headers: { accept: "application/json", "user-agent": "radar-cyber-leak-sites/1.0" },
-      signal: AbortSignal.timeout(12_000),
+      timeoutMs: 12_000,
+      maxBytes: 8 * 1024 * 1024,
     });
-    if (!res.ok) return { status: res.status, body: null, error: `HTTP ${res.status}` };
+    if (res.status < 200 || res.status >= 300) return { status: res.status, body: null, error: `HTTP ${res.status}` };
     try {
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: JSON.parse(res.buffer.toString("utf8")) };
     } catch {
       return { status: res.status, body: null, error: "JSON illisible" };
     }
