@@ -275,11 +275,13 @@ export function renderOrgReportPdf(report: OrgReport): Buffer {
   });
 
   const xref = length;
-  push(`xref\n0 ${totalObjects}\n0000000000 65535 f \n`);
-  for (let id = 1; id < totalObjects; id++) {
+  // La table xref compte l'entrée libre 0 PLUS chaque objet (ids 1..totalObjects) :
+  // annoncer totalObjects entrées tronquait le dernier objet et le /Size.
+  push(`xref\n0 ${totalObjects + 1}\n0000000000 65535 f \n`);
+  for (let id = 1; id <= totalObjects; id++) {
     push(`${String(offsets[id] ?? 0).padStart(10, "0")} 00000 n \n`);
   }
-  push(`trailer\n<< /Size ${totalObjects} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  push(`trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return Buffer.concat(chunks, length);
 }
 
