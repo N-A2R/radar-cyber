@@ -1368,6 +1368,7 @@ export async function runGenericSources(
 
   const CONCURRENCY = 3;
   let index = 0;
+  let echecs = 0;
   const workers = Array.from({ length: CONCURRENCY }, async () => {
     while (index < rows.length) {
       const source = rows[index++];
@@ -1377,8 +1378,14 @@ export async function runGenericSources(
         continue;
       }
       sourcesEnCours.add(cle);
+      // Garde bornée : processSource a son propre catch de run, mais un rejet
+      // hors de ce bloc ne doit tuer ni la part de file de ce worker ni le
+      // run — on journalise avec l'id source et on passe à la suivante.
       try {
         await processSource(source, orgIndex, coverage, pertinenceConfig, opts?.force === true, opts?.intervalles, opts?.fetchTexte);
+      } catch (e) {
+        echecs++;
+        log(`[collect] ${source.id} : processSource en échec — ${String((e as Error)?.message ?? e)}`);
       } finally {
         sourcesEnCours.delete(cle);
       }
@@ -1390,6 +1397,8 @@ export async function runGenericSources(
   for (const outcome of outcomes) {
     if (outcome.status === "rejected") log(`ingestion générique : worker en échec — ${String(outcome.reason)}`);
   }
+  const nonTraitees = rows.length - index + echecs;
+  if (nonTraitees > 0) log(`ingestion générique : ${nonTraitees} source(s) non traitée(s)`);
 }
 
 /**
