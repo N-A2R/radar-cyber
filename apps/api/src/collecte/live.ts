@@ -30,6 +30,26 @@ const LINK_FIELDS = ["link", "url", "guid", "permalink", "href"];
 const DATE_FIELDS = ["pubDate", "date", "published", "updated", "timestamp", "created"];
 const SUMMARY_FIELDS = ["description", "summary", "content", "excerpt", "body"];
 const CONCURRENCY = 4;
+/** Prochaine échéance de polling par source (epoch ms), mémoire du processus. */
+const nextDueAt = new Map<string, number>();
+
+/**
+ * Sources échues à `now` : jamais tentées, ou échéance atteinte. Les entrées
+ * des sources disparues du catalogue sont purgées au passage.
+ */
+export function selectDueLiveSources(sources: readonly LiveSource[], now: number = Date.now()): LiveSource[] {
+  const known = new Set(sources.map((source) => source.id));
+  for (const id of nextDueAt.keys()) {
+    if (!known.has(id)) nextDueAt.delete(id);
+  }
+  return sources.filter((source) => (nextDueAt.get(source.id) ?? 0) <= now);
+}
+
+/** À appeler après chaque tentative (succès, 304 ou échec) : fixe la prochaine échéance. */
+export function markLiveSourceAttempted(source: LiveSource, now: number = Date.now()): void {
+  const intervalMs = Number.isFinite(source.intervalMs) && source.intervalMs > 0 ? source.intervalMs : DEFAULT_LIVE_INTERVAL_MS;
+  nextDueAt.set(source.id, now + intervalMs);
+}
 
 export type LiveSource = {
   id: string;
@@ -93,14 +113,15 @@ function hostOf(url: string): string {
  */
 export async function collectLiveSourcesOnce(log: (message: string) => void): Promise<LiveCycle> {
   const sources = await listLiveSources();
-  if (sources.length === 0) return { sourceIds: [], sources: 0, items: 0, inserted: 0 };
+  const dueSources = selectDueLiveSources(sources);
+  if (dueSources.length === 0) return { sourceIds: [], sources: 0, items: 0, inserted: 0 };
   const config = loadRelevanceConfig();
   const counts = { items: 0, inserted: 0 };
   const fetchedAt = new Date();
   let cursor = 0;
   const worker = async (): Promise<void> => {
-    while (cursor < sources.length) {
-      const source = sources[cursor++] as LiveSource;
+    while (cursor < dueSources.length) {
+      const source = dueSources[cursor++] as LiveSource;
       // Le run est ouvert avant la lecture : chaque événement écrit ci-dessous
       // le cite dans `evidence.run_id` (migration 206).
       let runId: number | null = null;
@@ -188,11 +209,13 @@ export async function collectLiveSourcesOnce(log: (message: string) => void): Pr
           ).catch(() => {});
         }
         log(`live source ${source.id} failed: ${message.slice(0, 160)}`);
+      } finally {
+        markLiveSourceAttempted(source);
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sources.length) }, worker));
-  return { sourceIds: sources.map((source) => source.id), sources: sources.length, ...counts };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, dueSources.length) }, worker));
+  return { sourceIds: dueSources.map((source) => source.id), sources: dueSources.length, ...counts };
 }
 
 /** marque un run réussi ; exporté pour le test de disponibilité DB-M8. */
