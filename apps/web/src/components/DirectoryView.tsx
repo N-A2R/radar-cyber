@@ -157,11 +157,12 @@ export default function DirectoryView({
 			controller.signal,
 		)
 			.then((result) => {
+				if (controller.signal.aborted) return;
 				setRemote(result);
 				setRemoteLoading(false);
 			})
 			.catch((err: Error) => {
-				if (err.name === "AbortError") return;
+				if (controller.signal.aborted || err.name === "AbortError") return;
 				setRemoteError(err.message);
 				setRemoteLoading(false);
 			});
