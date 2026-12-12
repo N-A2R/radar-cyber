@@ -192,7 +192,17 @@ export function creerMemoire(stockage: Pick<Storage, "getItem" | "setItem"> | nu
 				const parsed = JSON.parse(brut) as Instantane<T>;
 				// Un instantané sans date est inutilisable : on ne saurait pas quel
 				// âge lui donner, et un âge faux est pire qu'une absence.
-				if (typeof parsed?.at !== "number") return null;
+				// Date finie et pas dans le futur, données présentes : un
+				// instantané corrompu serait sinon affiché « à jour » ou ferait
+				// planter le consommateur (`cache.data.orgs`).
+				if (
+					typeof parsed?.at !== "number" ||
+					!Number.isFinite(parsed.at) ||
+					parsed.at - Date.now() > 60_000 ||
+					!("data" in parsed) ||
+					parsed.data === null ||
+					typeof parsed.data !== "object"
+				) return null;
 				return parsed;
 			} catch {
 				return null;

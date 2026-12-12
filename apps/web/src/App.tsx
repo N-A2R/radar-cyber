@@ -466,7 +466,7 @@ export default function App() {
     // 1. Ce qu'on avait la dernière fois, tout de suite, pour ne pas ouvrir sur
     //    un écran vide si le réseau est tombé entre deux sessions.
     const cache = memoire.lire<{ orgs: Org[]; events: Event[] }>("carte");
-    if (cache !== null && cache.data.orgs.length > 0) {
+    if (cache !== null && Array.isArray(cache.data?.orgs) && cache.data.orgs.length > 0) {
       setOrgs(cache.data.orgs);
       setEvents(cache.data.events);
       setLoading(false);
