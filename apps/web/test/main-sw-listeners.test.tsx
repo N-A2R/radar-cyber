@@ -46,6 +46,12 @@ let descriptorEtat: PropertyDescriptor | undefined;
 
 beforeEach(async () => {
 	vi.resetModules();
+	// main.tsx monte l'app : jsdom n'a pas de #root par défaut.
+	if (!document.getElementById("root")) {
+		const racine = document.createElement("div");
+		racine.id = "root";
+		document.body.append(racine);
+	}
 	vi.useFakeTimers();
 	conteneur = new CibleEvenements();
 	enregistrement = new CibleEvenements();

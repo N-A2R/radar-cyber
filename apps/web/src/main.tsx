@@ -45,7 +45,7 @@ class RootBoundary extends Component<{ children: ReactNode }, { error: Error | n
 
 const racine = document.getElementById("root");
 if (!racine) {
-  throw new Error("#root introuvable dans le document : index.html doit contenir <div id=\"root\"></div>.");
+  throw new Error('#root introuvable dans le document : index.html doit contenir un élément id="root".');
 }
 
 // StrictMode volontairement non activé ici : à activer après les correctifs
