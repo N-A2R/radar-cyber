@@ -104,7 +104,7 @@ export default async function (app: FastifyInstance) {
     }
     const nodesResult = ids.size === 0 ? { rows: [] as EntityRow[] } : await query<EntityRow>(
       `SELECT id, label, kind, valid_from, valid_to, props
-         FROM graph_entity WHERE id = ANY ($1::text[])`,
+         FROM graph_entity WHERE id = ANY ($1::text[]) ORDER BY id ASC`,
       [[...ids]],
     );
 
