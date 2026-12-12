@@ -86,7 +86,7 @@ export const KeyRow = z.object({
   scope: z.enum(["read", "write"]), quota: z.number().int(), used: z.number().int(),
   createdAt: z.string(), lastUsedAt: nullableString, revokedAt: nullableString,
 });
-export const KeyList = z.object({ keys: z.array(KeyRow) });
+export const KeyList = z.object({ keys: z.array(KeyRow), total: z.number().int(), truncated: z.boolean() });
 export const KeyCreated = KeyRow.extend({ key: z.string() });
 export const DecisionResult = z.object({ ok: z.boolean() }).passthrough();
 export const AuthLogin = z.object({ token: z.string(), user: z.object({ id: z.number().int(), email: z.string(), role: z.string() }).passthrough() });

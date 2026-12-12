@@ -218,6 +218,20 @@ test("clé inconnue ou révoquée : 401, pas 404", async () => {
   const revoked = await createKey(`${TAG}-revoked`, "read", 5);
   const del = await app.inject({ method: "DELETE", url: `/api/v1/keys/${revoked.id}`, headers: SESSION });
   assert.equal(del.statusCode, 200, del.body);
+  // api_key.id est bigserial : un id > int4max ne doit pas être rejeté (400)
+  // mais cherché puis introuvable (404) ; 2^53 dépasse le safe integer (400).
+  const big = await app.inject({ method: "DELETE", url: "/api/v1/keys/3000000000", headers: SESSION });
+  assert.equal(big.statusCode, 404, big.body);
+  const unsafe = await app.inject({ method: "DELETE", url: "/api/v1/keys/9007199254740992", headers: SESSION });
+  assert.equal(unsafe.statusCode, 400, unsafe.body);
+  // GET /keys signale la troncature éventuelle du LIMIT 100.
+  const list = await app.inject({ method: "GET", url: "/api/v1/keys", headers: SESSION });
+  assert.equal(list.statusCode, 200, list.body);
+  const listBody = list.json();
+  assert.ok(Array.isArray(listBody.keys));
+  assert.equal(typeof listBody.total, "number");
+  assert.equal(listBody.truncated, listBody.total > listBody.keys.length);
+  assert.ok(listBody.total >= listBody.keys.length);
   const afterRevoke = await app.inject({ method: "GET", url: "/api/v1/stats", headers: { "x-api-key": revoked.key } });
   assert.equal(afterRevoke.statusCode, 401);
 });

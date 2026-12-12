@@ -18,7 +18,8 @@ export const CreateKeyBody = z.object({
 }).strict();
 
 export const KeyIdParams = z.object({
-  id: z.coerce.number().int().positive().max(2147483647),
+  // api_key.id est bigserial (migrate-063) : borne int8, limitée au safe integer JS.
+  id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
 type KeyRow = {
@@ -76,7 +77,12 @@ export default async function keysRoute(app: FastifyInstance) {
       "SELECT * FROM api_key WHERE user_id = $1 ORDER BY id DESC LIMIT 100",
       [req.user!.id],
     );
-    return { keys: r.rows.map(publicKey) };
+    const c = await query<{ total: string }>(
+      "SELECT COUNT(*) AS total FROM api_key WHERE user_id = $1",
+      [req.user!.id],
+    );
+    const total = Number(c.rows[0]!.total);
+    return { keys: r.rows.map(publicKey), total, truncated: total > r.rows.length };
   });
 
   app.delete<{ Params: { id: string } }>("/keys/:id", { preHandler: sessionOnly }, async (req) => {
