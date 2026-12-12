@@ -58,6 +58,15 @@ beforeAll(async () => {
   await writeFile(secretFile, "secret");
   api = createServer((req, res) => {
     apiPath = req.url ?? "";
+    // Réel : AbortSignal.timeout du proxy suit l'horloge plateforme, non simulable par fake timers.
+    if (apiPath.startsWith("/api/lent")) {
+      const delai = setTimeout(() => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, path: apiPath }));
+      }, 31_000);
+      res.on("close", () => clearTimeout(delai));
+      return;
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, path: apiPath }));
   });
@@ -168,6 +177,11 @@ describe("serveur statique de production", () => {
     const head = await brute("/assets/app.js", "HEAD");
     expect(head.statut).toBe(200);
     expect(head.corps).toBe("");
+  });
+
+  it("refuse l'exemption timeout SSE hors /api/stream malgré Accept text/event-stream", { timeout: 45_000 }, async () => {
+    const reponse = await fetch(url("/api/lent"), { headers: { accept: "text/event-stream" } });
+    expect(reponse.status).toBe(504);
   });
 
   it("proxifie seulement /api, en conservant chemin et requête", async () => {
