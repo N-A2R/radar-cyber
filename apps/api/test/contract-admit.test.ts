@@ -205,6 +205,17 @@ test("evidence : NUL retirés récursivement, entrée intacte, réparation trac�
 	assert.equal(evidence.note, "a\u0000b", "l'evidence d'entrée ne doit pas être mutée");
 });
 
+test("evidence : une sous-structure partagée (DAG) est nettoyée à chaque référence", () => {
+	const shared = { s: "a\u0000b", arr: ["\u0000c"] };
+	const result = admitEvent({ ...valid, evidence: { premier: shared, second: shared } });
+	assert.equal(result.ok, true);
+	if (!result.ok) return;
+	const evidence = result.event.evidence as { premier: unknown; second: unknown };
+	assert.deepEqual(evidence.premier, { s: "ab", arr: ["c"] });
+	assert.deepEqual(evidence.second, { s: "ab", arr: ["c"] }, "la 2e référence ne doit pas garder ses NUL");
+	assert.ok(!JSON.stringify(result.event.evidence).includes("\u0000"));
+});
+
 test("clé de déduplication trop longue : rejet au-delà de 256 caractères", () => {
 	const tooLong = admitEvent({ ...valid, dedupKey: "k".repeat(257) });
 	assert.equal(tooLong.ok, false);

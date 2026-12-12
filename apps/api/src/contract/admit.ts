@@ -93,27 +93,46 @@ function text(value: unknown, onNul?: () => void): string | null {
  * pas par `text()`. Sans trim : le contenu de la preuve ne se réécrit pas,
  * seuls les NUL — illégaux en JSONB/Postgres — en sortent. L'entrée n'est
  * pas mutée ; les objets non plans sont laissés tels quels.
+ *
+ * `pile` ne contient que les ancêtres de la récursion en cours (cycle vrai →
+ * valeur d'origine) ; `faits` mémoïse la copie nettoyée pour qu'une
+ * sous-structure partagée (DAG) soit nettoyée à chaque référence, jamais
+ * rendue intacte à la deuxième.
  */
-function stripNulDeep(value: unknown, onNul: () => void, seen = new WeakSet<object>()): unknown {
+function stripNulDeep(
+	value: unknown,
+	onNul: () => void,
+	pile = new WeakSet<object>(),
+	faits = new WeakMap<object, unknown>(),
+): unknown {
 	if (typeof value === "string") {
 		if (!value.includes("\u0000")) return value;
 		onNul();
 		return value.replaceAll("\u0000", "");
 	}
 	if (Array.isArray(value)) {
-		if (seen.has(value)) return value;
-		seen.add(value);
-		return value.map((item) => stripNulDeep(item, onNul, seen));
+		if (pile.has(value)) return value;
+		const deja = faits.get(value);
+		if (deja !== undefined) return deja;
+		pile.add(value);
+		const out = value.map((item) => stripNulDeep(item, onNul, pile, faits));
+		pile.delete(value);
+		faits.set(value, out);
+		return out;
 	}
 	if (value !== null && typeof value === "object") {
 		const proto = Object.getPrototypeOf(value);
 		if (proto !== Object.prototype && proto !== null) return value;
-		if (seen.has(value)) return value;
-		seen.add(value);
+		if (pile.has(value)) return value;
+		const deja = faits.get(value);
+		if (deja !== undefined) return deja;
+		pile.add(value);
 		const out: Record<string, unknown> = {};
 		for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-			out[stripNulDeep(key, onNul, seen) as string] = stripNulDeep(item, onNul, seen);
+			out[stripNulDeep(key, onNul, pile, faits) as string] = stripNulDeep(item, onNul, pile, faits);
 		}
+		pile.delete(value);
+		faits.set(value, out);
 		return out;
 	}
 	return value;
