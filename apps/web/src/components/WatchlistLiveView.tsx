@@ -164,7 +164,7 @@ export default function WatchlistLiveView({
             </select>
           </label>
         ) : null}
-        <div className="watchlist-live__actions">
+        <nav className="watchlist-live__actions" aria-label="Exports de la veille">
           <Button
             type="button"
             variant="ghost"
@@ -185,23 +185,23 @@ export default function WatchlistLiveView({
           >
             Exporter JSON
           </Button>
-        </div>
+        </nav>
       </header>
 
       {error ? (
-        <div className="watchlist-live__note" role="alert">
+        <aside className="watchlist-live__note" role="alert">
           <span>{error}</span>
           <Button type="button" variant="ghost" size="sm" label="Réessayer" onClick={() => setReload((n) => n + 1)}>
             Réessayer
           </Button>
-        </div>
+        </aside>
       ) : loading && !detail ? (
         <p className="watchlist-live__note">Chargement de la veille…</p>
       ) : !lists || lists.length === 0 ? (
         <p className="watchlist-live__note">Aucune liste de veille déclarée.</p>
       ) : detail ? (
         <>
-          <div className="watchlist-live__orgs">
+          <p className="watchlist-live__orgs">
             <span className="watchlist-live__label">Suivi :</span>
             {orgItems.length === 0 ? (
               <span className="watchlist-live__muted">aucune organisation suivie</span>
@@ -221,7 +221,7 @@ export default function WatchlistLiveView({
                 {KIND_LABEL[item.kind] ?? item.kind} : {item.ref}
               </span>
             ))}
-          </div>
+          </p>
 
           {rows.length === 0 ? (
             <p className="watchlist-live__note">
