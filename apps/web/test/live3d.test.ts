@@ -9,6 +9,7 @@ import {
   fetchLiveAttacks,
   LiveAttackRenderer,
   mergeAttacks,
+  mergeSnapshotAttacks,
   normalizeAttack,
   packAttacks,
   type LiveAttack,
@@ -45,6 +46,24 @@ describe("live attack feed", () => {
     ]);
     expect(merged.map((a) => a.id)).toEqual(["new", "old"]);
     expect(merged[0]!.observedAt).toBe("2026-11-22T10:00:00Z");
+  });
+
+  it("purges pre-cutoff SSE attacks absent from the snapshot and lets the snapshot win ties", () => {
+    const snapshot = [
+      attack("snap-old", "2026-11-22T10:00:00Z"),
+      attack("snap-new", "2026-11-22T10:30:00Z"),
+      { ...attack("dup", "2026-11-22T10:15:00Z"), severity: 5 },
+    ];
+    const merged = mergeSnapshotAttacks([
+      attack("stale", "2026-11-22T09:00:00Z"),
+      attack("boundary", "2026-11-22T10:30:00Z"),
+      attack("fresh", "2026-11-22T11:00:00Z"),
+      { ...attack("dup", "2026-11-22T10:15:00Z"), severity: 1 },
+    ], snapshot);
+    expect(merged.map((a) => a.id)).toEqual(["fresh", "snap-new", "dup", "snap-old"]);
+    expect(merged.find((a) => a.id === "dup")!.severity).toBe(5);
+    // Snapshot vide : rien à faire foi, les attaques live survivent toutes.
+    expect(mergeSnapshotAttacks([attack("only-live")], []).map((a) => a.id)).toEqual(["only-live"]);
   });
 
   it("loads a snapshot through fetch and rejects a malformed payload", async () => {
