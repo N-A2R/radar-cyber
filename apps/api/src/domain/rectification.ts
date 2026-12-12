@@ -144,7 +144,9 @@ function vue(row: DemandeRow, evenements: EvenementRow[]): DemandeVue {
     statut: row.statut,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    publishedAt: row.closed_at,
+    // closed_at est posé aussi pour une demande refusée : ne l'exposer comme
+    // date de publication que si elle a réellement été publiée.
+    publishedAt: row.statut === "publiee" ? row.closed_at : null,
     historique: evenements.map((e) => ({
       statut: e.statut,
       motif: e.motif,
