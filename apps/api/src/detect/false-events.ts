@@ -14,7 +14,7 @@ import {
   evaluatePertinence,
   type RelevanceConfig,
 } from "../collectors/pertinence.js";
-import { query, ingestQuery } from "../db.js";
+import { query, ingestQuery, withIngestTransaction } from "../db.js";
 import { recordDetectionDecision } from "./decision-log.js";
 
 export const FALSE_REASON = "irrelevant_without_na_signal";
@@ -56,29 +56,15 @@ export function detectFalseEvent(
   return { isFalse: true, reason: FALSE_REASON, score: relevance.score };
 }
 
-/** Persists a detection once; the primary key makes repeated passes harmless. */
-export async function recordFalseEvent(
-  eventId: number,
-  verdict: FalseEventVerdict
-): Promise<boolean> {
-  if (!verdict.isFalse || !verdict.reason) return false;
-  const res = await ingestQuery(
-    `INSERT INTO false_event (event_id, reason, relevance_score)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (event_id) DO NOTHING`,
-    [eventId, verdict.reason, verdict.score]
-  );
-  await closeAlertsForFalseEvents([eventId], verdict.reason);
-  return (res.rowCount ?? 0) > 0;
-}
+type TxRunner = (text: string, params?: unknown[]) => Promise<{ rowCount: number | null }>;
 
-/** Retires alerts opened before the event was recognised as false. */
-export async function closeAlertsForFalseEvents(
+async function closeAlertsWith(
+  run: TxRunner,
   eventIds: number[],
   reason: string
 ): Promise<number> {
   if (eventIds.length === 0) return 0;
-  const res = await ingestQuery(
+  const res = await run(
     `UPDATE alert
         SET status = 'resolved',
             evidence = COALESCE(evidence, '{}'::jsonb) ||
@@ -91,6 +77,39 @@ export async function closeAlertsForFalseEvents(
   return res.rowCount ?? 0;
 }
 
+/**
+ * Persists a detection once; the primary key makes repeated passes harmless.
+ * The INSERT and the alert closure share one transaction: a failed closure
+ * rolls the INSERT back, so the NOT EXISTS sweeps can retry instead of
+ * leaving an orphaned false_event whose alerts stay open forever.
+ */
+export async function recordFalseEvent(
+  eventId: number,
+  verdict: FalseEventVerdict
+): Promise<boolean> {
+  if (!verdict.isFalse || !verdict.reason) return false;
+  const reason = verdict.reason;
+  return withIngestTransaction(async (client) => {
+    const run: TxRunner = (text, params) => client.query(text, params);
+    const res = await run(
+      `INSERT INTO false_event (event_id, reason, relevance_score)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (event_id) DO NOTHING`,
+      [eventId, reason, verdict.score]
+    );
+    await closeAlertsWith(run, [eventId], reason);
+    return (res.rowCount ?? 0) > 0;
+  });
+}
+
+/** Retires alerts opened before the event was recognised as false. */
+export async function closeAlertsForFalseEvents(
+  eventIds: number[],
+  reason: string
+): Promise<number> {
+  return closeAlertsWith((text, params) => ingestQuery(text, params), eventIds, reason);
+}
+
 type FalseDetection = { id: number; verdict: FalseEventVerdict };
 
 /** Writes one batch once; the primary key makes repeated passes harmless. */
@@ -98,17 +117,20 @@ async function persistFalseDetections(
   detections: FalseDetection[]
 ): Promise<number> {
   if (detections.length === 0) return 0;
-  await ingestQuery(
-    `INSERT INTO false_event (event_id, reason, relevance_score)
-     SELECT * FROM unnest($1::bigint[], $2::text[], $3::integer[])
-     ON CONFLICT (event_id) DO NOTHING`,
-    [
-      detections.map((d) => d.id),
-      detections.map((d) => d.verdict.reason),
-      detections.map((d) => d.verdict.score),
-    ]
-  );
-  return closeAlertsForFalseEvents(detections.map((d) => d.id), FALSE_REASON);
+  return withIngestTransaction(async (client) => {
+    const run: TxRunner = (text, params) => client.query(text, params);
+    await run(
+      `INSERT INTO false_event (event_id, reason, relevance_score)
+       SELECT * FROM unnest($1::bigint[], $2::text[], $3::integer[])
+       ON CONFLICT (event_id) DO NOTHING`,
+      [
+        detections.map((d) => d.id),
+        detections.map((d) => d.verdict.reason),
+        detections.map((d) => d.verdict.score),
+      ]
+    );
+    return closeAlertsWith(run, detections.map((d) => d.id), FALSE_REASON);
+  });
 }
 
 /**
@@ -117,9 +139,9 @@ async function persistFalseDetections(
  */
 export async function discardIfFalse(
   event: FalseEventInput,
-  opts: { force?: boolean } = {}
+  opts: { force?: boolean; config?: RelevanceConfig } = {}
 ): Promise<boolean> {
-  const verdict = detectFalseEvent(event);
+  const verdict = detectFalseEvent(event, { config: opts.config });
   if (!verdict.isFalse || opts.force) return false;
   await recordDetectionDecision({
     stage: "false_event",
@@ -143,8 +165,11 @@ export async function sweepUnrecordedFalseEvents(opts: {
   after?: number;
   limit?: number;
 } = {}): Promise<{ scanned: number; recorded: number; alertsClosed: number; lastId: number }> {
-  const after = opts.after ?? 0;
-  const limit = Math.max(1, Math.min(20000, opts.limit ?? 500));
+  const after = opts.after != null && Number.isFinite(opts.after) ? opts.after : 0;
+  const limit = Math.max(
+    1,
+    Math.min(20000, Math.floor(opts.limit != null && Number.isFinite(opts.limit) ? opts.limit : 500))
+  );
   const rows = await query<FalseEventInput & { id: number }>(
     `SELECT e.id, e.title, e.summary, e.org_id, e.regional
        FROM event e
@@ -176,8 +201,12 @@ export async function sweepRecentFalseEvents(opts: {
   limit?: number;
   before?: number;
 } = {}): Promise<{ scanned: number; recorded: number; alertsClosed: number }> {
-  const limit = Math.max(1, Math.min(20000, opts.limit ?? 500));
-  const before = opts.before ?? Number.MAX_SAFE_INTEGER;
+  const limit = Math.max(
+    1,
+    Math.min(20000, Math.floor(opts.limit != null && Number.isFinite(opts.limit) ? opts.limit : 500))
+  );
+  const before =
+    opts.before != null && Number.isFinite(opts.before) ? opts.before : Number.MAX_SAFE_INTEGER;
   const rows = await query<FalseEventInput & { id: number }>(
     `SELECT e.id, e.title, e.summary, e.org_id, e.regional
        FROM event e
