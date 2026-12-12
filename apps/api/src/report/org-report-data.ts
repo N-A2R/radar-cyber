@@ -81,7 +81,7 @@ const SOURCE_TOTALS_SQL = `SELECT count(*)::int AS total,
   count(*) FILTER (WHERE relevance='context')::int AS gray,
   (SELECT count(DISTINCT e.source_id)::int
      FROM event e JOIN org o ON o.id=e.org_id
-    WHERE o.dept = ANY($1::text[])) AS na
+    WHERE o.dept = ANY($1::text[]) AND ${evenementPublicSql("e")}) AS na
   FROM source`;
 
 const EVENT_TOTALS_SQL = `SELECT count(*)::int AS total,
