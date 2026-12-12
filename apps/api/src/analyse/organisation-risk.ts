@@ -72,13 +72,20 @@ export const RISK_FEATURE_COUNT = 10;
 const DEFAULT_ITERATIONS = 25;
 const DEFAULT_RIDGE = 0.5;
 
+/** Non-finite or missing numeric input is bounded to 0, never propagated as NaN. */
+function finiteOrZero(value: number | undefined): number {
+	return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 /** Fixed, ordered numeric features. No free text and no label-derived field. */
 export function riskFeatures(signals: RiskSignals): number[] {
-	const ambient = Math.max(0, signals.ambientEvents);
-	const sources = Math.max(0, signals.ambientSources);
-	const severity = Math.max(0, signals.maxSeverity);
+	const ambient = Math.max(0, finiteOrZero(signals.ambientEvents));
+	const sources = Math.max(0, finiteOrZero(signals.ambientSources));
+	const severity = Math.max(0, finiteOrZero(signals.maxSeverity));
 	const recency =
-		signals.lastObservedDaysAgo === null
+		signals.lastObservedDaysAgo === null ||
+		typeof signals.lastObservedDaysAgo !== "number" ||
+		!Number.isFinite(signals.lastObservedDaysAgo)
 			? 0
 			: Math.exp(-Math.max(0, signals.lastObservedDaysAgo) / 365);
 	return [
@@ -102,14 +109,11 @@ export function sigmoid(value: number): number {
 	return exponential / (1 + exponential);
 }
 
-function finiteOrZero(value: number): number {
-	return Number.isFinite(value) ? value : 0;
-}
-
 function dot(features: readonly number[], weights: readonly number[]): number {
 	let total = 0;
-	for (let index = 0; index < features.length; index += 1) {
-		total += features[index]! * weights[index]!;
+	// Short weights/features (or non-finite terms) contribute 0, never NaN.
+	for (let index = 0; index < weights.length; index += 1) {
+		total += finiteOrZero(features[index]) * finiteOrZero(weights[index]);
 	}
 	return total;
 }
@@ -117,7 +121,7 @@ function dot(features: readonly number[], weights: readonly number[]): number {
 function linear(features: readonly number[], parameters: readonly number[]): number {
 	let total = 0;
 	for (let index = 0; index < features.length; index += 1) {
-		total += features[index]! * parameters[index + 1]!;
+		total += finiteOrZero(features[index]) * finiteOrZero(parameters[index + 1]);
 	}
 	return total;
 }
@@ -260,19 +264,31 @@ export function riskProbability(signals: RiskSignals, model: RiskModel): number 
 
 /** 0-100 index: 0 at the population baseline, 100 at the observed incident reference. */
 export function riskScore(signals: RiskSignals, model: RiskModel): number {
+	// Degenerate calibration parameters are bounded to a deterministic score of 0.
+	if (!(model.referenceExcess > 0) || !Number.isFinite(model.referenceExcess)) return 0;
+	if (!(model.meanExponent > 0) || !Number.isFinite(model.meanExponent)) return 0;
 	const excess = dot(riskFeatures(signals), model.weights) - Math.log(model.meanExponent);
+	if (!Number.isFinite(excess)) return 0;
 	return Math.round(100 * Math.max(0, Math.min(1, excess / model.referenceExcess)));
 }
 
 export function scoreRiskSample(sample: RiskSample, model: RiskModel): ScoredRiskSample {
 	const features = riskFeatures(sample.signals);
-	const excess = dot(features, model.weights) - Math.log(model.meanExponent);
+	const rawExcess = dot(features, model.weights) - Math.log(model.meanExponent);
+	const degenerate =
+		!(model.referenceExcess > 0) ||
+		!Number.isFinite(model.referenceExcess) ||
+		!(model.meanExponent > 0) ||
+		!Number.isFinite(model.meanExponent);
+	const excess = degenerate || !Number.isFinite(rawExcess) ? 0 : rawExcess;
 	return {
 		...sample,
 		features,
 		probability: sigmoid(finiteOrZero(model.intercept) + dot(features, model.weights)),
 		excess,
-		score: Math.round(100 * Math.max(0, Math.min(1, excess / model.referenceExcess))),
+		score: degenerate
+			? 0
+			: Math.round(100 * Math.max(0, Math.min(1, excess / model.referenceExcess))),
 	};
 }
 
