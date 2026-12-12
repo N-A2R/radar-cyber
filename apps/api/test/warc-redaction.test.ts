@@ -45,3 +45,16 @@ test("credential headers never enter the WARC payload", () => {
 	assert.equal(safe["content-type"], "text/html");
 	assert.deepEqual(Object.keys(safe), ["content-type"]);
 });
+
+test("les adresses privées IPv6, CGNAT et mappées ne sont pas publiques", () => {
+	for (const url of [
+		"http://[fe80::1]/",
+		"http://[fd00::1]/",
+		"http://[::ffff:127.0.0.1]/",
+		"http://[::]/",
+		"http://100.64.1.1/",
+	]) {
+		assert.equal(isPublicHttpUrl(url), false, url);
+	}
+	assert.equal(isPublicHttpUrl("http://[2606:4700::1111]/"), true, "une IPv6 publique reste acceptée");
+});
