@@ -74,61 +74,132 @@ export type LiveAlertStreamOptions = {
 };
 
 /**
- * Plus grand `id` d'alerte reçu depuis le chargement de la page, toutes
- * connexions confondues. Le serveur émet les alertes par `id` croissant
- * (même invariant que `addLiveAlert`), donc le dernier reçu est le max ;
- * le `Math.max` au point de réception garde le curseur sain même si un
- * message tardif ou rejoué arrivait avec un `id` inférieur.
+ * Plus grands `id` reçus depuis l'ouverture de la session, toutes
+ * reconnexions du flux confondues. Le serveur émet alertes et événements
+ * par `id` croissant (même invariant que `addLiveAlert`), donc le dernier
+ * reçu est le max ; le `Math.max` au point de réception garde le curseur
+ * sain même si un message tardif ou rejoué arrivait avec un `id` inférieur.
+ * Réinitialisés par `close()` : une nouvelle session ne repart jamais sur
+ * le curseur de la précédente.
  */
 let dernierAlertIdRecu = 0;
+let dernierEventIdRecu = 0;
 
 /**
  * Abonnement au canal `alert` de `/api/stream`. Le shell garde la main sur les
  * autres canaux (`event: new`) via `addEventListener` ; un seul EventSource par
  * session. Retourne aussi `close`, appelé au démontage ou au changement de jeton.
  *
- * Reconnexion : une nouvelle souscription repart de `dernierAlertIdRecu`
- * (`?sinceAlertId=<max>`, curseur déjà supporté par la route) pour rejouer
- * les alertes émises pendant l'interruption ; avant la première alerte,
- * l'URL nue laisse le serveur partir du plus récent.
+ * Reconnexion : le flux est recréé (backoff borné) en repartant des curseurs
+ * connus — `sinceAlertId` pour les alertes, `sinceId` pour les événements
+ * `new` observés via `addEventListener` — afin de rejouer ce qui a été émis
+ * pendant l'interruption ; avant le premier message, l'URL nue laisse le
+ * serveur partir du plus récent. `close()` termine la session et remet les
+ * curseurs module-globals à zéro.
  */
 export function connectLiveAlerts({ onAlert, onConnection }: LiveAlertStreamOptions) {
+  // EventSource.CLOSED vaut 2 ; repli littéral si le global ne l'expose pas
+  // (faux EventSource de test) — jamais `undefined`, qui matcherait un
+  // readyState absent et déclencherait une recréation parasite.
+  const closedState = typeof EventSource.CLOSED === "number" ? EventSource.CLOSED : 2;
   let closed = false;
-  // cookie radar_session : aucun jeton dans l'URL, aucun en-tête à poser.
-  const url = dernierAlertIdRecu > 0 ? `/api/stream?sinceAlertId=${dernierAlertIdRecu}` : "/api/stream";
-  const stream = new EventSource(url);
-  // Pas de `onopen` victorieux : seul un payload parsé prouve que le flux
-  // livre réellement des alertes (voir le handler `alert` ci-dessous).
-  stream.onerror = () => {
+  let stream: EventSource | null = null;
+  let timer: number | null = null;
+  let attempt = 0;
+  // Listeners du shell (`event: new`…) : réappliqués à chaque stream recréé.
+  const extraListeners: { type: string; cb: (raw: MessageEvent) => void }[] = [];
+
+  const openStream = (): void => {
     if (closed) return;
-    onConnection?.(false);
+    // cookie radar_session : aucun jeton dans l'URL, aucun en-tête à poser.
+    const params: string[] = [];
+    if (dernierEventIdRecu > 0) params.push(`sinceId=${dernierEventIdRecu}`);
+    if (dernierAlertIdRecu > 0) params.push(`sinceAlertId=${dernierAlertIdRecu}`);
+    const url = params.length > 0 ? `/api/stream?${params.join("&")}` : "/api/stream";
+    const current = new EventSource(url);
+    stream = current;
+    // Un flux ouvert mais silencieux est un flux sain : le badge « en
+    // direct » ne doit pas dépendre du prochain payload pour s'allumer.
+    current.onopen = () => {
+      if (closed || stream !== current) return;
+      attempt = 0;
+      onConnection?.(true);
+    };
+    current.onerror = () => {
+      if (closed || stream !== current) return;
+      onConnection?.(false);
+      // CONNECTING : le retry natif rejoue l'URL figée ; le drop ci-dessous
+      // couvre le rejeu. CLOSED seulement : on referme et on recrée.
+      if (current.readyState !== closedState) return;
+      current.close();
+      stream = null;
+      if (timer !== null) return;
+      const base = Math.min(30_000, 1_000 * 2 ** attempt);
+      attempt += 1;
+      const jitter = Math.floor(Math.random() * base * 0.2);
+      const delay = Math.min(30_000, base + jitter);
+      timer = window.setTimeout(() => {
+        timer = null;
+        openStream();
+      }, delay);
+    };
+    current.addEventListener("alert", (raw) => {
+      if (closed || stream !== current) return;
+      // MessageEvent SSE : `data` est une chaîne, même si le DOM la type mal.
+      const message = raw as MessageEvent<string>;
+      const alert = parseLiveAlert(message.data);
+      if (!alert) {
+        // Charge illisible : on journalise, sans marquer le flux connecté —
+        // un badge « en direct » sur un payload inexploitable serait un mensonge.
+        console.error("LiveAlerts : charge utile SSE `alert` invalide, ignorée");
+        return;
+      }
+      // Rejeu après recréation : un id déjà livré ne doit jamais recompter.
+      if (alert.id <= dernierAlertIdRecu) return;
+      dernierAlertIdRecu = alert.id;
+      onConnection?.(true);
+      onAlert(alert);
+    });
+    for (const listener of extraListeners) attach(current, listener);
   };
-  stream.addEventListener("alert", (raw) => {
-    if (closed) return;
-    // MessageEvent SSE : `data` est une chaîne, même si le DOM la type mal.
-    const message = raw as MessageEvent<string>;
-    const alert = parseLiveAlert(message.data);
-    if (!alert) {
-      // Charge illisible : on journalise, sans marquer le flux connecté —
-      // un badge « en direct » sur un payload inexploitable serait un mensonge.
-      console.error("LiveAlerts : charge utile SSE `alert` invalide, ignorée");
-      return;
-    }
-    dernierAlertIdRecu = Math.max(dernierAlertIdRecu, alert.id);
-    onConnection?.(true);
-    onAlert(alert);
-  });
+
+  const attach = (target: EventSource, { type, cb }: { type: string; cb: (raw: MessageEvent) => void }): void => {
+    target.addEventListener(type, (raw) => {
+      if (closed || stream !== target) return;
+      if (type === "new") {
+        // Dernier événement connu : transmis en `sinceId` à la recréation.
+        try {
+          const row = JSON.parse((raw as MessageEvent<string>).data) as Record<string, unknown>;
+          const id = Number(row?.id);
+          if (Number.isFinite(id) && id > 0) dernierEventIdRecu = Math.max(dernierEventIdRecu, id);
+        } catch {
+          // Charge illisible : le handler du shell tranchera, curseur intact.
+        }
+      }
+      cb(raw as MessageEvent);
+    });
+  };
+
+  openStream();
+
   return {
-    addEventListener: (type: string, cb: (raw: MessageEvent) => void) =>
-      stream.addEventListener(type, (raw) => {
-        if (closed) return;
-        cb(raw as MessageEvent);
-      }),
+    addEventListener: (type: string, cb: (raw: MessageEvent) => void) => {
+      extraListeners.push({ type, cb });
+      if (stream) attach(stream, { type, cb });
+    },
     close: () => {
       // Fermé d'abord : tout handler tardif (déjà en file) est ignoré ensuite.
       if (closed) return;
       closed = true;
-      stream.close();
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      stream?.close();
+      stream = null;
+      // Fin de session : la suivante repart du curseur du serveur, pas du nôtre.
+      dernierAlertIdRecu = 0;
+      dernierEventIdRecu = 0;
     },
   };
 }
