@@ -122,28 +122,32 @@ test("backoff exponentiel borné et aucune boucle infinie", async () => {
 
 test("un échec répété reste visible avec une tentative planifiée", async () => {
   const target: EnrichTarget = { type: "domain", value: `echec-${suffix}.invalid` };
-  for (let tentative = 1; tentative <= 3; tentative++) {
+  // Chemin lecture : recordEnrichmentFailure crée la ligne au premier appel
+  // puis ne compte plus rien (ni attempts, ni échéance) aux suivants.
+  let premiereEcheance: string | null | undefined;
+  for (let lecture = 1; lecture <= 3; lecture++) {
     const job = await recordEnrichmentFailure(target, new Error("whois indisponible"));
     assert.equal(job?.state, "failed");
-    assert.equal(job?.attempts, tentative);
+    assert.equal(job?.attempts, 1, `lecture ${lecture} ne doit pas incrementer attempts`);
     assert.ok(job?.next_try_at);
+    premiereEcheance ??= job?.next_try_at;
+    assert.equal(new Date(job?.next_try_at ?? 0).getTime(), new Date(premiereEcheance ?? 0).getTime(), "l'échéance ne bouge pas en lecture");
   }
   const job = await findEnrichJob(target);
   assert.ok(job);
   assert.equal(job.state, "failed");
-  assert.equal(job.attempts, 3);
+  assert.equal(job.attempts, 1);
   assert.ok(job.next_try_at);
 
-  // Un rejeu qui échoue aussi reste visible : il n'efface ni le compteur ni
-  // l'échéance, et ne déclenche aucune boucle de rejeu automatique.
+  // Un rejeu (exécution worker) qui échoue incrémente le compteur worker.
   const replay = await replayEnrichJob(job.id, alwaysFails);
   assert.equal(replay?.ok, false);
   assert.equal(replay?.job.state, "failed");
-  assert.equal(replay?.job.attempts, 4);
+  assert.equal(replay?.job.attempts, 2);
   assert.ok(replay?.job.next_try_at);
 
   const criterion =
-    "SELECT count(*) FROM enrich_job WHERE state='failed' AND attempts >= 3 AND next_try_at IS NOT NULL";
+    "SELECT count(*) FROM enrich_job WHERE state='failed' AND attempts >= 2 AND next_try_at IS NOT NULL";
   const result = await query<{ count: string }>(criterion);
   console.log(`${criterion} = ${result.rows[0]!.count}`);
   assert.ok(Number(result.rows[0]!.count) >= 1, "au moins un échec visible en fin de suite");

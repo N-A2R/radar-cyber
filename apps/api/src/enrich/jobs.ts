@@ -132,22 +132,16 @@ export async function recordEnrichmentFailure(
   const r = await ingestQuery<EnrichJob>(
     `INSERT INTO enrich_job (target_kind, target_value, state, attempts, next_try_at, last_error)
      VALUES ($1, $2, 'failed', 1, $3, $4)
-     ON CONFLICT (target_kind, target_value) DO UPDATE SET
-       attempts = enrich_job.attempts + 1,
-       state = CASE WHEN enrich_job.attempts + 1 >= $5 THEN 'abandoned' ELSE 'failed' END,
-       next_try_at = CASE WHEN enrich_job.attempts + 1 >= $5 THEN NULL
-                          ELSE now() + (($6::int[])[LEAST(enrich_job.attempts + 1, $7)] || ' seconds')::interval END,
-       last_error = EXCLUDED.last_error,
-       updated_at = now()
-     WHERE enrich_job.state IN ('pending', 'failed', 'running', 'partial')
+     ON CONFLICT (target_kind, target_value) DO NOTHING
      RETURNING *`,
     [
       normalized.kind, normalized.value,
       new Date(Date.now() + backoffDelayMs(1)).toISOString(),
-      truncateError(error), MAX_ATTEMPTS, DELAI_SECONDES, DELAI_SECONDES.length - 1,
+      truncateError(error),
     ],
   );
-  return r.rows[0] ?? null;
+  if (r.rows[0]) return r.rows[0];
+  return findEnrichJob({ type: normalized.kind, value: normalized.value });
 }
 
 /** Ferme un job réussi : plus de nouvelle tentative, résultat conservé en jsonb. */
