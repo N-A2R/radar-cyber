@@ -73,7 +73,13 @@ export async function exportStixBundle(
 		`SELECT object FROM stix_relation ORDER BY id${clause}`,
 		params,
 	);
-	const objects = [...objets.rows, ...relations.rows]
+	// Une relation n'est publique que si ses DEUX extrémités le sont : sans ce
+	// filtre, une relation vers un objet TLP restreint (ou disparu) sortirait
+	// du bundle alors que sa cible n'y est jamais incluse.
+	const idsPublics = new Set(objets.rows.map((row) => String(row.object.id)));
+	const relationsPubliques = relations.rows.filter((row) =>
+		idsPublics.has(String(row.object.source_ref)) && idsPublics.has(String(row.object.target_ref)));
+	const objects = [...objets.rows, ...relationsPubliques]
 		.map((row) => row.object)
 		.sort((a, b) => String(a.id).localeCompare(String(b.id), "en"));
 	return {
