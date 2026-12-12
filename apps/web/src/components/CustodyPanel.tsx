@@ -56,8 +56,14 @@ export default function CustodyPanel({ subject }: { subject: string }) {
     const controller = new AbortController();
     setState({ status: "loading" });
     api.custody(subject, controller.signal)
-      .then((chain) => setState({ status: "ready", chain }))
-      .catch(() => setState({ status: "error" }));
+      .then((chain) => {
+        if (controller.signal.aborted) return;
+        setState({ status: "ready", chain });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setState({ status: "error" });
+      });
     return () => controller.abort();
   }, [subject]);
 
