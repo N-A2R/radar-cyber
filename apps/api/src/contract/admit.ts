@@ -47,12 +47,14 @@ export type Repair =
 	| "geo-type-inconnu"
 	| "coordonnees-incompletes"
 	| "coordonnees-hors-bornes"
-	| "evidence-non-objet";
+	| "evidence-non-objet"
+	| "texte-nul-retire";
 
 /** Motif de rejet, stable lui aussi : c'est ce qui s'affiche dans les logs. */
 export type Rejection =
 	| "cle-dedup-absente"
 	| "cle-dedup-trop-courte"
+	| "cle-dedup-trop-longue"
 	| "titre-absent"
 	| "titre-trop-court"
 	| "famille-inconnue"
@@ -68,10 +70,53 @@ const ASSERTION_SET = new Set<string>(ASSERTION_TYPES);
 const GEO_SET = new Set<string>(GEO_TYPES);
 const ADMIRALTY = /^[A-F][1-6]$/;
 
-function text(value: unknown): string | null {
+function numeric(value: unknown): number {
+	if (typeof value === "number") return value;
+	if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())) return Number(value.trim());
+	return Number.NaN;
+}
+
+function text(value: unknown, onNul?: () => void): string | null {
 	if (typeof value !== "string") return null;
-	const trimmed = value.trim();
+	let cleaned = value;
+	if (cleaned.includes("\u0000")) {
+		cleaned = cleaned.replaceAll("\u0000", "");
+		onNul?.();
+	}
+	const trimmed = cleaned.trim();
 	return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Même retrait des NUL que `text()`, en profondeur : l'evidence est un
+ * objet libre (tableaux et sous-objets compris), ses chaînes ne passent
+ * pas par `text()`. Sans trim : le contenu de la preuve ne se réécrit pas,
+ * seuls les NUL — illégaux en JSONB/Postgres — en sortent. L'entrée n'est
+ * pas mutée ; les objets non plans sont laissés tels quels.
+ */
+function stripNulDeep(value: unknown, onNul: () => void, seen = new WeakSet<object>()): unknown {
+	if (typeof value === "string") {
+		if (!value.includes("\u0000")) return value;
+		onNul();
+		return value.replaceAll("\u0000", "");
+	}
+	if (Array.isArray(value)) {
+		if (seen.has(value)) return value;
+		seen.add(value);
+		return value.map((item) => stripNulDeep(item, onNul, seen));
+	}
+	if (value !== null && typeof value === "object") {
+		const proto = Object.getPrototypeOf(value);
+		if (proto !== Object.prototype && proto !== null) return value;
+		if (seen.has(value)) return value;
+		seen.add(value);
+		const out: Record<string, unknown> = {};
+		for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+			out[stripNulDeep(key, onNul, seen) as string] = stripNulDeep(item, onNul, seen);
+		}
+		return out;
+	}
+	return value;
 }
 
 /**
@@ -85,23 +130,26 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 	const repairs: Repair[] = [];
 	const rejections: Rejection[] = [];
 	const repair = (code: Repair) => { if (!repairs.includes(code)) repairs.push(code); };
+	const stripNul = () => repair("texte-nul-retire");
 
 	// --- Ce qui ne se répare pas : le sens ---------------------------------
-	const dedupKey = text(raw.dedupKey);
+	const dedupKey = text(raw.dedupKey, stripNul);
 	if (dedupKey === null) rejections.push("cle-dedup-absente");
 	else if (dedupKey.length < 8) rejections.push("cle-dedup-trop-courte");
+	else if (dedupKey.length > 256) rejections.push("cle-dedup-trop-longue");
 
-	const family = text(raw.family);
+	const family = text(raw.family, stripNul);
 	if (family === null || !FAMILY_SET.has(family)) rejections.push("famille-inconnue");
 
-	const assertionType = text(raw.assertionType);
+	const assertionType = text(raw.assertionType, stripNul);
 	if (assertionType === null || !ASSERTION_SET.has(assertionType)) rejections.push("assertion-inconnue");
 
-	const sourceId = text(raw.sourceId);
+	const sourceId = text(raw.sourceId, stripNul);
 	if (sourceId === null) rejections.push("source-absente");
 
 	// --- Titre : réparable, mais pas inventable ----------------------------
 	let title = typeof raw.title === "string" ? raw.title : "";
+	if (title.includes("\u0000")) { title = title.replaceAll("\u0000", ""); stripNul(); }
 	const collapsed = title.replace(/\s+/g, " ").trim();
 	if (collapsed !== title) { title = collapsed; if (title) repair("titre-espaces"); }
 	if (title.length > 400) { title = title.slice(0, 400).trimEnd(); repair("titre-tronque"); }
@@ -112,18 +160,18 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 	if (rejections.length > 0) return { ok: false, rejections, repairs, hint };
 
 	// --- Résumé -------------------------------------------------------------
-	let summary = text(raw.summary);
+	let summary = text(raw.summary, stripNul);
 	if (summary && summary.length > 4000) { summary = summary.slice(0, 4000); repair("resume-tronque"); }
 
 	// --- Sévérité : bornes du contrat, jamais de valeur inventée ------------
 	let severity: number | undefined;
 	if (raw.severity !== undefined && raw.severity !== null && raw.severity !== "") {
-		const numeric = typeof raw.severity === "number" ? raw.severity : Number(raw.severity);
-		if (!Number.isFinite(numeric)) {
+		const numericSeverity = numeric(raw.severity);
+		if (!Number.isFinite(numericSeverity)) {
 			repair("severite-illisible");
 		} else {
-			const rounded = Math.trunc(numeric);
-			if (rounded !== numeric) repair("severite-arrondie");
+			const rounded = Math.trunc(numericSeverity);
+			if (rounded !== numericSeverity) repair("severite-arrondie");
 			const clamped = Math.min(5, Math.max(1, rounded));
 			if (clamped !== rounded) repair("severite-bornes");
 			severity = clamped;
@@ -132,7 +180,7 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 
 	// --- Confidence : code Admiralty, ou rien -------------------------------
 	let confidence: string | undefined;
-	const rawConfidence = text(raw.confidence);
+	const rawConfidence = text(raw.confidence, stripNul);
 	if (rawConfidence) {
 		const upper = rawConfidence.toUpperCase();
 		if (upper !== rawConfidence) repair("confidence-casse");
@@ -142,7 +190,7 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 
 	// --- Date : ISO ou absence, jamais une chaîne douteuse ------------------
 	let observedAt: string | undefined;
-	const rawDate = text(raw.observedAt);
+	const rawDate = text(raw.observedAt, stripNul);
 	if (rawDate) {
 		const parsed = parseDate(rawDate);
 		if (parsed !== null && !Number.isNaN(parsed.getTime())) observedAt = parsed.toISOString();
@@ -151,20 +199,20 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 
 	// --- URL de provenance --------------------------------------------------
 	let sourceUrl: string | undefined;
-	const rawUrl = text(raw.sourceUrl);
+	const rawUrl = text(raw.sourceUrl, stripNul);
 	if (rawUrl) {
 		try { sourceUrl = new URL(rawUrl).toString(); }
 		catch { repair("url-illisible"); }
 	}
 
 	// --- Géographie ---------------------------------------------------------
-	let geoType = text(raw.geoType) ?? "unknown";
+	let geoType = text(raw.geoType, stripNul) ?? "unknown";
 	if (!GEO_SET.has(geoType)) { geoType = "unknown"; repair("geo-type-inconnu"); }
 
 	let lat: number | undefined;
 	let lon: number | undefined;
-	const rawLat = raw.lat === undefined || raw.lat === null || raw.lat === "" ? null : Number(raw.lat);
-	const rawLon = raw.lon === undefined || raw.lon === null || raw.lon === "" ? null : Number(raw.lon);
+	const rawLat = raw.lat === undefined || raw.lat === null || raw.lat === "" ? null : numeric(raw.lat);
+	const rawLon = raw.lon === undefined || raw.lon === null || raw.lon === "" ? null : numeric(raw.lon);
 	if (rawLat !== null || rawLon !== null) {
 		if (rawLat === null || rawLon === null || !Number.isFinite(rawLat) || !Number.isFinite(rawLon)) {
 			repair("coordonnees-incompletes");
@@ -180,7 +228,7 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 	let evidence: Record<string, unknown> = {};
 	if (raw.evidence !== undefined && raw.evidence !== null) {
 		if (typeof raw.evidence === "object" && !Array.isArray(raw.evidence)) {
-			evidence = raw.evidence as Record<string, unknown>;
+			evidence = stripNulDeep(raw.evidence, stripNul) as Record<string, unknown>;
 		} else {
 			repair("evidence-non-objet");
 		}
@@ -192,7 +240,7 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 		summary: summary ?? undefined,
 		observedAt, severity, confidence, sourceId, sourceUrl,
 		evidence, geoType, lat, lon,
-		orgHint: text(raw.orgHint) ?? undefined,
+		orgHint: text(raw.orgHint, stripNul) ?? undefined,
 	});
 
 	if (!parsed.success) {
@@ -201,7 +249,7 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 		const paths = new Set(parsed.error.issues.map((issue) => issue.path.join(".")));
 		if (paths.has("family")) rejections.push("famille-inconnue");
 		else if (paths.has("assertionType")) rejections.push("assertion-inconnue");
-		else if (paths.has("dedupKey")) rejections.push("cle-dedup-trop-courte");
+		else if (paths.has("dedupKey")) rejections.push(dedupKey && dedupKey.length > 256 ? "cle-dedup-trop-longue" : "cle-dedup-trop-courte");
 		else if (paths.has("title")) rejections.push("titre-trop-court");
 		else if (paths.has("sourceId")) rejections.push("source-absente");
 		else rejections.push("assertion-inconnue");
