@@ -131,9 +131,11 @@ async function collectSitemapUrls(
 	const urls: string[] = [];
 	while (queue.length > 0 && visited.size < maxSitemaps && Date.now() < stage.deadline) {
 		const url = queue.shift()!;
+		// Marquée avant le fetch : un sitemap déclaré en échec ne doit pas être
+		// rejoué à chaque tour au-delà de la borne maxSitemaps.
+		visited.add(url);
 		const response = await probe(stage, url);
 		if (!response) continue;
-		visited.add(url);
 		stage.report.sitemapsFetched++;
 		const parsed = parseSitemap(decodeSitemapBody(response.buffer ?? response.text, 512_000), url);
 		for (const child of parsed.childSitemaps) {

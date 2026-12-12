@@ -217,7 +217,8 @@ export function feedLinksFromHtml(html: string, base: string): string[] {
 }
 
 /** HTTP 2xx + feed root + at least one parser item; HTML pages never pass. */
-export async function validateFeed(fetch: FetchLike, url: string): Promise<ValidatedFeed["format"] | null> {
+/** Format ET nombre d'items du feed validé (le compte annoncé venait d'être codé à 1). */
+async function validateFeedDetailed(fetch: FetchLike, url: string): Promise<{ format: ValidatedFeed["format"]; items: number } | null> {
 	let probe: HttpProbe;
 	try {
 		assertStaticHttpUrl(url, { rejectIpLiteral: true });
@@ -230,7 +231,12 @@ export async function validateFeed(fetch: FetchLike, url: string): Promise<Valid
 	const format = detectFeedFormat(body);
 	if (!format) return null;
 	const parsed = parseSource(body, { sourceUrl: url, contentType: "" });
-	return parsed.items.length > 0 ? format : null;
+	return parsed.items.length > 0 ? { format, items: parsed.items.length } : null;
+}
+
+/** Format du feed validé, ou null : signature historique conservée. */
+export async function validateFeed(fetch: FetchLike, url: string): Promise<ValidatedFeed["format"] | null> {
+	return (await validateFeedDetailed(fetch, url))?.format ?? null;
 }
 
 /** Stable across runs; the prefix distinguishes these from sitemap discoveries. */
@@ -343,8 +349,8 @@ export async function discoverSourceFeeds(options: SourceFeedOptions): Promise<S
 					const canonical = canonicalFeedUrl(url);
 					if (existing.has(canonical) || found.some((feed) => canonicalFeedUrl(feed.url) === canonical)) continue;
 					report.candidatesProbed++;
-					const format = await validateFeed(options.fetch, url);
-					if (format) found.push({ url, format, items: 1, sourceId: source.id, sourceUrl: source.url });
+					const valide = await validateFeedDetailed(options.fetch, url);
+					if (valide) found.push({ url, format: valide.format, items: valide.items, sourceId: source.id, sourceUrl: source.url });
 				}
 				found.sort((a, b) => a.url.length - b.url.length || a.url.localeCompare(b.url));
 				const picked: ValidatedFeed[] = [];
