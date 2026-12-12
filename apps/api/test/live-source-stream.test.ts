@@ -37,6 +37,10 @@ test("live tick is bounded and configurable", () => {
     assert.equal(liveTickMs(), 2500);
     process.env.RADAR_LIVE_TICK_MS = "-7";
     assert.equal(liveTickMs(), 15_000, "an invalid value must not produce a busy loop");
+    process.env.RADAR_LIVE_TICK_MS = "  ";
+    assert.equal(liveTickMs(), 15_000, "une variable vide retombe sur le défaut");
+    process.env.RADAR_LIVE_TICK_MS = "999999";
+    assert.equal(liveTickMs(), 60_000, "un délai trop long est plafonné");
   } finally {
     if (previous === undefined) delete process.env.RADAR_LIVE_TICK_MS;
     else process.env.RADAR_LIVE_TICK_MS = previous;
