@@ -48,7 +48,9 @@ export type Repair =
 	| "coordonnees-incompletes"
 	| "coordonnees-hors-bornes"
 	| "evidence-non-objet"
-	| "texte-nul-retire";
+	| "texte-nul-retire"
+	| "evidence-tronquee"
+	| "evidence-non-serialisable";
 
 /** Motif de rejet, stable lui aussi : c'est ce qui s'affiche dans les logs. */
 export type Rejection =
@@ -85,6 +87,83 @@ function text(value: unknown, onNul?: () => void): string | null {
 	}
 	const trimmed = cleaned.trim();
 	return trimmed.length > 0 ? trimmed : null;
+}
+
+const EVIDENCE_MAX_DEPTH = 4;
+const EVIDENCE_MAX_KEYS = 64;
+const EVIDENCE_MAX_STRING = 2000;
+
+/**
+ * Clone borné de la preuve : aucune référence partagée avec l'entrée, aucun
+ * cycle, aucune valeur que `JSON.stringify` aval ne puisse émettre.
+ * Profondeur comptée en conteneurs (la racine vaut 1) ; au-delà, tronqué.
+ * Valeurs non sérialisables (circulaire, BigInt, fonction, `undefined`,
+ * symbole, nombre non fini) remplacées par `null`.
+ */
+function cloneEvidenceValue(
+	value: unknown,
+	depth: number,
+	ancestors: Set<object>,
+	flags: { tronquee: boolean; nonSerialisable: boolean },
+): unknown {
+	if (typeof value === "string") {
+		if (value.length > EVIDENCE_MAX_STRING) {
+			flags.tronquee = true;
+			return value.slice(0, EVIDENCE_MAX_STRING);
+		}
+		return value;
+	}
+	if (typeof value === "number") {
+		if (Number.isFinite(value)) return value;
+		flags.nonSerialisable = true;
+		return null;
+	}
+	if (typeof value === "boolean" || value === null) return value;
+	if (typeof value !== "object") {
+		// bigint, function, undefined, symbol : JSON.stringify les perd ou plante.
+		flags.nonSerialisable = true;
+		return null;
+	}
+	if (value instanceof Date) return new Date(value.getTime());
+	if (depth > EVIDENCE_MAX_DEPTH) {
+		flags.tronquee = true;
+		return null;
+	}
+	if (ancestors.has(value)) {
+		flags.nonSerialisable = true;
+		return null;
+	}
+	ancestors.add(value);
+	try {
+		if (Array.isArray(value)) {
+			const out: unknown[] = [];
+			const kept = Math.min(value.length, EVIDENCE_MAX_KEYS);
+			if (value.length > EVIDENCE_MAX_KEYS) flags.tronquee = true;
+			for (let i = 0; i < kept; i++) {
+				out.push(cloneEvidenceValue(value[i], depth + 1, ancestors, flags));
+			}
+			return out;
+		}
+		const out: Record<string, unknown> = {};
+		const keys = Object.keys(value);
+		if (keys.length > EVIDENCE_MAX_KEYS) flags.tronquee = true;
+		for (const key of keys.slice(0, EVIDENCE_MAX_KEYS)) {
+			const cloned = cloneEvidenceValue(
+				(value as Record<string, unknown>)[key],
+				depth + 1,
+				ancestors,
+				flags,
+			);
+			if (key === "__proto__") {
+				Object.defineProperty(out, key, { value: cloned, enumerable: true, writable: true, configurable: true });
+			} else {
+				out[key] = cloned;
+			}
+		}
+		return out;
+	} finally {
+		ancestors.delete(value);
+	}
 }
 
 /**
@@ -258,7 +337,13 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 	let evidence: Record<string, unknown> = {};
 	if (raw.evidence !== undefined && raw.evidence !== null) {
 		if (typeof raw.evidence === "object" && !Array.isArray(raw.evidence)) {
-			evidence = stripNulDeep(raw.evidence, stripNul) as Record<string, unknown>;
+			const flags = { tronquee: false, nonSerialisable: false };
+			evidence = stripNulDeep(
+				cloneEvidenceValue(raw.evidence, 1, new Set(), flags),
+				stripNul,
+			) as Record<string, unknown>;
+			if (flags.tronquee) repair("evidence-tronquee");
+			if (flags.nonSerialisable) repair("evidence-non-serialisable");
 		} else {
 			repair("evidence-non-objet");
 		}
