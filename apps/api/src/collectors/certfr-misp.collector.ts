@@ -492,7 +492,16 @@ export const collector: Collector = {
 				break;
 			}
 			try {
-				bodies[entree.uuid] = await ctx.fetchJson<unknown>(urlEvenementMisp(entree.uuid));
+				const corps = await ctx.fetchJson<unknown>(urlEvenementMisp(entree.uuid));
+				// Un corps vide ou mal formé n'est pas un événement : sans cette
+				// garde, il écraserait en base l'enregistrement complet d'un cycle
+				// précédent (upsert ON CONFLICT).
+				const race = record(corps);
+				const evenement = record(race?.Event ?? race);
+				if (!evenement || Object.keys(evenement).length === 0) {
+					throw new Error("corps vide ou sans objet Event");
+				}
+				bodies[entree.uuid] = corps;
 			} catch (error) {
 				illisibles.push(entree.uuid);
 				ctx.log(`certfr_misp : événement ${entree.uuid} illisible — ${String(error)}`);

@@ -154,7 +154,8 @@ test("collecteur : la deadline ne rejoue pas le même préfixe — reprise aprè
 			Orgc: { name: "CERT-FR" }, Tag: [{ name: "tlp:clear" }],
 		};
 	}
-	// Horloge cadencée : deadline à +20 s, contrôle toutes les 7 s → 2 fetchs/run.
+	// Horloge cadencée : budget de run 6 × 20 s (borne par fetch), contrôle
+	// toutes les 50 s → 2 fetchs/run.
 	// `appeles` = UUID réellement fetchés du manifeste (les événements sans
 	// corps restent dans le corpus avec 0 indicateur, ils ne prouvent rien).
 	const ctxPour = (cursor: Record<string, unknown>) => {
@@ -177,7 +178,7 @@ test("collecteur : la deadline ne rejoue pas le même préfixe — reprise aprè
 			fetchText: async () => { throw new Error("réseau interdit"); },
 			cursor,
 			log: () => {},
-			now: () => { const d = new Date(t); t += 7_000; return d; },
+			now: () => { const d = new Date(t); t += 50_000; return d; },
 		};
 		return { ctx, appeles };
 	};
@@ -209,6 +210,30 @@ test("collecteur : la deadline ne rejoue pas le même préfixe — reprise aprè
 	const r4 = ctxPour(run3.cursor!);
 	await collector.run(r4.ctx);
 	assert.deepEqual(r4.appeles, [uuids[4], uuids[3]], "run 4 : rotation au début du manifeste");
+
+	// Un corps fetché mais vide (ou sans Event) ne doit pas écraser en base
+	// l'enregistrement complet écrit par un cycle antérieur (upsert ON CONFLICT).
+	await query("DELETE FROM certfr_misp_event WHERE uuid = ANY($1::text[])", [uuids]);
+	const rComplet = ctxPour({});
+	await collector.run(rComplet.ctx);
+	const cible = rComplet.appeles[0]!;
+	const avant = await query<{ n: number }>(
+		"SELECT attribute_count::int AS n FROM certfr_misp_event WHERE uuid = $1", [cible],
+	);
+	assert.ok((avant.rows[0]?.n ?? 0) > 0, "premier cycle : enregistrement complet");
+	// Curseur inconnu → repart au début ; le corps de `cible` est vide, celui de
+	// `autre` reste valide pour que le run ait un corpus non vide.
+	const rVide = ctxPour({ lastUuid: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
+	const fetchOriginal = rVide.ctx.fetchJson;
+	rVide.ctx.fetchJson = async <T>(url: string) => {
+		if (url.split("/").pop()?.replace(/\.json$/, "") === cible) return {} as T;
+		return fetchOriginal<T>(url);
+	};
+	await collector.run(rVide.ctx);
+	const apres = await query<{ n: number }>(
+		"SELECT attribute_count::int AS n FROM certfr_misp_event WHERE uuid = $1", [cible],
+	);
+	assert.equal(apres.rows[0]?.n, avant.rows[0]?.n, "un corps vide n'écrase pas l'enregistrement complet");
 
 	// Curseur hérité (ancien format sans lastUuid) ou UUID disparu : repart au début, sans planter.
 	const rLegacy = ctxPour({ lastRun: "2026-11-21T00:00:00.000Z", admitted: 9 });
