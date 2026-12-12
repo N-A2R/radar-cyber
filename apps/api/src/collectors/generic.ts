@@ -591,9 +591,13 @@ function indicatorLines(items: Record<string, unknown>[]): string[] {
   return lines;
 }
 
-function parseJsonItems(body: string, parser: Record<string, unknown>): Record<string, unknown>[] {
+function parseJsonItems(body: string, parser: Record<string, unknown>, onParseError?: (message: string) => void): Record<string, unknown>[] {
   let data: unknown;
-  try { data = JSON.parse(body); } catch { return []; }
+  try { data = JSON.parse(body); } catch (error) {
+    // Un journal en panne ne doit pas transformer le repli [] en échec.
+    try { onParseError?.(`corps JSON illisible (${body.length} o) — ${String(error).replace(/\s+/g, " ").slice(0, 120)}`); } catch { /* repli inchangé */ }
+    return [];
+  }
   const path = String(parser.itemsPath ?? "");
   if (path) {
     let node: unknown = data;
@@ -750,6 +754,7 @@ export function parseDeclaredFeed(body: string, parser: Record<string, unknown>,
 }
 
 function legacyNarrativeItems(body: string, parser: Record<string, unknown>, declaredFormat: string): Record<string, unknown>[] {
+  const onParseError = (message: string) => runLog?.(`[collect] parse JSON legacy — ${message}`);
   const trimmed = body.trimStart();
   const looksFeed = /^<\?xml|^<(?:rss|feed|rdf:RDF)\b|^<rdf:RDF\b/i.test(trimmed) || /<(?:[\w.-]+:)?(?:item|entry)[\s>]/i.test(trimmed.slice(0, 20000));
   const looksJson = trimmed.startsWith("{") || trimmed.startsWith("[");
@@ -761,7 +766,7 @@ function legacyNarrativeItems(body: string, parser: Record<string, unknown>, dec
     if (items.length > 0) return items;
   }
   if (looksJson) {
-    const items = parseJsonItems(body, parser);
+    const items = parseJsonItems(body, parser, onParseError);
     if (items.length > 0) return items;
   }
 
@@ -771,7 +776,7 @@ function legacyNarrativeItems(body: string, parser: Record<string, unknown>, dec
       const items = parseRss(body, parser);
       if (items.length > 0) return items;
     } else {
-      const items = parseJsonItems(body, parser);
+      const items = parseJsonItems(body, parser, onParseError);
       if (items.length > 0) return items;
     }
   }
