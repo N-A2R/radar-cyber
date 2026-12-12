@@ -44,15 +44,6 @@ async function main(): Promise<void> {
 	const { rows: villesRows } = await query<{ city: string }>(
 		"SELECT DISTINCT city FROM org WHERE city IS NOT NULL",
 	);
-	// Domaines du référentiel : l'égalité de domaine est la règle la plus forte
-	// du moteur de rattachement (0,95, promotion automatique). Une entité qui
-	// nomme un domaine déjà au référentiel n'est donc pas un manque, même si son
-	// libellé ne ressemble à aucune dénomination sociale.
-	const { rows: domainesRows } = await query<{ domain: string }>(
-		"SELECT DISTINCT domain FROM org WHERE domain IS NOT NULL",
-	);
-	const domaines = new Set(domainesRows.map((r) => r.domain.toLowerCase()));
-
 	/** Domaine nu d'un nom : « http://www.neodomos.fr/x » → « neodomos.fr ». */
 	const domaineDe = (nom: string): string | null => {
 		const hote = nom
@@ -63,6 +54,24 @@ async function main(): Promise<void> {
 			?.replace(/^www\./, "") ?? "";
 		return /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/.test(hote) ? hote : null;
 	};
+	// Domaines du référentiel : l'égalité de domaine est la règle la plus forte
+	// du moteur de rattachement (0,95, promotion automatique). Une entité qui
+	// nomme un domaine déjà au référentiel n'est donc pas un manque, même si son
+	// libellé ne ressemble à aucune dénomination sociale.
+	const { rows: domainesRows } = await query<{ domain: string }>(
+		"SELECT DISTINCT domain FROM org WHERE domain IS NOT NULL",
+	);
+	const domaines = new Set(domainesRows.map((r) => r.domain.toLowerCase()));
+	// `website` est la même égalité de domaine, un cran moins prioritaire dans le
+	// moteur : on ne compare que l'hôte normalisé, jamais une racine approchée.
+	const { rows: sitesRows } = await query<{ website: string }>(
+		"SELECT DISTINCT website FROM org WHERE website IS NOT NULL",
+	);
+	const sites = new Set<string>();
+	for (const r of sitesRows) {
+		const d = domaineDe(r.website);
+		if (d !== null) sites.add(d);
+	}
 	// Domaines exacts reconnus pendant la passe, pour les montrer dans le bilan.
 	const vusParDomaine = new Set<string>();
 	const villes = new Set(
@@ -77,7 +86,7 @@ async function main(): Promise<void> {
 	 */
 	const existe = (nom: string): boolean => {
 		const domaine = domaineDe(nom);
-		if (domaine !== null && domaines.has(domaine)) {
+		if (domaine !== null && (domaines.has(domaine) || sites.has(domaine))) {
 			vusParDomaine.add(domaine);
 			return true;
 		}
@@ -101,7 +110,7 @@ async function main(): Promise<void> {
 	console.log(`  ${manques.length - inconnues.length} en France — vrais manques, mesurables`);
 	console.log(`  ${inconnues.length} sans indice de zone — ni manque prouvé, ni hors-sujet prouvé`);
 	console.log(`  ${horsZone.length} hors zone (pays déclaré par la source) — pas des manques`);
-	console.log(`  ${vusParDomaine.size} reconnue(s) par domaine exact déjà au référentiel (exclues)\n`);
+	console.log(`  ${vusParDomaine.size} reconnue(s) par domaine exact (domain ou hôte de website) déjà au référentiel (exclues)\n`);
 
 	const parProvenance = manques.reduce<Record<string, number>>((acc, m) => {
 		acc[m.provenance] = (acc[m.provenance] ?? 0) + 1;
@@ -142,7 +151,7 @@ async function main(): Promise<void> {
 	if (fichier) {
 		const payload = {
 			date: new Date().toISOString().slice(0, 10),
-			regle: "nom principal entièrement présent chez une même organisation (mêmes jetons que scripts/mesure-couverture.mts) ou domaine exact déjà au référentiel",
+			regle: "nom principal entièrement présent chez une même organisation (mêmes jetons que scripts/mesure-couverture.mts) ou domaine exact (domain ou hôte de website) déjà au référentiel",
 			total: tous.length,
 			enFrance: manques.length - inconnues.length,
 			inconnues: inconnues.length,

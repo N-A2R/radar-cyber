@@ -117,3 +117,22 @@ arbitrages motivés sont consignés dans les lots JSON concernés.
 Les 71 `absent` incluent des homonymes étrangers que la règle de zone classe en
 France : le registre n'y trouve aucune identité française. Les 35 restants
 exigent un humain. **Aucun SIREN n'est inventé.**
+## L'hôte de `website` compte comme le domaine (12 décembre 2026)
+
+> `tsx scripts/manques-referentiel.mts --json=bench/results/manques-referentiel-2026-12-12-website.json`
+
+Le moteur de rattachement traite `website` comme `domain` : égalité exacte du
+domaine racine, un cran moins prioritaire. La mesure ne regardait pourtant que
+`org.domain`. Elle charge désormais aussi les hôtes de `org.website`
+(schéma, `www` et chemin retirés) et applique la même égalité stricte :
+
+| | mesure précédente | cette mesure |
+|---|---:|---:|
+| Reconnues par domaine exact (exclues) | 65 | **75** |
+| En France | 120 | **108** |
+| Sans indice de zone | 380 | **392** |
+
+Les 12 entités sorties de la liste française ont laissé entrer 12 entités sans
+indice de zone, d'où le total inchangé de 500. Aucune règle floue n'a été
+ajoutée : l'hôte doit être égal, jamais une racine approchée. **Aucun SIREN
+n'est inventé par cette mesure**, qui ne fait que lire.
