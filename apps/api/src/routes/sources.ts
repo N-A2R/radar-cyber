@@ -26,7 +26,11 @@ export function installRelanceSource(app: FastifyInstance): void {
     "/sources/:id/collecte",
     { preHandler: requireRole("admin") },
     async (req, reply) => {
+      const parsed = parseBody(EmptyBody, req.body);
+      if (!parsed.success) return invalidBody(reply, parsed.error);
       const id = req.params.id;
+      if (!/^\d+$/.test(id)) throw badRequest("identifiant invalide");
+      const acteur = `humain:${req.user?.email ?? "admin"}`;
       const { rows } = await query<SourceRelance>("SELECT id, enabled, kind, pret_a_collecter FROM source WHERE id=$1", [id]);
       const source = rows[0];
       if (!source) throw notFound("source introuvable");
@@ -34,6 +38,22 @@ export function installRelanceSource(app: FastifyInstance): void {
       if (source.pret_a_collecter === false) throw conflict("source en attente de branchement");
       if (!app.lanceurCollecte) throw serviceUnavailable("collecte indisponible dans cette composition");
       if (!app.lanceurCollecte(id, source)) throw conflict("collecte déjà en cours");
+      // Même patron que morte/reactiver : le journal est la condition du
+      // succès, s'il refuse la transaction est annulée et le 202 n'est pas
+      // envoyé (la relance n'est jamais acquittée sans trace).
+      await withTransaction(async (client) => {
+        const trace = await consignerAvec(
+          (sql, params) => client.query(sql, params as unknown[]),
+          {
+            kind: "source.changed",
+            subject: id,
+            summary: `source ${id} relancée manuellement`,
+            actor: acteur,
+            payload: { transition: "relance", kind: source.kind },
+          },
+        );
+        if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
+      });
       return reply.code(202).send({ id, lancee: true });
     },
   );
