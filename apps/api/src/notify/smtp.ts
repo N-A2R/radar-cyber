@@ -135,6 +135,9 @@ export async function sendSmtpEmail(options: SmtpOptions, subject: string, text:
   }
 
   let session = new SmtpSession(socket, timeoutMs);
+  // Une session `secure` est chiffrée d'emblée ; sinon elle ne le devient
+  // qu'après STARTTLS. Jamais d'authentification en clair sur le fil.
+  let chiffree = options.secure === true;
   try {
     const greeting = await session.readReply();
     if (Number(greeting.slice(0, 3)) !== 220) throw new Error(`SMTP greeting failed: ${greeting.slice(0, 200)}`);
@@ -154,10 +157,14 @@ export async function sendSmtpEmail(options: SmtpOptions, subject: string, text:
       tlsSocket.setTimeout(timeoutMs, () => tlsSocket.destroy(new Error("SMTP STARTTLS timeout")));
       await once(tlsSocket, "secureConnect");
       session = new SmtpSession(tlsSocket, timeoutMs);
+      chiffree = true;
       ehlo = await session.command("EHLO localhost", 250);
     }
 
     if (options.user && options.password) {
+      // Sans STARTTLS annoncé (ou en échec), les identifiants partiraient en
+      // clair : refuser plutôt que fuiter le mot de passe.
+      if (!chiffree) throw new Error("SMTP sans STARTTLS : authentification en clair refusée");
       if (/\bPLAIN\b/i.test(ehlo)) {
         const token = Buffer.from(`\0${options.user}\0${options.password}`).toString("base64");
         await session.command(`AUTH PLAIN ${token}`, 235, "AUTH PLAIN");
