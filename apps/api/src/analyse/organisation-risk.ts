@@ -102,6 +102,10 @@ export function sigmoid(value: number): number {
 	return exponential / (1 + exponential);
 }
 
+function finiteOrZero(value: number): number {
+	return Number.isFinite(value) ? value : 0;
+}
+
 function dot(features: readonly number[], weights: readonly number[]): number {
 	let total = 0;
 	for (let index = 0; index < features.length; index += 1) {
@@ -251,7 +255,7 @@ export function fitRiskModel(
 
 /** Estimated P(observed incident | public signals), after incidence correction. */
 export function riskProbability(signals: RiskSignals, model: RiskModel): number {
-	return sigmoid(model.intercept + dot(riskFeatures(signals), model.weights));
+	return sigmoid(finiteOrZero(model.intercept) + dot(riskFeatures(signals), model.weights));
 }
 
 /** 0-100 index: 0 at the population baseline, 100 at the observed incident reference. */
@@ -266,7 +270,7 @@ export function scoreRiskSample(sample: RiskSample, model: RiskModel): ScoredRis
 	return {
 		...sample,
 		features,
-		probability: sigmoid(model.intercept + dot(features, model.weights)),
+		probability: sigmoid(finiteOrZero(model.intercept) + dot(features, model.weights)),
 		excess,
 		score: Math.round(100 * Math.max(0, Math.min(1, excess / model.referenceExcess))),
 	};
