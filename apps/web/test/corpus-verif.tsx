@@ -127,7 +127,8 @@ check("croissance nulle : zéro affiché, pas de signe trompeur",
 
 check("chargement et erreur : états distincts",
   render({ data: null, loading: true }).includes("Chargement des statistiques du corpus…")
-  && render({ data: null }).includes("ne sont pas disponibles en mode démo")
+  && render({ data: null, demo: true }).includes("ne sont pas disponibles en mode démo")
+  && render({ data: null }).includes("provisoirement indisponibles")
   && render({ error: "backend down" }).includes("Impossible de charger les statistiques du corpus : backend down"));
 
 if (failures > 0) {

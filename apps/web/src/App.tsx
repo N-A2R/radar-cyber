@@ -1201,6 +1201,7 @@ export default function App() {
               corpusData={corpusData}
               corpusLoading={corpusLoading}
               corpusError={corpusError}
+              demo={MOCK_MODE}
               initialTab={urlState.sourcesTab}
               onTabChange={setSourcesTab}
             />

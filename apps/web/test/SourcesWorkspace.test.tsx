@@ -290,6 +290,20 @@ describe("SourcesWorkspace", () => {
     expect(host.querySelector(".sws-warc__fields")).toBeNull();
   });
 
+  it("affiche le message démo du corpus quand demo est actif", async () => {
+    await mount({ initialTab: "corpus", corpusData: null, corpusLoading: false, demo: true });
+
+    expect(host.textContent).toContain("Les statistiques du corpus ne sont pas disponibles en mode démo.");
+    expect(host.textContent).not.toContain("provisoirement indisponibles");
+  });
+
+  it("affiche le message provisoire du corpus hors démo", async () => {
+    await mount({ initialTab: "corpus", corpusData: null, corpusLoading: false, demo: false });
+
+    expect(host.textContent).toContain("Les statistiques du corpus sont provisoirement indisponibles.");
+    expect(host.textContent).not.toContain("en mode démo");
+  });
+
   it("navigue au clavier entre les panneaux", async () => {
     const onTabChange = vi.fn();
     await mount({ onTabChange });

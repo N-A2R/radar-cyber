@@ -22,6 +22,8 @@ export type CorpusViewProps = {
   confirmedIncidents?: ConfirmedIncidentsSummary | null;
   confirmedIncidentsLoading?: boolean;
   confirmedIncidentsError?: string | null;
+  /** Jeu de démonstration (`VITE_DATA_MODE=mock`) : message dédié quand les statistiques sont absentes. */
+  demo?: boolean;
 };
 
 /** Libellés français des familles présentes dans `source.family`. */
@@ -357,6 +359,7 @@ export default function CorpusView({
   confirmedIncidents = null,
   confirmedIncidentsLoading = false,
   confirmedIncidentsError = null,
+  demo = false,
 }: CorpusViewProps) {
   return (
     <Card variant="transparent" padding={0} className="corpus">
@@ -373,7 +376,7 @@ export default function CorpusView({
       ) : null}
       {data === null ? (
         <p className="corpus__state" role="status">
-          {loading ? "Chargement des statistiques du corpus…" : "Les statistiques du corpus ne sont pas disponibles en mode démo."}
+          {loading ? "Chargement des statistiques du corpus…" : demo ? "Les statistiques du corpus ne sont pas disponibles en mode démo." : "Les statistiques du corpus sont provisoirement indisponibles."}
         </p>
       ) : (
         <>
