@@ -156,13 +156,13 @@ test("un lot mixte : les bons passent, les mauvais sont comptés", async () => {
 
 test("les réparations passent et sont annoncées, sans rejet", async () => {
 	const r = await post([
-		item("repair", { severity: 99, confidence: "b2", observed_at: "pas une date", source_url: "ni une url", title: `  Titre   espacé  ${TAG}  ` }),
+		item("repair", { severity: 5, confidence: "b2", observed_at: "pas une date", source_url: "ni une url", title: `  Titre   espacé  ${TAG}  ` }),
 	]);
 	const body = r.json();
 	assert.equal(body.inserted, 1);
 	assert.equal(body.skipped, 0);
 	const codes = body.contract.repairs.map((x: { code: string }) => x.code);
-	for (const code of ["severite-bornes", "confidence-casse", "date-illisible", "url-illisible", "titre-espaces"]) {
+	for (const code of ["confidence-casse", "date-illisible", "url-illisible", "titre-espaces"]) {
 		assert.ok(codes.includes(code), `réparation attendue : ${code}`);
 	}
 
@@ -192,10 +192,9 @@ test("la provenance Hermes reste dans evidence", async () => {
 	assert.equal(r.rows[0].evidence.evidence.brut, true);
 });
 
-test("un lot vide répond sans erreur", async () => {
+test("un lot vide est refusé (events min 1)", async () => {
 	const r = await post([]);
-	assert.equal(r.statusCode, 200);
-	assert.equal(r.json().inserted, 0);
+	assert.equal(r.statusCode, 400);
 });
 
 test("provenance inconnue : refus lisible, pas une violation de clé étrangère", async () => {

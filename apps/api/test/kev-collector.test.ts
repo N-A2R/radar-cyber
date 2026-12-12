@@ -12,7 +12,7 @@ import { admitEvent } from "../src/contract/admit.js";
 import { languageVerdict } from "../src/collectors/filter.js";
 import { scoreEventPertinence } from "../src/collectors/pertinence.js";
 import { porteeRegionale } from "../src/match/territorial.js";
-import { ingererEvenementCollecteur } from "../src/collecte/ingestion-collecteur.js";
+import { ecrireEvenementCollecteur } from "../src/collecte/ingestion-collecteur.js";
 import { closePools, query } from "../src/db.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
 
@@ -64,7 +64,7 @@ test("cisa_kev : dateAdded est observ_at, la sévérité reste numérique à l'i
 	});
 	const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
 
-	const ecrit = await ingererEvenementCollecteur(event, {
+	const ecrit = await ecrireEvenementCollecteur(event, {
 		runId,
 		langue: langue.language,
 		regional: portee.regional,
@@ -73,7 +73,7 @@ test("cisa_kev : dateAdded est observ_at, la sévérité reste numérique à l'i
 		pertinenceRule: pertinence.rule,
 		sourceUrlParDefaut: `urn:source:cisa_kev`,
 	});
-	assert.equal(ecrit, 1, "l'événement KEV est inséré, pas refusé par un cast smallint");
+	assert.notEqual(ecrit.inserted_id, null, "l'événement KEV est inséré, pas refusé par un cast smallint");
 
 	try {
 		const { rows } = await query<{

@@ -93,14 +93,13 @@ export async function ecrireEvenementCollecteur(
 			event.lat ?? null, event.lon ?? null, ctx.regional, ctx.regionalMotif, ctx.langue,
 			ctx.pertinenceScore, ctx.pertinenceRule],
 	);
-	return r.rows[0] ?? { inserted_id: null, champs: null, updated_id: null };
-}
-
-/** Compatibilité : 1 seulement pour une vraie insertion, 0 pour un conflit. */
-export async function ingererEvenementCollecteur(
-	event: NormalizedEvent,
-	ctx: ContexteIngestionCollecteur,
-): Promise<number> {
-	const r = await ecrireEvenementCollecteur(event, ctx);
-	return r.inserted_id !== null ? 1 : 0;
+	// Le SELECT final du SQL ne part d'aucune table : il rend toujours une
+	// ligne, conflits normaux compris (colonnes nulles). Une absence ici est
+	// donc une anomalie driver/SQL, jamais un conflit — on la nomme au lieu
+	// de fabriquer un faux « aucun effet » silencieux.
+	const ligne = r.rows[0];
+	if (!ligne) {
+		throw new Error("ingestion collecteur : aucune ligne renvoyée par SQL_INGERER_EVENEMENT_COLLECTEUR");
+	}
+	return ligne;
 }

@@ -136,10 +136,9 @@ for (const url of NO_BODY) {
   });
 }
 
-test("POST /api/ingest : events: [] reste valide", async () => {
+test("POST /api/ingest : events: [] est refusé (min 1)", async () => {
   const res = await app.inject({
     method: "POST", url: "/api/ingest", headers: HEADERS, payload: { events: [] },
   });
-  assert.equal(res.statusCode, 200, res.body);
-  assert.equal(res.json().inserted, 0);
+  assert.equal(res.statusCode, 400, res.body);
 });

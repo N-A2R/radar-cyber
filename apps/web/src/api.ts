@@ -1526,7 +1526,7 @@ export const api = {
     return get<Alert[]>(`/alerts?${qs.toString()}`);
   },
   alertStats: () => get<AlertStatRow[]>("/alerts/stats"),
-  alertDetail: <T>(id: number) => get<T>(`/alerts/${id}`),
+  alertDetail: <T>(id: number, signal?: AbortSignal) => get<T>(`/alerts/${id}`, signal),
   /** Legacy review queue read, still used by the Review screen. */
   legacyReviewQueue: <T>(params: { limit?: number; page?: number; bucket?: string; q?: string } = {}) => {
     const qs = new URLSearchParams();
