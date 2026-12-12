@@ -1172,11 +1172,16 @@ async function processSource(source: SourceRow, orgIndex: RelevanceOrg[], covera
   // DB-M8 : une source explicitement non prête n'est pas une source en échec.
   // Elle est écartée avant tout appel réseau, y compris sur relance forcée.
   if (source.pret_a_collecter === false) return;
-  // Une source qui n'a jamais réussi (last_ok_at NULL) ne doit pas être
-  // retentée à chaque tick : le dernier échec sert de référence.
+  // Une source ne doit pas être retentée à chaque tick : la référence est
+  // la plus récente des deux dates (succès ou échec), sinon un échec
+  // postérieur au dernier succès serait ignoré jusqu'au prochain succès.
   const lastOk = source.last_ok_at ? Date.parse(source.last_ok_at) : NaN;
   const lastAttempt = source.last_error_at ? Date.parse(source.last_error_at) : NaN;
-  const reference = Number.isNaN(lastOk) ? lastAttempt : lastOk;
+  const reference = Number.isNaN(lastOk)
+    ? lastAttempt
+    : Number.isNaN(lastAttempt)
+      ? lastOk
+      : Math.max(lastOk, lastAttempt);
   const minInterval = (intervalles[source.id] ?? source.interval_sec ?? 3600) * 1000 * 0.8;
   if (!force && !Number.isNaN(reference) && Date.now() - reference < minInterval) return;
 
