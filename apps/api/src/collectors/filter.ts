@@ -113,74 +113,48 @@ function canonicalIpv4(raw: string): string | null {
 	return octets.join(".");
 }
 
-/**
- * IPv6 canonique (RFC 5952) : expansion de `::` en 8 mots de 16 bits,
- * minuscule et sans zéro leader — `2001:0db8::1` ≡ `2001:db8::1` ≡ forme
- * expansée. Une IPv4 embarquée (`::ffff:192.0.2.1`) est canonisée comme les
- * deux derniers mots. Précondition : `isIP(v) === 6` (déjà validé par l'appelant).
- */
-function canonicalIpv6(v: string): string {
-	// IPv4-mapped (::ffff:a.b.c.d) : c'est l'IPv4 qui compte, sinon elle ne
-	// rejoint jamais l'index IPv4 (ni /24) de l'organisation désignée.
-	const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
-	if (mapped) {
-		const v4 = canonicalIpv4(mapped[1] as string);
-		if (v4) return v4;
+/** IPv6 canonique par octets (groupes dézippés, zéros compressés), sinon null. Les IPv4-mapped reviennent en IPv4. */
+export function canonicalIpv6(raw: string): string | null {
+	let v = raw.trim().replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
+	if (isIP(v) !== 6) return null;
+	// IPv4 embarquée en queue (::ffff:192.0.2.1) : deux groupes de 16 bits.
+	const embedded = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(v);
+	if (embedded) {
+		const v4 = canonicalIpv4(embedded[1]);
+		if (!v4) return null;
+		const [a, b, c, d] = v4.split(".").map(Number);
+		v = `${v.slice(0, embedded.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
 	}
-	const parse = (part: string): number[] | null => {
-		if (!part) return [];
-		const words: number[] = [];
-		for (const group of part.split(":")) {
-			if (group.includes(".")) {
-				const embedded = canonicalIpv4(group);
-				if (!embedded) return null;
-				const bytes = embedded.split(".").map(Number);
-				words.push(((bytes[0] ?? 0) << 8) | (bytes[1] ?? 0), ((bytes[2] ?? 0) << 8) | (bytes[3] ?? 0));
-				continue;
-			}
-			if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
-			words.push(Number.parseInt(group, 16));
-		}
-		return words;
-	};
-	const double = v.indexOf("::");
-	const head = double >= 0 ? v.slice(0, double) : v;
-	const tail = double >= 0 ? v.slice(double + 2) : "";
-	const before = parse(head);
-	const after = parse(tail);
-	if (!before || !after) return v;
-	const fill = 8 - before.length - after.length;
-	if (double >= 0 ? fill < 1 : fill !== 0) return v;
-	const words = [...before, ...Array.from({ length: fill }, () => 0), ...after];
-	// Plus longue plage de zéros consécutifs (>= 2, la première en cas d'égalité).
-	let bestStart = -1;
-	let bestLen = 0;
-	for (let i = 0; i < 8; ) {
-		if (words[i] !== 0) {
-			i++;
-			continue;
-		}
-		let j = i;
-		while (j < 8 && words[j] === 0) j++;
-		if (j - i > bestLen) {
-			bestStart = i;
-			bestLen = j - i;
-		}
-		i = j;
+	const halves = v.split("::");
+	if (halves.length > 2) return null;
+	const parse = (s: string): number[] | null => s === "" ? [] : s.split(":").map((g) => /^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : -1);
+	const head = parse(halves[0]);
+	const tail = halves.length === 2 ? parse(halves[1]) : [];
+	if (!head || !tail || head.includes(-1) || tail.includes(-1)) return null;
+	const missing = 8 - head.length - tail.length;
+	if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+	const groups = [...head, ...Array(missing).fill(0), ...tail];
+	// IPv4-mapped ::ffff:a.b.c.d ≡ a.b.c.d
+	if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+		return `${groups[6] >> 8}.${groups[6] & 255}.${groups[7] >> 8}.${groups[7] & 255}`;
 	}
-	const hex = (n: number): string => n.toString(16);
-	if (bestLen < 2) return words.map(hex).join(":");
-	const left = words.slice(0, bestStart).map(hex).join(":");
-	const right = words.slice(bestStart + bestLen).map(hex).join(":");
-	return `${left}::${right}`;
+	// Compression de la plus longue suite de zéros (>= 2), première en cas d'égalité.
+	let bestStart = -1, bestLen = 0, curStart = -1, curLen = 0;
+	groups.forEach((g, i) => {
+		if (g === 0) { if (curStart < 0) { curStart = i; curLen = 1; } else curLen++; if (curLen > bestLen) { bestLen = curLen; bestStart = curStart; } }
+		else { curStart = -1; curLen = 0; }
+	});
+	const hex = groups.map((g) => g.toString(16));
+	if (bestLen < 2) return hex.join(":");
+	return `${hex.slice(0, bestStart).join(":")}::${hex.slice(bestStart + bestLen).join(":")}`;
 }
 
-/** IP normalisée (IPv4 canonique, IPv6 canonique RFC 5952), sinon null. */
+/** IP normalisée (IPv4 canonique, IPv6 canonique par octets), sinon null. */
 function canonicalIp(raw: string): string | null {
 	const v = raw.trim().replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
 	const v4 = canonicalIpv4(v);
 	if (v4) return v4;
-	return isIP(v) === 6 ? canonicalIpv6(v) : null;
+	return canonicalIpv6(v);
 }
 
 function isPublicSuffix(host: string, suffixes: Set<string>): boolean {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isActionableIndicator, normalizeHost } from "../src/collectors/filter.js";
+import { canonicalIpv6, isActionableIndicator, normalizeHost } from "../src/collectors/filter.js";
 import type { ActiveIndex } from "../src/collectors/filter.js";
 
 function idx(over: Partial<ActiveIndex> = {}): ActiveIndex {
@@ -49,6 +49,34 @@ test("suffixe public", () => {
   const v = isActionableIndicator("com", "domain", idx());
   assert.equal(v.keep, false);
   assert.equal(v.reason, "public_suffix");
+});
+
+test("IPv6 : formes équivalentes canonisées par octets (même index)", () => {
+  assert.equal(canonicalIpv6("2001:0db8::1"), "2001:db8::1");
+  assert.equal(canonicalIpv6("2001:db8:0::1"), "2001:db8::1");
+  const index = idx({ ips: new Set(["2001:db8::1"]) });
+  for (const forme of ["2001:0db8::1", "2001:db8:0::1", "2001:DB8::1"]) {
+    const v = isActionableIndicator(forme, "ip", index);
+    assert.equal(v.keep, true, forme);
+    assert.equal(v.reason, "org_ip", forme);
+  }
+});
+
+test("IPv6 IPv4-mapped équivaut à l'IPv4 (même index)", () => {
+  assert.equal(canonicalIpv6("::ffff:192.0.2.1"), "192.0.2.1");
+  const index = idx({ ips: new Set(["192.0.2.1"]) });
+  for (const forme of ["::ffff:192.0.2.1", "192.0.2.1"]) {
+    const v = isActionableIndicator(forme, "ip", index);
+    assert.equal(v.keep, true, forme);
+    assert.equal(v.reason, "org_ip", forme);
+  }
+});
+
+test("IPv6 : non-match entre deux /64 distincts", () => {
+  const index = idx({ ips: new Set(["2001:db8::1"]) });
+  const v = isActionableIndicator("2001:db8:0:1::1", "ip", index);
+  assert.equal(v.keep, false);
+  assert.equal(v.reason, "global");
 });
 
 test("normalizeHost", () => {
