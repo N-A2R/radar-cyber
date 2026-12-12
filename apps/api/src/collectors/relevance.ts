@@ -31,25 +31,6 @@ export interface OrgMatch {
   explication?: ExplicationRattachement;
 }
 
-interface CachedOrg extends MatchOrgRow {
-  normName: string;
-  normSlug: string;
-  normDomain: string;
-  nameTokens: string[];
-  slugTokens: string[];
-}
-
-const ORG_MATCH_CACHE_TTL_MS = 10 * 60 * 1000;
-let orgMatchCache: { at: number; orgs: CachedOrg[] } | null = null;
-
-const STOPWORDS: Record<string, true> = {
-  pour: true, avec: true, dans: true, sur: true, les: true, des: true, une: true, aux: true,
-  par: true, est: true, sont: true, son: true, ses: true, leur: true, leurs: true, que: true,
-  qui: true, pas: true, plus: true, du: true, de: true, la: true, le: true, et: true, en: true,
-  au: true, nos: true, vos: true, ces: true, cet: true, cette: true, mais: true, ou: true,
-  donc: true, car: true, ni: true, ne: true, se: true, sa: true, ce: true, un: true, dun: true,
-};
-
 const LEGAL_FORMS_RE = /\b(sas|sarl|sa|sci|scp|eurl)\b/g;
 
 export interface RelevanceOrg {
@@ -79,31 +60,6 @@ export function normalizeMatchText(s: string): string {
     .trim();
 }
 
-function tokenizeMatchText(s: string): string[] {
-  const out: string[] = [];
-  const seen: Record<string, true> = {};
-  for (const token of normalizeMatchText(s).split(/[^a-z0-9]+/g)) {
-    if (token.length < 4 || STOPWORDS[token] || seen[token]) continue;
-    seen[token] = true;
-    out.push(token);
-  }
-  return out;
-}
-
-function prepareOrgForMatch(org: MatchOrgRow): CachedOrg {
-  const normName = normalizeMatchText(org.name ?? "");
-  const normSlug = normalizeMatchText(org.slug ?? "");
-  const normDomain = normalizeMatchText(org.domain ?? "");
-  return {
-    ...org,
-    normName,
-    normSlug,
-    normDomain,
-    nameTokens: tokenizeMatchText(org.name ?? ""),
-    slugTokens: tokenizeMatchText(org.slug ?? ""),
-  };
-}
-
 /**
  * Même moteur que l'ingestion, sur une liste en mémoire (tests, benches).
  *
@@ -127,26 +83,6 @@ export function matchOrgForTextFromList(text: string, orgs: MatchOrgRow[]): OrgM
 	const gaz = buildGazetteer(rows);
 	const resultat = resoudre(gaz, text);
 	return resultat.org ? { orgId: resultat.org.id, confidence: resultat.confidence } : null;
-}
-
-/**
- * Rattachement d'un texte, adossé au gazetteer partagé.
- *
- * Cette fonction remplace un parcours de toutes les organisations par
- * recouvrement de jetons, qui exigeait un candidat unique dans la table
- * entière : sur 34 330 organisations, il ne rattachait plus qu'un incident sur
- * quinze. Le gazetteer ne consulte que les alias présents dans le texte et
- * refuse de trancher sur un toponyme nu. Une panne de chargement rend `null` :
- * l'ingestion continue, l'événement reste non rattaché.
- */
-export async function matchOrgForText(text: string): Promise<OrgMatch | null> {
-	try {
-		const gaz = await getGazetteer();
-		const resultat = resoudre(gaz, text);
-		return resultat.org ? { orgId: resultat.org.id, confidence: resultat.confidence } : null;
-	} catch {
-		return null;
-	}
 }
 
 /**
@@ -398,6 +334,7 @@ export function extractCveIds(text: string): string[] {
  * table `epss` (migration 021), jamais du réseau ni de `event`.
  */
 export function admitByEpss(text: string, ctx: CoverageContext): { cve: string; score: number } | null {
+  if (!Number.isFinite(ctx.epssThreshold)) return null;
   for (const cve of extractCveIds(text)) {
     const score = ctx.epssByCve.get(cve);
     if (score !== undefined && score >= ctx.epssThreshold) return { cve, score };
