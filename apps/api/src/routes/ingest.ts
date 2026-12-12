@@ -18,12 +18,12 @@ import { parseBody, invalidBody } from "./body-validation.js";
  */
 const eventSchema = z.object({
   dedup_key: z.string(),
-  title: z.string(),
+  title: z.string().max(400),
   family: z.string().optional(),
   assertion_type: z.string().optional(),
-  summary: z.string().nullable().optional(),
+  summary: z.string().max(4000).nullable().optional(),
   observed_at: z.string().nullable().optional(),
-  severity: z.number().optional(),
+  severity: z.number().int().min(1).max(5).optional(),
   confidence: z.string().optional(),
   source_id: z.string().optional(),
   source_url: z.string().nullable().optional(),
@@ -56,7 +56,7 @@ export const ingestBodySchema = z.object({
   generated_at: z.string().optional(),
   profile: z.string().optional(),
   items_in: z.number().optional(),
-  events: z.array(eventSchema).max(MAX_INGEST_EVENTS),
+  events: z.array(eventSchema).min(1).max(MAX_INGEST_EVENTS),
 });
 
 type IngestBody = z.infer<typeof ingestBodySchema>;
