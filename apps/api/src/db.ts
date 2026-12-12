@@ -63,11 +63,20 @@ export async function ingestQuery<T = any>(text: string, params?: unknown[]): Pr
 
 export async function withClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
 	const client = await pool.connect();
+	let result: T;
 	try {
-		return await fn(client);
-	} finally {
-		client.release();
+		result = await fn(client);
+	} catch (err) {
+		try {
+			await client.query("ROLLBACK");
+			client.release();
+		} catch {
+			client.release(err instanceof Error ? err : true);
+		}
+		throw err;
 	}
+	client.release();
+	return result;
 }
 
 /**
@@ -82,14 +91,23 @@ async function transactionOn<T>(target: Pool, fn: (client: PoolClient) => Promis
 	const client = await target.connect();
 	try {
 		await client.query("BEGIN");
+	} catch (err) {
+		client.release(err instanceof Error ? err : true);
+		throw err;
+	}
+	try {
 		const result = await fn(client);
 		await client.query("COMMIT");
-		return result;
-	} catch (error) {
-		await client.query("ROLLBACK").catch(() => {});
-		throw error;
-	} finally {
 		client.release();
+		return result;
+	} catch (err) {
+		try {
+			await client.query("ROLLBACK");
+			client.release();
+		} catch {
+			client.release(err instanceof Error ? err : true);
+		}
+		throw err;
 	}
 }
 
