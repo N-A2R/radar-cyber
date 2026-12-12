@@ -67,7 +67,7 @@ const WEIGHTS: Readonly<Record<string, number>> = {
 	compromise: 4, intrusion: 4, piratage: 4, "data leak": 4,
 	ddos: 4, botnet: 4, exfiltration: 4, "ransomware attack": 4, backdoor: 4,
 	"porte dérobée": 4, "threat actor": 4, "apt group": 4, rootkit: 4,
-	// 2 — contexte cyber explicite, mais insuffisant seul sous le seuil par défaut
+	// 2 — contexte cyber explicite ; seul, il atteint le seuil par défaut (2, épinglé par les tests)
 	cyber: 2, cybersécurité: 2, cybercriminalité: 2, cybersecurity: 2, "sécurité informatique": 2,
 	"security advisory": 2, "patch tuesday": 2, "identifiants volés": 2,
 	"cheval de troie": 2, "faille de sécurité": 2, faille: 2, flaw: 2,
@@ -219,22 +219,29 @@ const configCache = new WeakMap<RelevanceConfig, PreparedConfig>();
 
 /** Le lexique d'une configuration est compilé une fois pour tous les items. */
 function preparedConfig(config: RelevanceConfig): PreparedConfig {
-	const cached = configCache.get(config);
-	if (cached) return cached;
+	const cacheable = config !== null && typeof config === "object";
+	if (cacheable) {
+		const cached = configCache.get(config);
+		if (cached) return cached;
+	}
 	const keywords: PreparedKeyword[] = [];
 	const seen = new Set<string>();
-	for (const term of config.keywords ?? []) {
-		const prepared = prepareTerm(String(term ?? ""));
+	// Config partielle/malformée : un champ non-tableau (ex. string) ne doit
+	// ni être parcouru caractère par caractère, ni lever sur .map.
+	const rawKeywords = Array.isArray(config?.keywords) ? config.keywords : [];
+	for (const term of rawKeywords) {
+		if (typeof term !== "string") continue;
+		const prepared = prepareTerm(term);
 		if (!prepared.key || seen.has(prepared.key)) continue;
 		seen.add(prepared.key);
 		keywords.push({ term, weight: weightOf(term), prepared });
 	}
-	const exclusions = (config.exclusions ?? []).map((term) => ({
-		term,
-		prepared: prepareTerm(String(term ?? "")),
-	}));
+	const rawExclusions = Array.isArray(config?.exclusions) ? config.exclusions : [];
+	const exclusions = rawExclusions
+		.filter((term): term is string => typeof term === "string")
+		.map((term) => ({ term, prepared: prepareTerm(term) }));
 	const compiled = { keywords, exclusions };
-	configCache.set(config, compiled);
+	if (cacheable) configCache.set(config, compiled);
 	return compiled;
 }
 
@@ -334,6 +341,10 @@ function textOf(item: PertinenceInput): string {
  */
 export function evaluatePertinence(item: PertinenceInput, opts: EvaluateOptions = {}): PertinenceVerdict {
 	const config = opts.config ?? currentRelevanceConfig();
+	// Seuil borné [1, 10] fini, sinon défaut 2 : une config partielle ne doit
+	// jamais rendre tout non pertinent en permanence (NaN/99 toujours < seuil).
+	const rawMinScore: unknown = config?.minScore;
+	const minScore = typeof rawMinScore === "number" && Number.isFinite(rawMinScore) && rawMinScore >= 1 && rawMinScore <= 10 ? rawMinScore : 2;
 	const title = String(item?.title ?? "");
 	const summary = String(item?.summary ?? "");
 	const url = [item?.url, item?.sourceUrl].filter(Boolean).map(String).join(" ");
@@ -360,16 +371,22 @@ export function evaluatePertinence(item: PertinenceInput, opts: EvaluateOptions 
 		ignored.some((host) => host === dom || host.endsWith(`.${dom}`) || dom.endsWith(`.${host}`));
 	const hayText = normalise(textOf(item));
 	let orgMatch: string | null = null;
+	// L'entrée org reste dans `matches` (explication, appelants en consomment
+	// les termes) mais elle est exclue du score de base ci-dessous : le bonus
+	// org (+3) est son seul comptage, sinon le nom d'org vaudrait 3 + 3 = 6.
+	let orgEntry: PertinenceMatch | null = null;
 	for (const org of preparedOrgs(opts.orgs ?? NO_ORGS)) {
 		if (org.nameTerm && containsPrepared(hayText, org.nameTerm)) {
 			orgMatch = org.name;
-			matches.push({ term: org.name, field: "title", weight: 3 });
+			orgEntry = { term: org.name, field: "title", weight: 3 };
+			matches.push(orgEntry);
 			break;
 		}
 		const found = org.domains.find((dom, i) => !isSelfDomain(dom) && org.domainPatterns[i]!.test(hayText));
 		if (found) {
 			orgMatch = found;
-			matches.push({ term: found, field: "title", weight: 2 });
+			orgEntry = { term: found, field: "title", weight: 2 };
+			matches.push(orgEntry);
 			break;
 		}
 	}
@@ -379,10 +396,14 @@ export function evaluatePertinence(item: PertinenceInput, opts: EvaluateOptions 
 	let best = 0;
 	let extra = 0;
 	for (const match of matches) {
+		if (match === orgEntry) continue;
 		if (match.weight > best) best = match.weight;
 		else if (match.weight >= 2) extra += Math.min(1, match.weight - 1);
 	}
 	let score = Math.min(10, best + Math.min(3, extra));
+	// Exclusion jugée sur ce score pré-bonus (voir plus bas) : les bonus de
+	// couverture (org, EPSS, département) ne doivent pas la neutraliser.
+	const preBonusScore = score;
 	let rule: PertinenceRule = null;
 	let reason: PertinenceReason = score > 0 ? "keyword" : "none";
 	if (orgMatch !== null) {
@@ -405,10 +426,12 @@ export function evaluatePertinence(item: PertinenceInput, opts: EvaluateOptions 
 		}
 	}
 
-	// Exclusion : elle ne neutralise qu'un score faible. Un signal fort ou une
-	// organisation nommée reste admissible (ex. « virus » dans « virus informatique »).
+	// Exclusion : elle ne neutralise qu'un score faible, jugé AVANT les bonus
+	// de couverture — sinon org/EPSS la rendaient inopérante (score gonflé ≥ 4).
+	// Sans bonus, pré-bonus = ancien score : un signal fort (≥ 4, ex. « virus »
+	// dans « virus informatique ») reste admissible, inchangé.
 	let exclusion: string | null = null;
-	if (score < 4) {
+	if (preBonusScore < 4) {
 		for (const { term, prepared } of compiled.exclusions) {
 			if (containsPrepared(hayTitle, prepared) || containsPrepared(haySummary, prepared)) {
 				exclusion = term;
@@ -419,15 +442,15 @@ export function evaluatePertinence(item: PertinenceInput, opts: EvaluateOptions 
 			}
 		}
 	}
-	if (score < config.minScore && reason !== "excluded") {
+	if (score < minScore && reason !== "excluded") {
 		score = 0;
 		reason = "none";
 		rule = null;
 	}
 	return {
 		score,
-		threshold: config.minScore,
-		relevant: score >= config.minScore,
+		threshold: minScore,
+		relevant: score >= minScore,
 		reason,
 		rule,
 		matches,
