@@ -14,14 +14,12 @@ import { scoreEventPertinence } from "../collectors/pertinence.js";
 import { fetchResilient } from "../collectors/http.js";
 import { runGenericSources } from "../collectors/generic.js";
 import { runScheduledDiscovery } from "../discovery/discover.js";
-import { collectors, executerCollecteur, executerPlan, planifierCycle } from "../collectors/index.js";
+import { collectors, constaterEchec, constaterSucces, executerCollecteur, executerPlan, planifierCycle } from "../collectors/index.js";
 import { consignerLot, type JournalEntry } from "../journal/index.js";
 import { porteeRegionale } from "../match/territorial.js";
-import { ingestQuery } from "../db.js";
-import {
-	SQL_INGERER_EVENEMENT_COLLECTEUR as SQL_INGERER_EVENEMENT,
-	type ResultatIngestionCollecteur as ResultatIngestion,
-} from "./ingestion-collecteur.js";
+import { ingestQuery, withIngestTransaction } from "../db.js";
+import { ecrireEvenementCollecteur } from "./ingestion-collecteur.js";
+import { closeRun, openRun } from "./runs.js";
 import {
 	enregistrerCycleCollecte,
 	type AlerteSupervision,
@@ -98,8 +96,19 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 		let itemsIn = 0;
 		let itemsNew = 0;
 		let langueSkipped = 0;
+		// Un throw de c.run() est déjà compté par executerCollecteur
+		// (constaterEchec interne) : seul un throw post-run — ingestion,
+		// journal, curseur — doit être compté ici, une seule fois.
+		let collecteReussie = false;
+		// Run ouvert après le retour réseau du collecteur (aucune connexion
+		// tenue pendant le réseau) : les événements le citent dans
+		// `evidence.run_id` (migration 206), comme dans server.ts.
+		let runId: number | null = null;
 		try {
 			const result = await executerCollecteur(c, contexteCollecteur(cursor, log));
+			collecteReussie = true;
+			runId = await openRun(c.id);
+			const idRun = runId;
 			itemsIn = result.events.length;
 			// Le contrat vérifie pour de vrai les événements renvoyés par les
 			// collecteurs et compte ses écarts.
@@ -139,15 +148,17 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
-				const r = await ingestQuery<ResultatIngestion>(SQL_INGERER_EVENEMENT,
-					[event.dedupKey, event.family, event.assertionType, event.title, event.summary ?? null,
-					 event.observedAt ?? null, event.observedAt ?? new Date().toISOString(), event.severity,
-					 event.confidence ?? null, event.sourceId, event.sourceUrl ?? null,
-					 JSON.stringify(event.evidence ?? {}), event.geoType, event.lat ?? null, event.lon ?? null,
-					 portee.regional, portee.motif, langue.language, pertinence.score, pertinence.rule],
-				);
-				const champs = r.rows[0]?.champs ?? [];
-				if (r.rows[0]?.inserted_id != null) {
+				const r = await ecrireEvenementCollecteur(event, {
+					runId: idRun,
+					langue: langue.language,
+					regional: portee.regional,
+					regionalMotif: portee.motif,
+					pertinenceScore: pertinence.score,
+					pertinenceRule: pertinence.rule,
+					sourceUrlParDefaut: `urn:source:${c.id}`,
+				});
+				const champs = r.champs ?? [];
+				if (r.inserted_id != null) {
 					itemsNew++;
 					faits.push({
 						kind: "event.admitted",
@@ -174,16 +185,31 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					log(`[journal] ${c.id} : ${lot.consignes} fait(s) consigné(s), ${lot.lacunes} lacune(s), ${lot.erreurs.length} échec(s)`);
 				}
 			}
-			await ingestQuery("UPDATE source SET cursor=$1, last_ok_at=now(), pret_a_collecter=true WHERE id=$2", [JSON.stringify(result.cursor ?? cursor), c.id]);
-			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new) VALUES ($1, $2, 'ok', $3, $4)", [c.id, new Date().toISOString(), itemsIn, itemsNew]);
+			await withIngestTransaction(async (client) => {
+				await client.query("UPDATE source SET cursor=$1, last_ok_at=now(), pret_a_collecter=true WHERE id=$2", [JSON.stringify(result.cursor ?? cursor), c.id]);
+				await closeRun(idRun, { itemsIn, itemsNew });
+			});
+			// Santé constatée seulement maintenant : run, ingestion, journal,
+			// curseur et run « ok » ont tous réussi.
+			await constaterSucces(c.id, log);
 			log(`collecteur ${c.id} : ${itemsIn} élément(s), ${itemsNew} nouveau(x)${langueSkipped > 0 ? `, ${langueSkipped} langue(s) exclue(s)` : ""}`);
 			const contractLine = contract.logLine();
 			if (contractLine) log(`collecteur ${c.id} : contrat — ${contractLine}`);
 		} catch (e: unknown) {
 			const err = messageErreur(e);
 			log(`collecteur ${c.id} en échec : ${err}`);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
-			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch(() => {});
+			if (collecteReussie) {
+				// Échec d'ingestion après un run réussi : compter l'échec
+				// (seuil mort) au lieu de seulement reposer last_error.
+				await constaterEchec(c.id, e, log);
+			} else {
+				await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			}
+			if (runId !== null) {
+				await closeRun(runId, { status: "error", itemsIn, itemsNew, error: err }).catch(() => {});
+			} else {
+				await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch(() => {});
+			}
 		}
 	}, { log });
 

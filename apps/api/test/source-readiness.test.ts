@@ -21,6 +21,7 @@ import {
 import {
   classifierSante,
   doitCollecter,
+  constaterSucces,
   executerCollecteur,
   lireSanteSource,
   planifierCycle,
@@ -185,6 +186,7 @@ test("collecteur sans ligne source : exclu du planning, aucun collector_run", as
 
 test("succès collecteur : un run réussi bascule pret_a_collecter à true", async () => {
   await executerCollecteur(fauxCollecteur(IDS.dedieAttente), contexte());
+  await constaterSucces(IDS.dedieAttente as string, () => {});
   const sante = await query<{ pret_a_collecter: boolean | null; last_ok_at: string | null }>(
     "SELECT pret_a_collecter, last_ok_at FROM source WHERE id=$1", [IDS.dedieAttente],
   );

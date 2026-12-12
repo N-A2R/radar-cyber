@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import type { CollectContext, Collector } from "@radar/shared";
 import { closePools, query } from "../src/db.js";
 import {
-	collectors, delaiBackoffMs, doitCollecter, executerCollecteur, executerPlan,
+	collectors, constaterSucces, delaiBackoffMs, doitCollecter, executerCollecteur, executerPlan,
 	lireSanteSource, planifierCycle, ratisserSourcesJamaisCollectees, sourcesJamaisCollectees,
 } from "../src/collectors/index.js";
 import { getGazetteer, resetGazetteer } from "../src/collectors/org-gazetteer.js";
@@ -99,6 +99,7 @@ test("état de santé : un run réussi efface l'erreur et le compteur", async ()
 	await creerSource(id);
 	await assert.rejects(() => executerCollecteur(fauxCollecteur(id, true), contexte()));
 	await executerCollecteur(fauxCollecteur(id), contexte());
+	await constaterSucces(id, () => {});
 
 	const sante = await lireSanteSource(id);
 	assert.equal(sante?.etat, "saine");

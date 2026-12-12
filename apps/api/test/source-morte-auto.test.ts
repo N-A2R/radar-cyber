@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import Fastify from "fastify";
 import type { CollectContext, Collector } from "@radar/shared";
 import { closePools, query } from "../src/db.js";
-import { executerCollecteur } from "../src/collectors/index.js";
+import { constaterSucces, executerCollecteur } from "../src/collectors/index.js";
 import { hashSessionToken } from "../src/auth.js";
 import sourcesRoute from "../src/routes/sources.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
@@ -134,6 +134,7 @@ test("un run réussi interrompt la série d'échecs", async () => {
   assert.equal((await lireSource(RESET_ID)).echecs_consecutifs, 4);
 
   await executerCollecteur(collecteurSain(RESET_ID), contexte());
+  await constaterSucces(RESET_ID, () => {});
   let etat = await lireSource(RESET_ID);
   assert.equal(etat.echecs_consecutifs, 0, "le run réussi remet le compteur à zéro");
   assert.equal(etat.statut, "active");

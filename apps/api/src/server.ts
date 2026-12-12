@@ -17,9 +17,9 @@ import { runHermesCollector } from "./collectors/hermes.collector.js";
 import { runQuarantineCollector } from "./collectors/quarantine.collector.js";
 import { promoteMatches } from "./quarantine/promote.js";
 import { fetchResilient } from "./collectors/http.js";
-import { collectors, executerCollecteur, executerPlan, planifierCycle } from "./collectors/index.js";
+import { collectors, constaterEchec, constaterSucces, executerCollecteur, executerPlan, planifierCycle } from "./collectors/index.js";
 import { enregistrerCycleCollecte } from "./collecte/supervision.js";
-import { ecrireEvenementCollecteur } from "./collecte/ingestion-collecteur.js";
+import { ecrireEvenementCollecteur, type ResultatIngestionCollecteur } from "./collecte/ingestion-collecteur.js";
 import { startLiveStream } from "./collecte/live.js";
 import { closeRun, openRun } from "./collecte/runs.js";
 import { consignerLot, type JournalEntry } from "./journal/index.js";
@@ -215,9 +215,14 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 		// Le run est ouvert avant l'exécution : les événements écrits par
 		// l'orchestrateur le citent dans `evidence.run_id` (migration 206).
 		let runId: number | null = null;
+		// Un throw de c.run() est déjà compté par executerCollecteur
+		// (constaterEchec interne) : seul un throw post-run — ingestion,
+		// journal, curseur — doit être compté ici, une seule fois.
+		let collecteReussie = false;
 		try {
 			runId = await openRun(c.id);
 			const result = await executerCollecteur(c, makeContext(cursor, (m) => app.log.info(m)));
+			collecteReussie = true;
 			itemsIn = result.events.length;
 			// Le type `NormalizedEvent` n'était qu'une assertion du compilateur :
 			// les collecteurs renvoient ce qu'ils veulent à l'exécution. Le
@@ -239,15 +244,38 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
-				const ecrit = await ecrireEvenementCollecteur(event, {
-					runId,
-					langue: langue.language,
-					regional: portee.regional,
-					regionalMotif: portee.motif,
-					pertinenceScore: pertinence.score,
-					pertinenceRule: pertinence.rule,
-					sourceUrlParDefaut: `urn:source:${c.id}`,
-				});
+				let ecrit: ResultatIngestionCollecteur;
+				try {
+					ecrit = await ecrireEvenementCollecteur(event, {
+						runId,
+						langue: langue.language,
+						regional: portee.regional,
+						regionalMotif: portee.motif,
+						pertinenceScore: pertinence.score,
+						pertinenceRule: pertinence.rule,
+						sourceUrlParDefaut: `urn:source:${c.id}`,
+					});
+				} catch (err: unknown) {
+					// Erreur d'une seule ligne (check/trigger, FK, cast, sérialisation
+					// JSON) : le lot continue, le curseur avance après la boucle et
+					// le rejet reste tracé. Sans code PG reconnu, c'est une panne
+					// d'infrastructure — on la relance au lieu de rejeter N événements.
+					const code = (err as { code?: unknown } | null)?.code;
+					const erreurLigne = err instanceof TypeError
+						|| (typeof code === "string" && ["23514", "23503", "22003", "22001"].includes(code));
+					if (!erreurLigne) throw err;
+					const erreur = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+					app.log.warn(`collecteur ${c.id} : événement rejeté à l'écriture (${event.dedupKey}) — ${erreur}`);
+					faits.push({
+						kind: "event.rejected",
+						subject: event.dedupKey,
+						summary: `${c.id} : événement refusé à l'écriture (${erreur})`,
+						actor: `collecteur:${c.id}`,
+						payload: { dedupKey: event.dedupKey, erreur },
+						validAt: event.observedAt ?? null,
+					});
+					continue;
+				}
 				const champs = ecrit.champs ?? [];
 				if (ecrit.inserted_id !== null) {
 					itemsNew++;
@@ -281,13 +309,22 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 			const newCursor = result.cursor ?? cursor;
 			await ingestQuery("UPDATE source SET cursor=$1, last_ok_at=now() WHERE id=$2", [JSON.stringify(newCursor), c.id]);
 			await closeRun(runId, { itemsIn, itemsNew });
+			// Santé constatée seulement maintenant : run, ingestion, journal,
+			// curseur et run « ok » ont tous réussi.
+			await constaterSucces(c.id, (m) => app.log.info(m));
 			app.log.info(`collecteur ${c.id} : ${itemsIn} élément(s), ${itemsNew} nouveau(x)${langueSkipped > 0 ? `, ${langueSkipped} langue(s) exclue(s)` : ""}`);
 			const contractLine = contract.logLine();
 			if (contractLine) app.log.warn(`collecteur ${c.id} : contrat — ${contractLine}`);
 		} catch (e: unknown) {
 			const err = e instanceof Error ? e.message : String(e);
 			app.log.error(e);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			if (collecteReussie) {
+				// Échec d'ingestion après un run réussi : compter l'échec
+				// (seuil mort) au lieu de seulement reposer last_error.
+				await constaterEchec(c.id, e, (m) => app.log.info(m));
+			} else {
+				await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			}
 			if (runId !== null) {
 				await closeRun(runId, { status: "error", itemsIn, itemsNew, error: err }).catch(() => {});
 			} else {

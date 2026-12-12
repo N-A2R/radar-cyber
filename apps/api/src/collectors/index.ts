@@ -339,7 +339,9 @@ type ResultatCollecte = { events: NormalizedEvent[]; cursor?: Record<string, unk
 export async function executerCollecteur(c: Collector, ctx: CollectContext): Promise<ResultatCollecte> {
 	try {
 		const resultat = await c.run(ctx);
-		await constaterSucces(c.id, ctx.log);
+		// Le succès n'est pas constaté ici : les événements ne sont pas encore
+		// admis/insérés par l'appelant. C'est lui qui appelle constaterSucces
+		// après ingestion réussie — sinon un échec DB laissait la source « saine ».
 		return resultat;
 	} catch (e) {
 		await constaterEchec(c.id, e, ctx.log);
@@ -355,7 +357,7 @@ async function tracer(client: {
 	if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
 }
 
-async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
+export async function constaterSucces(sourceId: string, log: (msg: string) => void): Promise<void> {
 	try {
 		const { rows: avant } = await query<{ echecs: number }>(
 			"SELECT echecs_consecutifs AS echecs FROM source WHERE id = $1", [sourceId],
@@ -383,7 +385,7 @@ async function constaterSucces(sourceId: string, log: (msg: string) => void): Pr
 	}
 }
 
-async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
+export async function constaterEchec(sourceId: string, erreur: unknown, log: (msg: string) => void): Promise<void> {
 	const message = erreur instanceof Error ? erreur.message : String(erreur);
 	try {
 		const constat = await withTransaction(async (client) => {
