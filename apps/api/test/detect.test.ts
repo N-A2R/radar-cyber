@@ -537,3 +537,34 @@ test("seuil : sous 65, aucune alerte n'est créée mais l'événement reste cons
     await cleanup(ids);
   }
 });
+test("passe : evaluateEvent/evaluateIndicator utilisent la config préchargée (ctx), sans rechargement par événement", async () => {
+  const ids = newIds();
+  const ruleId = `test-preload-${TAG}`;
+  const indRuleId = `test-preload-ind-${TAG}`;
+  ids.rules.push(ruleId, indRuleId);
+  try {
+    await insertRule(ruleId, { family: "testpreload" });
+    await insertRule(indRuleId, { indicator_type: "ip" });
+    const org = await insertOrg(`Org preload ${TAG}`, "collectivite", "33");
+    ids.orgs.push(org);
+    // Même profil que le test « seuil haut » : score >= 65, l'alerte part si la règle matche.
+    const ev = await insertEvent({ family: "testpreload", assertionType: "third_party_claim", title: "Config préchargée", confidence: "A2", orgId: org });
+    ids.events.push(ev);
+    const ip = await insertIndicator("ip", `${TAG}-preload-ip`, "A1");
+    ids.indicators.push(ip);
+
+    // Les règles disparaissent de la base : un rechargement (force) par événement
+    // les perdrait ; seule la config préchargée de la passe les conserve.
+    await query("UPDATE detection_rule SET enabled=false WHERE id = ANY($1::text[])", [[ruleId, indRuleId]]);
+    await loadRules(true);
+
+    const eventRule = { id: ruleId, name: ruleId, description: null, severity: 4, enabled: true, match: { family: "testpreload" }, action: "alert" };
+    const indicatorRule = { id: indRuleId, name: indRuleId, description: null, severity: 4, enabled: true, match: { indicator_type: "ip" }, action: "alert" };
+    assert.equal(await evaluateEvent(ev, { rules: [eventRule], ruleThresholds: new Map() }), 1, "la règle préchargée de la passe doit créer l'alerte");
+    assert.equal(await evaluateIndicator(ip, [indicatorRule]), 1, "la règle indicateur préchargée doit créer l'alerte");
+    assert.equal(await countAlerts("rule_id=$1 AND event_id=$2", [ruleId, ev]), 1);
+    assert.equal(await countAlerts("rule_id=$1 AND indicator_id=$2", [indRuleId, ip]), 1);
+  } finally {
+    await cleanup(ids);
+  }
+});
