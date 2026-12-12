@@ -17,8 +17,8 @@ const SECURITY: Record<Security, Doc[]> = {
   "write-key": [{ SessionBearer: [] }, { ApiKeyAuth: [] }],
 };
 
-function jsonSchema(schema: z.ZodType): Doc {
-  return z.toJSONSchema(schema, { target: "openapi-3.1", io: "output" }) as Doc;
+function jsonSchema(schema: z.ZodType, io: "input" | "output" = "output"): Doc {
+  return z.toJSONSchema(schema, { target: "openapi-3.1", io }) as Doc;
 }
 
 function parameters(
@@ -27,7 +27,8 @@ function parameters(
   examples: Record<string, string | number>,
 ): Doc[] {
   if (!schema) return [];
-  const converted = jsonSchema(schema);
+  // Entrées : io "input" — un champ avec .default() n'est pas requis côté client.
+  const converted = jsonSchema(schema, "input");
   const required: string[] = converted.required ?? [];
   return Object.entries(converted.properties ?? {}).map(([name, s]) => ({
     name,
@@ -69,7 +70,7 @@ function operationDoc(op: Operation, example: OperationExample): Doc {
   if (op.body) {
     doc.requestBody = {
       required: true,
-      content: { "application/json": { schema: jsonSchema(op.body), example: example.body } },
+      content: { "application/json": { schema: jsonSchema(op.body, "input"), example: example.body } },
     };
   }
   return doc;
@@ -98,8 +99,11 @@ export function buildOpenApi(): Doc {
       SessionBearer: { type: "http", scheme: "bearer", description: "Jeton obtenu via POST /auth/login." },
     },
   };
-  for (const [name, schema] of Object.entries({ ...SCHEMAS, ...INPUT_SCHEMAS })) {
+  for (const [name, schema] of Object.entries(SCHEMAS)) {
     components.schemas[name] = jsonSchema(schema);
+  }
+  for (const [name, schema] of Object.entries(INPUT_SCHEMAS)) {
+    components.schemas[name] = jsonSchema(schema, "input");
   }
   return {
     openapi: "3.1.0",

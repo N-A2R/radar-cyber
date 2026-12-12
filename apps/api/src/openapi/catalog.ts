@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import {
-  JournalQuery, QueueQuery, DecisionBody, RefuserSansIndiceBody, MorteBody, CreateKeyBody,
+  JournalQuery, QueueQuery, DecisionBody, RefuserSansIndiceBody, MorteBody, CreateKeyBody, KeyIdParams,
   type SchemaName,
 } from "./schemas.js";
 import { createOrgFromHintSchema } from "../quarantine/from-hint.js";
@@ -173,5 +173,5 @@ export const OPERATIONS: Operation[] = [
 
   { method: "post", path: "/keys", operationId: "createApiKey", summary: "Créer une clé d'API avec quota", tag: "Clés d'API", response: "KeyCreated", security: "session", status: 201, body: CreateKeyBody },
   { method: "get", path: "/keys", operationId: "listApiKeys", summary: "Lister ses clés d'API", tag: "Clés d'API", response: "KeyList", security: "session" },
-  { method: "delete", path: "/keys/:id", operationId: "revokeApiKey", summary: "Révoquer une clé d'API", tag: "Clés d'API", response: "Ok", security: "session", params: IdParam },
+  { method: "delete", path: "/keys/:id", operationId: "revokeApiKey", summary: "Révoquer une clé d'API", tag: "Clés d'API", response: "Ok", security: "session", params: KeyIdParams },
 ];
