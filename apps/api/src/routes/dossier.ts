@@ -29,7 +29,11 @@ export default async function (app: FastifyInstance) {
 				   AND s.enabled IS NOT DISTINCT FROM true`,
 			);
 			sourcesMuettes = r.rows[0]?.n ?? 0;
-		} catch {}
+		} catch {
+			// Requête sources muettes en échec (DB indisponible, table absente) :
+			// repli explicite 0, comme get() ci-dessus — le dossier reste servi.
+			sourcesMuettes = 0;
+		}
 		const evenements = await get("SELECT count(*)::int AS n FROM event");
 		const evenements30j = await get("SELECT count(*)::int AS n FROM event WHERE created_at >= now() - interval '30 days'");
 		const indicateurs = await get("SELECT count(*)::int AS n FROM indicator");
@@ -46,7 +50,12 @@ export default async function (app: FastifyInstance) {
 			);
 			migrations = r.rows[0]?.n ?? 0;
 			derniereMigration = r.rows[0]?.derniere ?? null;
-		} catch {}
+		} catch {
+			// Requête schema_migrations en échec (table absente, DB indisponible) :
+			// repli explicite 0/null, comme get() ci-dessus — le dossier reste servi.
+			migrations = 0;
+			derniereMigration = null;
+		}
 		const domainesConnus = await get("SELECT count(*)::int AS n FROM org WHERE domain IS NOT NULL");
 		const etat: EtatSysteme = {
 			organisations,
