@@ -462,7 +462,10 @@ export const collector: Collector = {
 		// des fetchs) vérifiée entre chaque fetch : à échéance, le lot s'arrête
 		// proprement avec les événements déjà obtenus.
 		const deadline = ctx.now().getTime() + 20_000;
-		const triees = [...entrees].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+		// Tri par date décroissante, UUID en départage : des dates égales ou
+		// illisibles gardent un ordre stable d'un cycle à l'autre.
+		const triees = [...entrees].sort((a, b) =>
+			a.date < b.date ? 1 : a.date > b.date ? -1 : a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0);
 		for (const entree of triees.slice(0, MAX_EVENTS)) {
 			if (ctx.now().getTime() >= deadline) break;
 			try {
