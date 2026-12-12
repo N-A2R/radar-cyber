@@ -9,6 +9,9 @@
  * (aucune tranche établissement, tranche UL 12 → 20) ; C n'a que des tranches
  * NN et reste NULL. A est présente en UL (12) mais doit garder 50 (repli sans
  * écrasement de la tranche établissement).
+ *
+ * Un second test couvre `--ul` seul (aucun stock établissement) : les SIREN
+ * traités sont bornés aux candidats lus en base, jamais à tout le stock.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -27,6 +30,7 @@ const SIREN_C = sirenUnique(`${TAG}:c`);
 const SIREN_D = sirenUnique(`${TAG}:d`);
 const SIREN_NON_SIEGE = sirenUnique(`${TAG}:non-siege`);
 const SIREN_RESTREINT = sirenUnique(`${TAG}:restreint`);
+const SIREN_E = sirenUnique(`${TAG}:e`);
 
 const DIR = mkdtempSync(join(tmpdir(), "backfill-effectif-"));
 
@@ -59,6 +63,12 @@ const UL_ZIP = zipCsv(
 	].join("\n") + "\n",
 );
 
+/** Stock UL réduit au seul SIREN E, pour le mode sans établissements. */
+const UL_ZIP_E = zipCsv(
+	"StockUniteLegaleE.csv",
+	["siren,trancheeffectifsunitelegale", `${SIREN_E},12`].join("\n") + "\n",
+);
+
 /** effectif_min lu en base pour un siren de test. */
 async function effectif(siren: string): Promise<number | null> {
 	const res = await query<{ effectif_min: number | null }>(
@@ -87,7 +97,9 @@ test("backfill effectif_min : dry-run, apply filtré IS NULL, idempotence", asyn
 	const dry = await backfillEffectif({ etabZip: ETAB_ZIP, ulZip: UL_ZIP });
 	assert.equal(dry.dryRun, true);
 	assert.equal(dry.maj, 0);
-	assert.equal(dry.sirensAvecTranche, 3, "A (50), B (200), D (20) ; C en NN est ignorée");
+	// Candidats = lignes de org à effectif_min NULL : A, C, D (B est déjà à 42).
+	assert.equal(dry.candidats, 3);
+	assert.equal(dry.sirensAvecTranche, 2, "A (50) et D (20) ; B hors candidats, C en NN ignorée");
 	assert.equal(await effectif(SIREN_A), null);
 	assert.equal(await effectif(SIREN_D), null);
 
@@ -109,6 +121,19 @@ test("backfill effectif_min : dry-run, apply filtré IS NULL, idempotence", asyn
 	const rejeu = await backfillEffectif({ etabZip: ETAB_ZIP, ulZip: UL_ZIP, apply: true });
 	assert.equal(rejeu.maj, 0);
 	assert.equal(await effectif(SIREN_A), 50);
+});
+
+test("ul seul : stock unité légale sans établissements, passe bornée aux candidats de la base", async () => {
+	await insererOrg("E", SIREN_E, null);
+	const r = await backfillEffectif({ ulZip: UL_ZIP_E, apply: true });
+	assert.equal(r.dryRun, false);
+	assert.equal(r.lignesEtab, 0, "aucun stock établissement fourni");
+	assert.ok(r.candidats >= 1, "les candidats viennent de la base, pas du stock");
+	assert.equal(r.maj, 1);
+	assert.equal(await effectif(SIREN_E), 20, "tranche UL 12 → 20");
+
+	// Aucun stock : refus explicite plutôt qu'une passe silencieuse à vide.
+	await assert.rejects(() => backfillEffectif({}), /au moins un stock/);
 });
 
 after(async () => {

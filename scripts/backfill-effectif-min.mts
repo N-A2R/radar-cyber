@@ -15,6 +15,12 @@
  * Jamais d'INSERT, jamais d'écrasement d'une valeur déjà renseignée : la
  * clause `IS NULL` rend l'exécution idempotente et rejouable sans risque.
  *
+ * L'ensemble des SIREN à traiter est lu une fois dans `org`
+ * (`effectif_min IS NULL`) : la mémoire est bornée par le référentiel, pas par
+ * les dizaines de millions de lignes des stocks nationaux. Au moins un stock
+ * suffit : `--ul` seul utilise la tranche de l'unité légale, sans passer par
+ * les établissements.
+ *
  * Sources (lecture en streaming via `unzip -p`, rien n'est extrait sur disque) :
  *   1. `StockEtablissement` — sièges diffusibles (`etablissementSiege=true`,
  *      `statutDiffusionEtablissement=O`), tranche `trancheeffectifsetablissement` ;
@@ -37,8 +43,10 @@ import { closePools, query } from "../apps/api/src/db.js";
 import { TRANCHE_EFFECTIF_MIN, lireCsv } from "./sirene-commun.mts";
 
 export type BackfillOptions = {
-	etabZip: string;
-	ulZip: string;
+	/** StockEtablissement (tranche du siège). Facultatif si `ulZip` est fourni. */
+	etabZip?: string;
+	/** StockUniteLegale (tranche de l'unité légale, repli). Facultatif si `etabZip` est fourni. */
+	ulZip?: string;
 	/** Sans `--apply` : dry-run, aucune écriture. */
 	apply?: boolean;
 	/** Départements (préfixes du code postal établissement), ex. ["16", "17"]. */
@@ -60,6 +68,8 @@ export type BackfillIo = {
 export type BackfillResult = {
 	lignesEtab: number;
 	lignesUl: number;
+	/** SIREN candidats lus en base (`effectif_min IS NULL`) avant les passes CSV. */
+	candidats: number;
 	sirensAvecTranche: number;
 	/** Organisations mises à jour (somme des rowCount ; 0 en dry-run). */
 	maj: number;
@@ -100,29 +110,50 @@ export async function backfillEffectif(
 	const executer = io.queryFn ?? query;
 	const apply = options.apply ?? false;
 	const depts = options.depts?.filter((d) => d.length > 0) ?? [];
+	if (!options.etabZip && !options.ulZip) throw new Error("au moins un stock est requis : --etab et/ou --ul");
 	const sirenVersEffectif = new Map<string, number>();
+
+	// Candidats lus une fois en base, page par page : la mémoire reste bornée
+	// par le référentiel (≈ 1,3 M de SIREN), jamais par les stocks nationaux.
+	const candidats = new Set<string>();
+	let dernierId = 0;
+	for (;;) {
+		const page = await executer(
+			`SELECT id, siren FROM org
+			  WHERE effectif_min IS NULL AND siren IS NOT NULL AND id > $1
+			  ORDER BY id LIMIT $2`,
+			[dernierId, PAQUET],
+		);
+		if (page.rows.length === 0) break;
+		for (const r of page.rows) candidats.add(String(r.siren));
+		dernierId = Number(page.rows[page.rows.length - 1]!.id);
+	}
 
 	// Passage 1 — établissements : sièges diffusibles, première tranche gagne.
 	let lignesEtab = 0;
-	await lire(options.etabZip, COLONNES_ETAB, (e) => {
-		lignesEtab++;
-		const siege = e.etablissementsiege.toLowerCase();
-		if (siege !== "true" && siege !== "oui") return;
-		if (e.statutdiffusionetablissement.toUpperCase() !== "O") return;
-		if (depts.length > 0 && !depts.some((d) => e.codepostaletablissement.startsWith(d))) return;
-		if (!e.siren || sirenVersEffectif.has(e.siren)) return;
-		const effectif = effectifDe(e.trancheeffectifsetablissement);
-		if (effectif !== undefined) sirenVersEffectif.set(e.siren, effectif);
-	});
+	if (options.etabZip) {
+		await lire(options.etabZip, COLONNES_ETAB, (e) => {
+			lignesEtab++;
+			const siege = e.etablissementsiege.toLowerCase();
+			if (siege !== "true" && siege !== "oui") return;
+			if (e.statutdiffusionetablissement.toUpperCase() !== "O") return;
+			if (depts.length > 0 && !depts.some((d) => e.codepostaletablissement.startsWith(d))) return;
+			if (!e.siren || !candidats.has(e.siren) || sirenVersEffectif.has(e.siren)) return;
+			const effectif = effectifDe(e.trancheeffectifsetablissement);
+			if (effectif !== undefined) sirenVersEffectif.set(e.siren, effectif);
+		});
+	}
 
 	// Passage 2 — unités légales : repli seulement, jamais d'écrasement.
 	let lignesUl = 0;
-	await lire(options.ulZip, COLONNES_UL, (e) => {
-		lignesUl++;
-		if (!e.siren || sirenVersEffectif.has(e.siren)) return;
-		const effectif = effectifDe(e.trancheeffectifsunitelegale);
-		if (effectif !== undefined) sirenVersEffectif.set(e.siren, effectif);
-	});
+	if (options.ulZip) {
+		await lire(options.ulZip, COLONNES_UL, (e) => {
+			lignesUl++;
+			if (!e.siren || !candidats.has(e.siren) || sirenVersEffectif.has(e.siren)) return;
+			const effectif = effectifDe(e.trancheeffectifsunitelegale);
+			if (effectif !== undefined) sirenVersEffectif.set(e.siren, effectif);
+		});
+	}
 
 	// --limite borne le lot traité (les deux passages restent complets).
 	const lot = [...sirenVersEffectif.entries()].slice(
@@ -173,6 +204,7 @@ export async function backfillEffectif(
 	const resultat: BackfillResult = {
 		lignesEtab,
 		lignesUl,
+		candidats: candidats.size,
 		sirensAvecTranche: total,
 		maj,
 		absents,
@@ -184,6 +216,7 @@ export async function backfillEffectif(
 		`backfill effectif_min${apply ? "" : " (DRY-RUN, aucune écriture)"} : ` +
 			`${lignesEtab.toLocaleString("fr-FR")} lignes établissement, ` +
 			`${lignesUl.toLocaleString("fr-FR")} lignes unité légale, ` +
+			`${candidats.size.toLocaleString("fr-FR")} candidats en base, ` +
 			`${total.toLocaleString("fr-FR")} sirens avec tranche, ` +
 			`${maj.toLocaleString("fr-FR")} organisations mises à jour, ` +
 			`${absents.toLocaleString("fr-FR")} sirens absents de org, ` +
@@ -203,11 +236,11 @@ async function main(): Promise<void> {
 	const opt = (nom: string): string | null =>
 		args.find((a) => a.startsWith(`--${nom}=`))?.split("=").slice(1).join("=") ?? null;
 
-	const etabZip = opt("etab");
-	const ulZip = opt("ul");
-	if (!etabZip || !ulZip) {
+	const etabZip = opt("etab") ?? undefined;
+	const ulZip = opt("ul") ?? undefined;
+	if (!etabZip && !ulZip) {
 		console.error(
-			"usage: --etab=<StockEtablissement.zip> --ul=<StockUniteLegale.zip> [--apply] [--dept=16,17] [--limite=N]",
+			"usage: --etab=<StockEtablissement.zip> et/ou --ul=<StockUniteLegale.zip> [--apply] [--dept=16,17] [--limite=N]",
 		);
 		process.exitCode = 1;
 		return;
