@@ -112,24 +112,35 @@ export function decisionApiKey(): string | null {
 export async function askDecision(state: unknown, questions: unknown): Promise<unknown | null> {
 	const keys = decisionApiKeys();
 	if (keys.length === 0) return null;
+	// Snapshot : preferred peut bouger pendant les appels concurrents.
+	const start = preferred;
 
 	for (let attempt = 0; attempt < keys.length; attempt++) {
-		const index = (preferred + attempt) % keys.length;
+		const index = (start + attempt) % keys.length;
 		const key = keys[index]!;
 		if ((cooldownUntil.get(key) ?? 0) > now()) continue;
 
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+		// Un transport ignorant le signal ne doit pas pendre au-delà du délai.
+		const { promise: deadline, reject: rejectDeadline } = Promise.withResolvers<never>();
+		const deadlineTimer = setTimeout(() => {
+			controller.abort();
+			rejectDeadline(new Error("decision transport timeout"));
+		}, TIMEOUT_MS);
 		try {
-			const res = await transport(ENDPOINT, {
-				method: "POST",
-				signal: controller.signal,
-				headers: {
-					Authorization: `Bearer ${key}`,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ model: MODEL, state, questions }),
-			});
+			const res = await Promise.race([
+				transport(ENDPOINT, {
+					method: "POST",
+					signal: controller.signal,
+					headers: {
+						Authorization: `Bearer ${key}`,
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({ model: MODEL, state, questions }),
+				}),
+				deadline,
+			]);
 			if (!res.ok) {
 				cooldownUntil.set(key, now() + cooldownMs);
 				continue;
@@ -142,6 +153,7 @@ export async function askDecision(state: unknown, questions: unknown): Promise<u
 			cooldownUntil.set(key, now() + cooldownMs);
 		} finally {
 			clearTimeout(timer);
+			clearTimeout(deadlineTimer);
 		}
 	}
 	return null;
