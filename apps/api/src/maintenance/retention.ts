@@ -141,18 +141,24 @@ async function purgerBrutParRegistre(
   return { rows: total, sources: purgedSources };
 }
 
+/** Entier borné [1..3650] ; NaN/non-fini/non-entier/hors borne -> défaut (jamais 0/négatif, qui purgerait tout). */
+export function boundedRetentionDays(value: unknown, defaut: number): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && Number.isInteger(n) && n >= 1 && n <= 3650 ? n : defaut;
+}
+
 export async function runRetention(
   log: (msg: string) => void,
   opts?: { days?: number; indicatorDays?: number; rawDays?: number; dryRun?: boolean; tables?: Table[] },
 ): Promise<RetentionResult> {
   // Durées distinctes : un événement perd sa valeur vite, un indicateur
   // technique reste utile un an. Décision utilisateur du 10 novembre.
-  const days = opts?.days ?? Number(process.env.RADAR_RETENTION_DAYS ?? 90);
-  const indicatorDays = opts?.indicatorDays ?? Number(process.env.RADAR_RETENTION_INDICATOR_DAYS ?? 365);
+  const days = boundedRetentionDays(opts?.days ?? process.env.RADAR_RETENTION_DAYS, 90);
+  const indicatorDays = boundedRetentionDays(opts?.indicatorDays ?? process.env.RADAR_RETENTION_INDICATOR_DAYS, 365);
   // Durée déclarée d'office pour une source de brut encore absente du registre.
-  const rawDays = opts?.rawDays ?? Number(process.env.RADAR_RETENTION_RAW_DAYS ?? 90);
+  const rawDays = boundedRetentionDays(opts?.rawDays ?? process.env.RADAR_RETENTION_RAW_DAYS, 90);
   const dryRun = opts?.dryRun ?? false;
-  const auditDays = Number(process.env.RADAR_AUDIT_RETENTION_DAYS ?? 90);
+  const auditDays = boundedRetentionDays(process.env.RADAR_AUDIT_RETENTION_DAYS, 90);
   const tables = opts?.tables ?? ["event", "indicator", "collector_run", "collecte_cycle", "quarantine_raw"];
 
   const result: RetentionResult = {
