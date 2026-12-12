@@ -52,7 +52,7 @@ function iso(value: Date | string | null): string | null {
 }
 
 /** Âge en jours depuis la première affirmation, ou null si non datée. */
-export function ageEnJours(firstSeenAt: Date | string | null, now: Date = new Date()): number | null {
+function ageEnJours(firstSeenAt: Date | string | null, now: Date = new Date()): number | null {
   const time = instant(firstSeenAt);
   if (time === null) return null;
   return Math.floor((now.getTime() - time) / 86_400_000);

@@ -81,7 +81,7 @@ const FEATURE_NAMES = [
 	"burst",
 ] as const;
 
-export function featureNames(): readonly string[] {
+function featureNames(): readonly string[] {
 	return FEATURE_NAMES;
 }
 

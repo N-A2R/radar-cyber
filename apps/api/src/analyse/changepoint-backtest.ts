@@ -88,7 +88,7 @@ export const CHANGEPOINT_MAX_DELAY_DAYS = 7;
 /** A detection this long after an annotation is still the same regime. */
 export const CHANGEPOINT_ASSOCIATION_DAYS = 21;
 
-export function seriesOf(fixture: ChangepointFixture, family: string): SeriesPoint[] {
+function seriesOf(fixture: ChangepointFixture, family: string): SeriesPoint[] {
 	const data = fixture.families[family];
 	if (!data) return [];
 	return data.counts.map((count, offset) => ({ day: addDays(fixture.start, offset), count }));

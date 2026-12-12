@@ -77,7 +77,7 @@ export function verifierJeuOutils(jeu: JeuOutils): void {
 }
 
 /** Classement d'un critère, valeurs nulles exclues (non mesurables). */
-export function classement(jeu: JeuOutils, critere: CritereMesure): string[] {
+function classement(jeu: JeuOutils, critere: CritereMesure): string[] {
 	return jeu.outils
 		.filter((outil) => outil[critere.cle] !== null)
 		.slice()

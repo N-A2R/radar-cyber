@@ -64,7 +64,7 @@ export function probabilityFromScore(score: number): number {
 	return clamp(score / 100);
 }
 
-export function brierFromProbabilities(samples: readonly ProbabilitySample[]): number {
+function brierFromProbabilities(samples: readonly ProbabilitySample[]): number {
 	if (samples.length === 0) return 0;
 	let total = 0;
 	for (const sample of samples) {

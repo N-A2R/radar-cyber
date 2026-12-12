@@ -35,14 +35,14 @@ export type OsmSiretCandidate = {
 };
 
 /** SIREN from its own tag, or from the first nine digits of a SIRET. */
-export function sirenFromTags(tags: OsmSiretFeature["properties"]): string | null {
+function sirenFromTags(tags: OsmSiretFeature["properties"]): string | null {
 	const raw = tags["ref:FR:SIREN"] ?? String(tags["ref:FR:SIRET"] ?? "").slice(0, 9);
 	const digits = String(raw).replace(/\D/g, "");
 	return /^\d{9}$/.test(digits) ? digits : null;
 }
 
 /** Own website tag only; social profiles and directory pages are not service evidence. */
-export function websiteFromTags(tags: OsmSiretFeature["properties"]): string | null {
+function websiteFromTags(tags: OsmSiretFeature["properties"]): string | null {
 	const value = tags.website ?? tags["contact:website"];
 	return typeof value === "string" && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
 

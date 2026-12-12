@@ -80,7 +80,7 @@ export function parseDay(day: string): number {
 	return value;
 }
 
-export function formatDay(instant: number): string {
+function formatDay(instant: number): string {
 	return new Date(instant).toISOString().slice(0, 10);
 }
 
