@@ -103,5 +103,7 @@ export function formatAttackEvent(attack: LiveAttack): string {
     sourceId: attack.sourceId,
     dept: attack.dept,
   };
-  return `event: attack\ndata: ${JSON.stringify(payload)}\n\n`;
+  const idLine =
+    /^\d+$/.test(attack.id) && Number.isSafeInteger(Number(attack.id)) ? `id: ${attack.id}\n` : "";
+  return `${idLine}event: attack\ndata: ${JSON.stringify(payload)}\n\n`;
 }
