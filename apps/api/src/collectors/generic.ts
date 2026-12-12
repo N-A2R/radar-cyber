@@ -880,7 +880,13 @@ async function ingestNarrative(
   // écrits en une requête : le journal ne doit pas doubler le coût de collecte.
   const faits: JournalEntry[] = [];
 
-  for (const item of items) {
+  // Plafond aligné sur les autres parseurs bornés (parsers/formats.ts) :
+  // sans lui, un flux massivement gonflé impose un INSERT séquentiel par item.
+  const MAX_ITEMS = 5000;
+  if (items.length > MAX_ITEMS) {
+    runLog?.(`[collect] ${source.id} : ${items.length} item(s) reçu(s), tronqués à ${MAX_ITEMS} (-${items.length - MAX_ITEMS})`);
+  }
+  for (const item of items.slice(0, MAX_ITEMS)) {
     const title = decodeEntities(explicitOr(item, parser.titleField, TITLE_FIELDS)).slice(0, 400);
     const summary = decodeEntities(explicitOr(item, parser.summaryField, SUMMARY_FIELDS)).slice(0, 2000);
     if (!title) continue;
