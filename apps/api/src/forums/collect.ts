@@ -55,6 +55,14 @@ function textOf(value: unknown): string {
 
 function hrefOf(value: unknown): string {
   if (typeof value === "string") return clean(value);
+  // Atom: plusieurs <link>, dont l'alternate qui porte l'URL lisible.
+  if (Array.isArray(value)) {
+    const noeuds = value.filter((e): e is Record<string, unknown> => e !== null && typeof e === "object");
+    const choisi = noeuds.find((n) => n["@_rel"] === "alternate" && n["@_href"])
+      ?? noeuds.find((n) => !n["@_rel"] && n["@_href"])
+      ?? noeuds.find((n) => n["@_href"]);
+    return choisi ? clean(choisi["@_href"]) : "";
+  }
   if (value && typeof value === "object") {
     const node = value as Record<string, unknown>;
     return clean(node["@_href"] ?? node["#text"] ?? "");
@@ -92,7 +100,7 @@ export function parseForumFeed(source: ForumSource, body: string): ForumMessage[
     return {
       // guid avec attributs (isPermaLink=false) parse en objet : textOf en
       // extrait le texte, sinon tous les items partagent "[object Object]".
-      id: textOf(item.guid) || link || `${source.id}:${index}`,
+      id: textOf(item.guid) || textOf(item.id) || link || `${source.id}:${index}`,
       sourceId: source.id,
       title,
       summary: textOf(item.description ?? item.summary ?? item.content),
@@ -210,7 +218,14 @@ export async function persistForumMessages(collection: ForumCollection): Promise
         error: error instanceof Error ? error.message : String(error),
       };
     }
-    await closeRun(runId, outcome).catch(() => {});
+    // La clôture doit rester possible : un run coincé « running » fausse la
+    // file de revue. On la tente toujours, mais on consigne l'échec.
+    await closeRun(runId, outcome).catch((error) => {
+      console.warn(JSON.stringify({
+        forums: "close_run_failed", runId,
+        error: String((error as Error)?.message ?? error).slice(0, 200),
+      }));
+    });
   }
   return inserted;
 }
