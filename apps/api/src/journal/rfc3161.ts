@@ -459,7 +459,9 @@ export function fournisseurRfc3161(options: {
 		});
 		const alea = options.alea ?? Math.random;
 		let dernierErreur: unknown;
+		let tentativesEffectuees = 0;
 		for (let tentative = 1; tentative <= tentatives; tentative += 1) {
+			tentativesEffectuees = tentative;
 			try {
 				const nonce = BigInt(`0x${randomBytes(16).toString("hex")}`);
 				const reponse = await (options.fetchImpl ?? globalThis.fetch)(url, {
@@ -499,6 +501,6 @@ export function fournisseurRfc3161(options: {
 		const motif = dernierErreur instanceof Error
 			? dernierErreur.message
 			: dernierErreur === undefined ? "aucune tentative exécutée" : String(dernierErreur);
-		throw new Error(`TSA ${url} : échec après ${tentatives} tentatives — ${motif}`, { cause: dernierErreur });
+		throw new Error(`TSA ${url} : échec après ${tentativesEffectuees} tentative${tentativesEffectuees > 1 ? "s" : ""} — ${motif}`, { cause: dernierErreur });
 	};
 }
