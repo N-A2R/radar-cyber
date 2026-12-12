@@ -5,6 +5,7 @@ import {
 	type RiskPopulation,
 	type RiskSample,
 	type RiskSignals,
+	RISK_FEATURE_COUNT,
 	crossValidatedRiskScores,
 	fitRiskModel,
 	riskFeatures,
@@ -200,4 +201,18 @@ test("a negative incident count is rejected", () => {
 		() => fitRiskModel(samples(), { ...POPULATION, incidentOrganisations: -1 }),
 		/negative incident count/,
 	);
+});
+
+test("a non-finite intercept yields a finite probability treated as zero", () => {
+	const degenerate = {
+		weights: new Array<number>(RISK_FEATURE_COUNT).fill(0),
+		intercept: Number.NaN,
+		priorLogOdds: 0,
+		meanExponent: 1,
+		referenceExcess: 1,
+	};
+	const probability = riskProbability(SILENT, degenerate);
+	assert.ok(Number.isFinite(probability));
+	assert.equal(probability, sigmoid(0));
+	assert.equal(scoreRiskSample({ id: 1, signals: SILENT, label: 0 }, degenerate).probability, sigmoid(0));
 });
