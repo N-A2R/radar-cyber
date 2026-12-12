@@ -79,21 +79,82 @@ export type LiveAlertStreamOptions = {
  * session. Retourne aussi `close`, appelé au démontage ou au changement de jeton.
  */
 export function connectLiveAlerts({ onAlert, onConnection }: LiveAlertStreamOptions) {
-  // cookie radar_session : aucun jeton dans l'URL, aucun en-tête à poser.
-  const stream = new EventSource("/api/stream");
-  stream.onopen = () => onConnection?.(true);
-  stream.onerror = () => onConnection?.(false);
-  stream.addEventListener("alert", (raw) => {
-    // MessageEvent SSE : `data` est une chaîne, même si le DOM la type mal.
-    const message = raw as MessageEvent<string>;
-    const alert = parseLiveAlert(message.data);
-    // Un message reçu prouve que le flux est vivant, même après un onerror.
-    onConnection?.(true);
-    if (alert) onAlert(alert);
-  });
+  // EventSource.CLOSED vaut 2 ; repli littéral si le global ne l'expose pas
+  // (faux EventSource de test) — jamais `undefined`, qui matcherait un
+  // readyState absent et déclencherait une recréation parasite.
+  const closedState = typeof EventSource.CLOSED === "number" ? EventSource.CLOSED : 2;
+  let closed = false;
+  let stream: EventSource | null = null;
+  let timer: number | null = null;
+  let attempt = 0;
+  // Plus grand id déjà livré à `onAlert` : le retry natif rejoue l'URL figée
+  // du premier appel et réémet les anciennes alertes ; tout id <= ce curseur
+  // est un rejeu et ne doit jamais recompter (unseen/annonce dans le parent).
+  let deliveredCursor: number | null = null;
+  // Listeners du shell (`event: new`…) : réappliqués à chaque stream recréé.
+  const extraListeners: { type: string; cb: (raw: MessageEvent) => void }[] = [];
+
+  const openStream = (): void => {
+    if (closed) return;
+    // cookie radar_session : aucun jeton dans l'URL, aucun en-tête à poser.
+    const url = deliveredCursor === null ? "/api/stream" : `/api/stream?sinceAlertId=${deliveredCursor}`;
+    const current = new EventSource(url);
+    stream = current;
+    current.onopen = () => {
+      if (closed || stream !== current) return;
+      attempt = 0;
+      onConnection?.(true);
+    };
+    current.onerror = () => {
+      if (closed || stream !== current) return;
+      onConnection?.(false);
+      // CONNECTING : le retry natif rejoue l'URL figée ; le drop ci-dessous
+      // couvre le rejeu. CLOSED seulement : on referme et on recrée.
+      if (current.readyState !== closedState) return;
+      current.close();
+      stream = null;
+      if (timer !== null) return;
+      const base = Math.min(30_000, 1_000 * 2 ** attempt);
+      attempt += 1;
+      const jitter = Math.floor(Math.random() * base * 0.2);
+      const delay = Math.min(30_000, base + jitter);
+      timer = window.setTimeout(() => {
+        timer = null;
+        openStream();
+      }, delay);
+    };
+    current.addEventListener("alert", (raw) => {
+      if (closed || stream !== current) return;
+      // MessageEvent SSE : `data` est une chaîne, même si le DOM la type mal.
+      const message = raw as MessageEvent<string>;
+      const alert = parseLiveAlert(message.data);
+      // Un message reçu prouve que le flux est vivant, même après un onerror.
+      onConnection?.(true);
+      if (!alert) return;
+      if (deliveredCursor !== null && alert.id <= deliveredCursor) return;
+      deliveredCursor = alert.id;
+      onAlert(alert);
+    });
+    for (const { type, cb } of extraListeners) current.addEventListener(type, cb);
+  };
+
+  openStream();
+
   return {
-    addEventListener: (type: string, cb: (raw: MessageEvent) => void) => stream.addEventListener(type, cb),
-    close: () => stream.close(),
+    addEventListener: (type: string, cb: (raw: MessageEvent) => void) => {
+      extraListeners.push({ type, cb });
+      stream?.addEventListener(type, cb);
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      stream?.close();
+      stream = null;
+    },
   };
 }
 
