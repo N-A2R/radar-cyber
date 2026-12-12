@@ -17,7 +17,8 @@ import { runScheduledDiscovery } from "../discovery/discover.js";
 import { collectors, executerCollecteur, executerPlan, planifierCycle } from "../collectors/index.js";
 import { consignerLot, type JournalEntry } from "../journal/index.js";
 import { porteeRegionale } from "../match/territorial.js";
-import { ingestQuery } from "../db.js";
+import { ingestQuery, withIngestTransaction } from "../db.js";
+import { closeRunWith, openRunWith, type SqlRunner } from "./runs.js";
 import {
 	SQL_INGERER_EVENEMENT_COLLECTEUR as SQL_INGERER_EVENEMENT,
 	type ResultatIngestionCollecteur as ResultatIngestion,
@@ -98,6 +99,14 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 		let itemsIn = 0;
 		let itemsNew = 0;
 		let langueSkipped = 0;
+		let rejetes = 0;
+		let ingested = 0;
+		let admises = 0;
+		// État santé avant collecte : executerCollecteur constate le succès dès le
+		// retour du collecteur, donc un lot 100% rejeté doit restaurer cet état.
+		const santeAvant = (await ingestQuery<{ echecs_consecutifs: number; last_ok_at: Date | null; pret_a_collecter: boolean; last_error: string | null }>(
+			"SELECT echecs_consecutifs, last_ok_at, pret_a_collecter, last_error FROM source WHERE id=$1", [c.id],
+		).catch(() => ({ rows: [] }))).rows[0];
 		try {
 			const result = await executerCollecteur(c, contexteCollecteur(cursor, log));
 			itemsIn = result.events.length;
@@ -109,6 +118,7 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 				const admitted = admitEvent(ev as unknown as Record<string, unknown>);
 				contract.record(admitted);
 				if (!admitted.ok) {
+					rejetes++;
 					const brut = ev as unknown as Record<string, unknown>;
 					const cle = typeof brut.dedupKey === "string" && brut.dedupKey.length >= 8
 						? brut.dedupKey
@@ -127,6 +137,7 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					});
 					continue;
 				}
+				admises++;
 				const event = admitted.event;
 				const langue = languageVerdict(event.title, event.summary);
 				const pertinence = scoreEventPertinence({
@@ -139,13 +150,38 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
-				const r = await ingestQuery<ResultatIngestion>(SQL_INGERER_EVENEMENT,
-					[event.dedupKey, event.family, event.assertionType, event.title, event.summary ?? null,
-					 event.observedAt ?? null, event.observedAt ?? new Date().toISOString(), event.severity,
-					 event.confidence ?? null, event.sourceId, event.sourceUrl ?? null,
-					 JSON.stringify(event.evidence ?? {}), event.geoType, event.lat ?? null, event.lon ?? null,
-					 portee.regional, portee.motif, langue.language, pertinence.score, pertinence.rule],
-				);
+				let r: { rows: ResultatIngestion[] };
+				try {
+					r = await ingestQuery<ResultatIngestion>(SQL_INGERER_EVENEMENT,
+						[event.dedupKey, event.family, event.assertionType, event.title, event.summary ?? null,
+						 event.observedAt ?? null, event.observedAt ?? new Date().toISOString(), event.severity,
+						 event.confidence ?? null, event.sourceId, event.sourceUrl ?? null,
+						 JSON.stringify(event.evidence ?? {}), event.geoType, event.lat ?? null, event.lon ?? null,
+						 portee.regional, portee.motif, langue.language, pertinence.score, pertinence.rule],
+					);
+				} catch (e: unknown) {
+					// Même isolation que le chemin serveur : une ligne rejetée par
+					// une contrainte n'avorte pas le lot, les autres événements
+					// gardent leur curseur et leur clôture.
+					const code = (e as { code?: unknown } | null)?.code;
+					if (!(e instanceof TypeError) && code !== "23514" && code !== "23503" && code !== "22003" && code !== "22001") throw e;
+					rejetes++;
+					faits.push({
+						kind: "event.rejected",
+						subject: `event:${event.dedupKey}`,
+						summary: `${c.id} : événement rejeté à l'ingestion (${typeof code === "string" && code ? code : "erreur"})`,
+						actor: `collecteur:${c.id}`,
+						payload: {
+							reason: [typeof code === "string" && code ? code : "rejet-ingestion"],
+							sourceId: event.sourceId,
+							erreur: messageErreur(e).slice(0, 200),
+						},
+						validAt: event.observedAt ?? null,
+					});
+					log(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${messageErreur(e).slice(0, 200)}`);
+					continue;
+				}
+				ingested++;
 				const champs = r.rows[0]?.champs ?? [];
 				if (r.rows[0]?.inserted_id != null) {
 					itemsNew++;
@@ -174,16 +210,36 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					log(`[journal] ${c.id} : ${lot.consignes} fait(s) consigné(s), ${lot.lacunes} lacune(s), ${lot.erreurs.length} échec(s)`);
 				}
 			}
-			await ingestQuery("UPDATE source SET cursor=$1, last_ok_at=now(), pret_a_collecter=true WHERE id=$2", [JSON.stringify(result.cursor ?? cursor), c.id]);
-			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new) VALUES ($1, $2, 'ok', $3, $4)", [c.id, new Date().toISOString(), itemsIn, itemsNew]);
+			// Refus total du contrat (admises === 0) ou rejet total à
+			// l'ingestion : même traitement, santé restaurée et run en erreur.
+			const tousRejetes = itemsIn > 0 && (admises === 0 || (ingested === 0 && rejetes > 0));
+			const erreurTousRejetes = `collecteur ${c.id} : tous les événements rejetés (${rejetes}/${itemsIn})`;
+			await withIngestTransaction(async (client) => {
+				const runner: SqlRunner = async (text, params) => {
+					const res = await client.query(text, params as unknown[]);
+					return { rows: res.rows as Array<Record<string, unknown>>, rowCount: res.rowCount };
+				};
+				const runId = await openRunWith(runner, c.id, "live");
+				if (tousRejetes) {
+					await runner(
+						"UPDATE source SET echecs_consecutifs=$3, last_ok_at=$4, pret_a_collecter=$5, last_error=$1, last_error_at=now() WHERE id=$2",
+						[erreurTousRejetes, c.id, (santeAvant?.echecs_consecutifs ?? 0) + 1, santeAvant?.last_ok_at ?? null, santeAvant?.pret_a_collecter ?? true],
+					);
+					await closeRunWith(runner, runId, { status: "error", itemsIn, itemsNew, itemsRejected: { rejetes, evenements: itemsIn }, error: erreurTousRejetes });
+				} else {
+					await runner("UPDATE source SET cursor=$1, last_ok_at=now(), pret_a_collecter=true WHERE id=$2", [JSON.stringify(result.cursor ?? cursor), c.id]);
+					await closeRunWith(runner, runId, { itemsIn, itemsNew });
+				}
+			});
+			if (tousRejetes) log(erreurTousRejetes);
 			log(`collecteur ${c.id} : ${itemsIn} élément(s), ${itemsNew} nouveau(x)${langueSkipped > 0 ? `, ${langueSkipped} langue(s) exclue(s)` : ""}`);
 			const contractLine = contract.logLine();
 			if (contractLine) log(`collecteur ${c.id} : contrat — ${contractLine}`);
 		} catch (e: unknown) {
 			const err = messageErreur(e);
 			log(`collecteur ${c.id} en échec : ${err}`);
-			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch((e: unknown) => { log(`collecteur ${c.id} : échec enregistrement last_error : ${messageErreur(e).slice(0, 500)}`); });
-			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch((e: unknown) => { log(`collecteur ${c.id} : échec enregistrement collector_run : ${messageErreur(e).slice(0, 500)}`); });
+			await ingestQuery("UPDATE source SET last_error_at=now(), last_error=$1 WHERE id=$2", [err, c.id]).catch(() => {});
+			await ingestQuery("INSERT INTO collector_run (source_id, finished_at, status, items_in, items_new, error) VALUES ($1, $2, 'error', $3, $4, $5)", [c.id, new Date().toISOString(), itemsIn, itemsNew, err]).catch(() => {});
 		}
 	}, { log });
 
