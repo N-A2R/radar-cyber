@@ -36,7 +36,7 @@ export type StlDecomposition = {
 };
 
 /** Moyenne mobile centrée ; la fenêtre rétrécit aux extrémités. */
-export function movingAverage(values: readonly number[], radius: number): number[] {
+function movingAverage(values: readonly number[], radius: number): number[] {
 	if (!Number.isInteger(radius) || radius < 0) throw new RangeError("radius must be a non-negative integer");
 	const n = values.length;
 	return values.map((_, i) => {
@@ -121,7 +121,7 @@ export function median(values: readonly number[]): number | null {
 }
 
 /** Écart absolu médian, sans le facteur 1,4826. */
-export function medianAbsoluteDeviation(values: readonly number[]): number {
+function medianAbsoluteDeviation(values: readonly number[]): number {
 	const center = median(values);
 	if (center === null) return 0;
 	return median(values.map((v) => Math.abs(v - center))) ?? 0;
