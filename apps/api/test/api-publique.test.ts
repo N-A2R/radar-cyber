@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { hashSessionToken } from "../src/auth.js";
+import { generateApiKey, hashApiKey } from "../src/api-key.js";
 import { buildApp } from "../src/app.js";
 import { closePools, query } from "../src/db.js";
 import { OPERATIONS } from "../src/openapi/catalog.js";
@@ -90,7 +91,13 @@ before(async () => {
   app = await buildApp();
   await app.ready();
   readKey = await createKey(`${TAG}-read`, "read", 60);
-  zeroKey = await createKey(`${TAG}-zero`, "read", 0);
+  // quota=0 est refusé par l'API (min(1)) : fixture SQL directe, le 429 reste testé.
+  const zeroPlain = generateApiKey();
+  const zeroRow = await query<{ id: number }>(
+    "INSERT INTO api_key (user_id,name,key_hash,key_prefix,scope,quota) VALUES ($1,$2,$3,$4,'read',0) RETURNING id",
+    [user.rows[0]!.id, `${TAG}-zero`, hashApiKey(zeroPlain), zeroPlain.slice(0, 12)],
+  );
+  zeroKey = { id: zeroRow.rows[0]!.id, key: zeroPlain };
   writeKey = await createKey(`${TAG}-write`, "write", 10);
   assert.match(readKey.key, /^rdk_/);
   assert.match(zeroKey.key, /^rdk_/);
