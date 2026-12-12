@@ -27,6 +27,14 @@ const VIDE: Record<Champ, string> = {
 	geo: "(o.lat IS NULL OR o.lon IS NULL)",
 };
 
+/** Vocabulaire texte de la table de provenance 049 → champs de la couverture. */
+const CHAMP_049: Record<string, Champ> = {
+	domaine: "domain",
+	siren: "siren",
+	secteur: "secteur",
+	geo: "geo",
+};
+
 function colonnes(): string {
 	return `o.id, o.name, o.name_norm, o.domain, o.website, o.siren, o.naf,
 	        o.sector, o.city, o.dept, o.lat, o.lon`;
@@ -78,14 +86,17 @@ export async function mesurerCouverture(): Promise<CouvertureMesuree> {
 	// Sur une base non encore migrée, la table de provenance n'existe pas :
 	// c'est un état vide légitime, pas une erreur de mesure.
 	const { rows: present } = await query<{ ok: boolean }>(
-		"SELECT to_regclass('public.org_enrichment') IS NOT NULL AS ok",
+		"SELECT to_regclass('public.org_enrichissement') IS NOT NULL AS ok",
 	);
 	if (present[0]?.ok) {
-		const { rows: traces } = await query<{ champ: Champ; n: string }>(
-			"SELECT champ, count(*)::text AS n FROM org_enrichment GROUP BY champ",
+		const { rows: traces } = await query<{ champ: string; n: string }>(
+			"SELECT champ, count(*)::text AS n FROM org_enrichissement GROUP BY champ",
 		);
 		for (const t of traces) {
-			if (avant[t.champ]) avant[t.champ].traces = Number(t.n);
+			// `code_postal` n'a pas de colonne `org` correspondante : il ne
+			// compte dans aucune couverture de champ.
+			const champ = CHAMP_049[t.champ];
+			if (champ && avant[champ]) avant[champ].traces = Number(t.n);
 		}
 	}
 	return { total, avant };
@@ -113,28 +124,33 @@ function valeurEcrivable(p: Proposition): Valeur | null {
 }
 
 /**
- * Projette une provenance acceptée dans la table historique `org_enrichissement`
- * (049), seule lue par les consommateurs du référentiel (graphe SQL, campagnes,
- * collecte d'exposition). Texte et `preuve` compatibles avec le contrat 049.
+ * Écrit la provenance d'une proposition acceptée dans `org_enrichissement`
+ * (049), seule table de provenance, lue par les consommateurs du référentiel
+ * (graphe SQL, campagnes, collecte d'exposition). Texte et `preuve` au contrat
+ * 049 : `geo` porte « lat,lon », le code postal une ligne à part.
  * Garde stricte `<` : une confiance égale ou inférieure ne réécrit jamais.
+ * Renvoie vrai si au moins une ligne a été acceptée.
  */
-async function mirrorerProvenance(client: PoolClient, p: Proposition, valeur: Valeur): Promise<void> {
+async function tracerProvenance(client: PoolClient, p: Proposition, valeur: Valeur): Promise<boolean> {
 	const cibles: Array<{ champ: string; valeur: string }> = [];
 	if (p.champ === "domain" && typeof valeur.domaine === "string") {
 		cibles.push({ champ: "domaine", valeur: valeur.domaine });
 	} else if (p.champ === "siren" && typeof valeur.siren === "string") {
 		cibles.push({ champ: "siren", valeur: valeur.siren });
+	} else if (p.champ === "secteur" && typeof valeur.secteur === "string") {
+		cibles.push({ champ: "secteur", valeur: valeur.secteur });
 	} else if (p.champ === "geo") {
 		if (typeof valeur.lat === "number" && typeof valeur.lon === "number") {
 			cibles.push({ champ: "geo", valeur: `${valeur.lat},${valeur.lon}` });
 		}
 		if (typeof valeur.codePostal === "string") cibles.push({ champ: "code_postal", valeur: valeur.codePostal });
 	}
-	if (cibles.length === 0) return;
+	if (cibles.length === 0) return false;
 	// `collecte-services-web` lit `preuve->>'statut'` : on garde la clé attendue.
 	const preuve: Valeur = { ...p.details, ...(typeof p.details.codeHttp === "number" ? { statut: p.details.codeHttp } : {}) };
+	let accepte = false;
 	for (const c of cibles) {
-		await client.query(
+		const r = await client.query(
 			`INSERT INTO org_enrichissement (org_id, champ, valeur, source, confiance, preuve)
 			 VALUES ($1, $2, $3, $4, $5, $6::jsonb)
 			 ON CONFLICT (org_id, champ) DO UPDATE
@@ -143,7 +159,9 @@ async function mirrorerProvenance(client: PoolClient, p: Proposition, valeur: Va
 			 WHERE org_enrichissement.confiance < EXCLUDED.confiance`,
 			[p.orgId, c.champ, c.valeur, p.source, p.confiance, JSON.stringify(preuve)],
 		);
+		if ((r.rowCount ?? 0) > 0) accepte = true;
 	}
+	return accepte;
 }
 
 /**
@@ -159,11 +177,6 @@ export async function appliquerLot(propositions: readonly Proposition[]): Promis
 	const resultat: ResultatApplication = { valeursTracees: 0, colonnesMisesAJour: 0, lignesRejetees: 0 };
 	if (propositions.length === 0) return resultat;
 	return withTransaction(async (client) => {
-		// Table historique absente sur une base non migrée : on ne projette pas.
-		const { rows: present } = await client.query<{ ok: boolean }>(
-			"SELECT to_regclass('public.org_enrichissement') IS NOT NULL AS ok",
-		);
-		const miroirActif = present[0]?.ok === true;
 		for (const p of propositions) {
 			const valeur = valeurEcrivable(p);
 			if (!valeur) {
@@ -172,19 +185,8 @@ export async function appliquerLot(propositions: readonly Proposition[]): Promis
 			}
 			await client.query("SAVEPOINT proposition");
 			try {
-				const trace = await client.query(
-					`INSERT INTO org_enrichment (org_id, champ, valeur, source, confiance, details, verifie_le)
-					 VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, now())
-					 ON CONFLICT (org_id, champ) DO UPDATE
-					   SET valeur = EXCLUDED.valeur,
-					       source = EXCLUDED.source,
-					       confiance = EXCLUDED.confiance,
-					       details = EXCLUDED.details,
-					       verifie_le = now()
-					 WHERE EXCLUDED.confiance > org_enrichment.confiance`,
-					[p.orgId, p.champ, JSON.stringify(valeur), p.source, p.confiance, JSON.stringify(p.details)],
-				);
-				if ((trace.rowCount ?? 0) > 0) {
+				const accepte = await tracerProvenance(client, p, valeur);
+				if (accepte) {
 					resultat.valeursTracees++;
 					let r;
 					if (p.champ === "domain") {
@@ -213,12 +215,7 @@ export async function appliquerLot(propositions: readonly Proposition[]): Promis
 							[p.orgId, valeur.lat, valeur.lon, `code-postal:${commune ?? "inconnu"}`],
 						);
 					}
-					if ((r.rowCount ?? 0) > 0) {
-						resultat.colonnesMisesAJour++;
-						// Miroir seulement si la colonne a réellement été écrite :
-						// jamais de provenance 049 contredisant la colonne org.
-						if (miroirActif) await mirrorerProvenance(client, p, valeur);
-					}
+					if ((r.rowCount ?? 0) > 0) resultat.colonnesMisesAJour++;
 				}
 				await client.query("RELEASE SAVEPOINT proposition");
 			} catch {

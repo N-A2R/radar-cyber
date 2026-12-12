@@ -833,7 +833,7 @@ export async function analyserOrganisation(
 
 export interface CouvertureAvantChamp {
 	remplis: number;
-	/** Nombre de valeurs tracées dans `org_enrichment` (source + confiance). */
+	/** Nombre de valeurs tracées dans `org_enrichissement` (source + confiance). */
 	traces: number;
 }
 

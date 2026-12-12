@@ -1,5 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
 	analyserOrganisation,
 	calculerCouverture,
@@ -361,12 +362,12 @@ test("base : lecture paginée, application idempotente, provenance et non-écras
 	assert.equal(orgPlein.lat, 48.8);
 
 	const traces = await query<{ champ: string; source: string; confiance: string }>(
-		"SELECT champ, source, confiance::text FROM org_enrichment WHERE org_id = $1 ORDER BY champ",
+		"SELECT champ, source, confiance::text FROM org_enrichissement WHERE org_id = $1 ORDER BY champ",
 		[vide.id],
 	);
-	assert.deepEqual(traces.rows.map((t) => t.champ).sort(), ["domain", "geo", "secteur", "siren"]);
-	assert.equal(traces.rows.find((t) => t.champ === "domain")?.source, "http-200:nouveau.fr");
-	assert.equal(traces.rows.find((t) => t.champ === "domain")?.confiance, "0.880");
+	assert.deepEqual(traces.rows.map((t) => t.champ).sort(), ["code_postal", "domaine", "geo", "secteur", "siren"]);
+	assert.equal(traces.rows.find((t) => t.champ === "domaine")?.source, "http-200:nouveau.fr");
+	assert.equal(traces.rows.find((t) => t.champ === "domaine")?.confiance, "0.88");
 
 	const seconde = await appliquerLot(propositions);
 	assert.equal(seconde.colonnesMisesAJour, 0);
@@ -378,8 +379,8 @@ test("base : lecture paginée, application idempotente, provenance et non-écras
 	assert.equal(apres.avant.geo.traces, 1);
 	assert.equal(apres.avant.siren.traces, 1);
 
-	// Consolidation : la provenance acceptée est projetée dans la table 049
-	// (seule lue par les consommateurs), au format texte historique.
+	// Une seule table de provenance : la valeur est écrite directement dans 049,
+	// au format texte historique lu par les consommateurs.
 	const { rows: miroir } = await query<{ champ: string; valeur: string; source: string; verifie_at: string }>(
 		"SELECT champ, valeur, source, verifie_at::text FROM org_enrichissement WHERE org_id = $1 ORDER BY champ",
 		[vide.id],
@@ -422,8 +423,8 @@ test("garde-fous d'écriture : géo partielle préservée, provenance prime sur 
 	//    la colonne ne doit PAS être remplie avec une valeur non tracée.
 	await query("UPDATE org SET domain = NULL WHERE id = $1", [id]);
 	await query(
-		`INSERT INTO org_enrichment (org_id, champ, valeur, source, confiance, details)
-		 VALUES ($1, 'domain', '{"domaine":"fort.fr"}'::jsonb, 'manuel', 0.9, '{}'::jsonb)
+		`INSERT INTO org_enrichissement (org_id, champ, valeur, source, confiance, preuve)
+		 VALUES ($1, 'domaine', 'fort.fr', 'manuel', 0.9, '{}'::jsonb)
 		 ON CONFLICT (org_id, champ) DO UPDATE
 		   SET valeur = EXCLUDED.valeur, source = EXCLUDED.source, confiance = EXCLUDED.confiance`,
 		[id],
@@ -436,11 +437,11 @@ test("garde-fous d'écriture : géo partielle préservée, provenance prime sur 
 	const { rows: d } = await query<{ domain: string | null }>("SELECT domain FROM org WHERE id = $1", [id]);
 	assert.equal(d[0]!.domain, null);
 	const { rows: p } = await query<{ source: string; confiance: string }>(
-		"SELECT source, confiance::text FROM org_enrichment WHERE org_id = $1 AND champ = 'domain'",
+		"SELECT source, confiance::text FROM org_enrichissement WHERE org_id = $1 AND champ = 'domaine'",
 		[id],
 	);
 	assert.equal(p[0]!.source, "manuel");
-	assert.equal(p[0]!.confiance, "0.900");
+	assert.equal(p[0]!.confiance, "0.9");
 
 	// 3) Valeur sans la clé attendue : rejetée, aucune provenance NULL.
 	const incomplet = await appliquerLot([
@@ -450,6 +451,63 @@ test("garde-fous d'écriture : géo partielle préservée, provenance prime sur 
 	assert.equal(incomplet.lignesRejetees, 1);
 	const { rows: s } = await query<{ siren: string | null }>("SELECT siren FROM org WHERE id = $1", [id]);
 	assert.equal(s[0]!.siren, null);
+});
+
+test("migration 055 : les lignes 054 sont fusionnées dans 049 puis la table est supprimée", async () => {
+	const { rows } = await query<{ id: number }>(
+		`INSERT INTO org (name, slug, kind, city, dept, status)
+		 VALUES ('Orgo Migration 055', 'test-enrichissement-migration', 'entreprise', 'Bordeaux', '33', 'confirme')
+		 ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
+		 RETURNING id`,
+	);
+	const id = rows[0]!.id;
+
+	// Table 054 recréée telle qu'avant fusion, avec deux lignes à fusionner.
+	await query(
+		`CREATE TABLE IF NOT EXISTS org_enrichment (
+		   org_id      integer NOT NULL REFERENCES org(id) ON DELETE CASCADE,
+		   champ       text    NOT NULL CHECK (champ IN ('domain', 'siren', 'secteur', 'geo')),
+		   valeur      jsonb   NOT NULL,
+		   source      text    NOT NULL CHECK (length(btrim(source)) > 0),
+		   confiance   numeric(4,3) NOT NULL CHECK (confiance >= 0 AND confiance <= 1),
+		   details     jsonb   NOT NULL DEFAULT '{}'::jsonb,
+		   verifie_le  timestamptz NOT NULL DEFAULT now(),
+		   PRIMARY KEY (org_id, champ)
+		 )`,
+	);
+	await query(
+		`INSERT INTO org_enrichment (org_id, champ, valeur, source, confiance, details) VALUES
+		   ($1, 'domain', '"ancien.fr"'::jsonb, 'http-200:ancien.fr', 0.700, '{"codeHttp":200}'::jsonb),
+		   ($1, 'geo', '{"lat":1.5,"lon":2.5}'::jsonb, 'codes-postaux-communes', 0.600, '{}'::jsonb)`,
+		[id],
+	);
+	// Conflit sur `domaine` : la garde stricte garde la meilleure confiance.
+	await query(
+		`INSERT INTO org_enrichissement (org_id, champ, valeur, source, confiance, preuve)
+		 VALUES ($1, 'domaine', 'faible.fr', 'manuel', 0.500, '{}'::jsonb)`,
+		[id],
+	);
+
+	const sql = await readFile(new URL("../../../db/migrate-055-fusion-provenance.sql", import.meta.url), "utf8");
+	await query(sql);
+	// Rejeu : la migration est idempotente.
+	await query(sql);
+
+	const { rows: present } = await query<{ ok: boolean }>(
+		"SELECT to_regclass('public.org_enrichment') IS NOT NULL AS ok",
+	);
+	assert.equal(present[0]!.ok, false);
+	const { rows: fusion } = await query<{ champ: string; valeur: string; source: string; confiance: string; statut: string | null }>(
+		`SELECT champ, valeur, source, confiance::text, preuve->>'statut' AS statut
+		   FROM org_enrichissement WHERE org_id = $1 ORDER BY champ`,
+		[id],
+	);
+	assert.deepEqual(fusion.map((f) => f.champ), ["domaine", "geo"]);
+	assert.equal(fusion[0]!.valeur, "ancien.fr");
+	assert.equal(fusion[0]!.source, "http-200:ancien.fr");
+	assert.equal(fusion[0]!.confiance, "0.7");
+	assert.equal(fusion[0]!.statut, "200");
+	assert.equal(fusion[1]!.valeur, "1.5,2.5");
 });
 
 after(async () => {
