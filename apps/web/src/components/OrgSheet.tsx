@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, type ApiError, type OrgDetail as OrgDetailData, type OrgLien } from "../api";
 import { renduCorroboration, renduHistorique } from "./corroboration-view";
+import { bandeExposition } from "./ExpositionScore";
 import { mockOrgDetail } from "../mock";
 import { DroitReponseBloc } from "./DroitReponseSection";
 import { Card } from "@astryxdesign/core/Card";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
+import "./directory.css";
 import "./orgsheet.css";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -174,7 +176,27 @@ export function OrgSheetBody({ data, onClose }: { data: OrgDetailData; onClose?:
 
   return (
     <Card variant="transparent" padding={0} className="orgsheet__body">
-      <p className="orgsheet__identity">{identity.length > 0 ? identity.join(" · ") : "identité incomplète"}</p>
+      <p className="orgsheet__identity">
+        {identity.length > 0 ? identity.join(" · ") : "identité incomplète"}
+        {org.effectifMin != null && (
+          <>
+            {" · "}
+            <span title="borne basse de la tranche d'effectif SIRENE">
+              {`${org.effectifMin}+`}
+            </span>
+          </>
+        )}
+        {" · "}
+        <span
+          className="exposition-score"
+          data-band={bandeExposition(org.exposureScore)}
+          title="score d'exposition cyber mesuré ; non scorée si absent"
+        >
+          {org.exposureScore == null
+            ? "non scorée"
+            : `Exposition ${Math.round(org.exposureScore * 100)}/100`}
+        </span>
+      </p>
 
       <section className="orgsheet__section">
         <h3 className="orgsheet__section-title">alias</h3>

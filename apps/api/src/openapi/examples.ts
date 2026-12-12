@@ -127,6 +127,13 @@ function inputSample(schema: z.ZodType): Doc {
   return sampleJson(converted, converted.$defs ?? {}) as Doc;
 }
 
+const ORG_EXAMPLE = {
+  id: 1, name: "Example Hospital", slug: "example-hospital", kind: "etablissement",
+  sector: null, city: null, dept: null, website: null, domain: null,
+  lat: null, lon: null, eventCount: 0, effectifMin: null, exposureScore: null,
+};
+const DIRECTORY_ROW_EXAMPLE = { ...ORG_EXAMPLE, entityCode: null, entitySource: null };
+
 const RESPONSE_EXAMPLES: Partial<Record<SchemaName, unknown>> = {
   Ok: { ok: true },
   Health: { ok: true, sources: BASELINE.sources },
@@ -141,15 +148,18 @@ const RESPONSE_EXAMPLES: Partial<Record<SchemaName, unknown>> = {
   Event: { id: 1, title: SAMPLES.title, family: "phishing" },
   EventList: { events: [{ id: 1, title: SAMPLES.title, family: "phishing" }] },
   EventRows: [{ id: 1, title: SAMPLES.title, family: "phishing" }],
-  Org: { id: 1, name: "Example Hospital", slug: "example-hospital" },
-  OrgList: { rows: [{ id: 1, name: "Example Hospital", slug: "example-hospital" }], total: BASELINE.organisations },
-  OrgDetail: { org: { id: 1, name: "Example Hospital", slug: "example-hospital" } },
+  Org: ORG_EXAMPLE,
+  OrgList: { rows: [ORG_EXAMPLE], total: BASELINE.organisations },
+  OrgDetail: { org: ORG_EXAMPLE },
+  DirectoryRow: DIRECTORY_ROW_EXAMPLE,
   Directory: {
-    rows: [{ id: 1, name: "Example Hospital", slug: "example-hospital" }],
+    rows: [DIRECTORY_ROW_EXAMPLE],
     total: BASELINE.organisations,
     page: 0,
     limit: 5,
     facets: { dept: [{ value: "33", count: 12 }] },
+    truncated: false,
+    tookMs: 0,
   },
   SourceList: [{ id: "src-1", name: "Example public bulletin", family: "institution" }],
   SourceVerification: {

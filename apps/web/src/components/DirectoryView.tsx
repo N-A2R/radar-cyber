@@ -5,6 +5,7 @@ import { DEFAULT_DIRECTORY, type DirectoryUrlState } from "../url-state";
 import type { DirectoryProps } from "../contracts";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
 import { useScreenExport } from "./ExportMenu";
+import ExpositionScore from "./ExpositionScore";
 import "./directory.css";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Card } from "@astryxdesign/core/Card";
@@ -60,7 +61,9 @@ const COLUMNS = [
 	{ id: "entityCode", label: "Identifiant", sortable: false },
 	{ id: "city", label: "Commune", sortable: true },
 	{ id: "dept", label: "Dépt", sortable: true },
+	{ id: "effectif", label: "Effectif", sortable: false },
 	{ id: "eventCount", label: "Événements", sortable: true },
+	{ id: "exposureScore", label: "Exposition", sortable: true },
 	{ id: "located", label: "Carte", sortable: false },
 ] as const;
 
@@ -104,6 +107,7 @@ export default function DirectoryView({
 	const [kind, setKind] = useState<string | null>(urlState?.kind ?? null);
 	const [sector, setSector] = useState<string | null>(urlState?.sector ?? null);
 	const [dept, setDept] = useState<string | null>(urlState?.dept ?? null);
+	const [effectifMin, setEffectifMin] = useState<number | null>(urlState?.effectifMin ?? null);
 	const [withEvents, setWithEvents] = useState(urlState?.withEvents ?? false);
 	const [withoutEvents, setWithoutEvents] = useState(urlState?.withoutEvents ?? false);
 	const [sort, setSort] = useState(urlState?.sort ?? DEFAULT_DIRECTORY.sort);
@@ -131,6 +135,7 @@ export default function DirectoryView({
 		setKind(null);
 		setSector(null);
 		setDept(null);
+		setEffectifMin(null);
 		setWithEvents(false);
 		setWithoutEvents(false);
 		resetPage();
@@ -147,6 +152,7 @@ export default function DirectoryView({
 				kind,
 				sector,
 				dept,
+				effectifMin,
 				withEvents,
 				withoutEvents,
 				sort: sort || undefined,
@@ -167,19 +173,19 @@ export default function DirectoryView({
 				setRemoteLoading(false);
 			});
 		return () => controller.abort();
-	}, [server, debouncedQuery, kind, sector, dept, withEvents, withoutEvents, sort, dir, page, size]);
+	}, [server, debouncedQuery, kind, sector, dept, effectifMin, withEvents, withoutEvents, sort, dir, page, size]);
 
 	// L'URL suit l'état : un lien se copie et se partage tel quel.
 	useEffect(() => {
 		onUrlStateChange?.({
-			q: query, kind, sector, dept, withEvents, withoutEvents, sort, dir, page, size,
+			q: query, kind, sector, dept, effectifMin, withEvents, withoutEvents, sort, dir, page, size,
 		});
-	}, [onUrlStateChange, query, kind, sector, dept, withEvents, withoutEvents, sort, dir, page, size]);
+	}, [onUrlStateChange, query, kind, sector, dept, effectifMin, withEvents, withoutEvents, sort, dir, page, size]);
 
 	// Et l'état suit l'URL : le bouton retour et un lien collé doivent
 	// réellement changer la liste, pas seulement la barre d'adresse.
 	const urlKey = urlState
-		? [urlState.q, urlState.kind, urlState.sector, urlState.dept, urlState.withEvents,
+		? [urlState.q, urlState.kind, urlState.sector, urlState.dept, urlState.effectifMin, urlState.withEvents,
 			urlState.withoutEvents, urlState.sort, urlState.dir, urlState.page, urlState.size].join("\u0000")
 		: "";
 	useEffect(() => {
@@ -188,6 +194,7 @@ export default function DirectoryView({
 		setKind(urlState.kind);
 		setSector(urlState.sector);
 		setDept(urlState.dept);
+		setEffectifMin(urlState.effectifMin);
 		setWithEvents(urlState.withEvents);
 		setWithoutEvents(urlState.withoutEvents);
 		setSort(urlState.sort);
@@ -197,16 +204,14 @@ export default function DirectoryView({
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [urlKey]);
 
-	const fallbackToLocal = server && Boolean(remoteError) && orgs.length > 0;
-	const useServer = server && !fallbackToLocal;
-
 	const local = useMemo(() => {
-		if (useServer) return null;
+		if (server) return null;
 		const q = debouncedQuery.trim().toLowerCase();
 		const filtered = orgs.filter((org) => {
 			if (kind && org.kind !== kind) return false;
 			if (sector && org.sector !== sector) return false;
 			if (dept && org.dept !== dept) return false;
+			if (effectifMin !== null && (org.effectifMin ?? -1) < effectifMin) return false;
 			if (withEvents && org.eventCount === 0) return false;
 			if (withoutEvents && org.eventCount > 0) return false;
 			if (q === "") return true;
@@ -215,6 +220,16 @@ export default function DirectoryView({
 		});
 		const key = sort || DEFAULT_DIRECTORY.sort;
 		const sorted = [...filtered].sort((a, b) => {
+			if (key === "exposureScore") {
+				const left = a.exposureScore;
+				const right = b.exposureScore;
+				if (left == null || right == null) {
+					if (left == null && right == null) return 0;
+					return left == null ? 1 : -1;
+				}
+				const comparison = left - right;
+				return dir === "desc" ? -comparison : comparison;
+			}
 			const left = key === "eventCount" ? a.eventCount : String((a as unknown as Record<string, unknown>)[key] ?? "");
 			const right = key === "eventCount" ? b.eventCount : String((b as unknown as Record<string, unknown>)[key] ?? "");
 			const comparison = typeof left === "number" && typeof right === "number"
@@ -233,18 +248,19 @@ export default function DirectoryView({
 			truncated: false,
 			tookMs: 0,
 		};
-	}, [useServer, orgs, debouncedQuery, kind, sector, dept, withEvents, withoutEvents, sort, dir, page, size]);
+	}, [server, orgs, debouncedQuery, kind, sector, dept, effectifMin, withEvents, withoutEvents, sort, dir, page, size]);
 
-	const rows = useServer ? remote?.rows ?? [] : local?.rows ?? [];
+	const rows = server ? remote?.rows ?? [] : local?.rows ?? [];
 	useScreenExport("directory", rows.map((row) => ({
 		id: row.id, organisation: row.name, department: row.dept, sector: row.sector,
 		kind: row.kind, city: row.city, events: row.eventCount,
+		effectif: row.effectifMin, exposition: row.exposureScore,
 	})));
-	const total = useServer ? remote?.total ?? 0 : local?.total ?? 0;
-	const facets = useServer ? remote?.facets : local?.facets;
-	const truncated = useServer ? remote?.truncated ?? false : false;
-	const busy = useServer ? remoteLoading : loading;
-	const problem = useServer ? remoteError : error;
+	const total = server ? remote?.total ?? 0 : local?.total ?? 0;
+	const facets = server ? remote?.facets : local?.facets;
+	const truncated = server ? remote?.truncated ?? false : false;
+	const busy = server ? remoteLoading : loading;
+	const problem = server ? remoteError : error;
 	const pageCount = Math.max(1, Math.ceil(total / size));
 
 	const virtualized = rows.length > VIRTUALIZE_ABOVE;
@@ -262,7 +278,7 @@ export default function DirectoryView({
 			setDir(dir === "asc" ? "desc" : "asc");
 		} else {
 			setSort(column);
-			setDir(column === "eventCount" ? "desc" : "asc");
+			setDir(column === "eventCount" || column === "exposureScore" ? "desc" : "asc");
 		}
 		resetPage();
 	}
@@ -375,6 +391,11 @@ export default function DirectoryView({
 						title="Les organisations du référentiel qu'aucune source n'a jamais citées">
 						Jamais vues
 					</button>
+					<button type="button" aria-pressed={effectifMin !== null}
+						onClick={() => { setEffectifMin((v) => v === null ? 50 : null); resetPage(); }}
+						title="Organisations de Nouvelle-Aquitaine dont l'effectif connu atteint 50 salariés">
+						NA 50+
+					</button>
 				</Card>
 			</Card>
 
@@ -478,7 +499,15 @@ export default function DirectoryView({
 									</td>
 									<td>{row.city || <span className="directory__void">—</span>}</td>
 									<td><span className="directory__mono">{row.dept || "—"}</span></td>
+									<td title="borne basse de la tranche d'effectif SIRENE">
+										<span className={row.effectifMin == null ? "directory__void" : "directory__mono"}>
+											{row.effectifMin == null ? "—" : `${row.effectifMin}+`}
+										</span>
+									</td>
 									<td><span className="directory__count" data-zero={row.eventCount === 0}>{row.eventCount}</span></td>
+									<td>
+										<ExpositionScore score={row.exposureScore} />
+									</td>
 									<td>
 										<Badge
 											className="directory__flag"

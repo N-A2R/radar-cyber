@@ -60,6 +60,8 @@ export type DirectoryUrlState = {
 	withEvents: boolean;
 	/** Les organisations jamais vues : le trou, pas le bruit. */
 	withoutEvents: boolean;
+	/** Seuil d'effectif (borne basse SIRENE) : 50 pour « NA 50+ », null sinon. */
+	effectifMin: number | null;
 	sort: string;
 	dir: "asc" | "desc";
 	page: number;
@@ -97,6 +99,7 @@ export const DEFAULT_DIRECTORY: DirectoryUrlState = {
 	dept: null,
 	withEvents: false,
 	withoutEvents: false,
+	effectifMin: null,
 	// Tri par défaut : les organisations touchées d'abord. C'est un poste de
 	// veille, pas un annuaire alphabétique.
 	sort: "eventCount",
@@ -168,6 +171,7 @@ function parseDirectory(params: URLSearchParams, prefix: string): DirectoryUrlSt
 	const get = (key: string): string | null => params.get(`${prefix}${key}`);
 	const dept = get("dept");
 	const sort = get("sort") ?? "";
+	const min = Number(get("min"));
 	const page = Number(get("page"));
 	const size = Number(get("size"));
 	return {
@@ -177,7 +181,8 @@ function parseDirectory(params: URLSearchParams, prefix: string): DirectoryUrlSt
 		dept: dept && /^[0-9ABab]{2,3}$/.test(dept) ? dept : null,
 		withEvents: get("events") === "1",
 		withoutEvents: get("sans") === "1",
-		sort: ["name", "eventCount", "city", "dept", "relevance"].includes(sort)
+		effectifMin: Number.isSafeInteger(min) && min > 0 && min <= 100000 ? min : null,
+		sort: ["name", "eventCount", "city", "dept", "exposureScore", "relevance"].includes(sort)
 			? sort
 			: DEFAULT_DIRECTORY.sort,
 		dir: params.has(`${prefix}dir`)
@@ -276,6 +281,7 @@ function serializeDirectory(
 	if (d.dept) params.set(`${prefix}dept`, d.dept);
 	if (d.withEvents) params.set(`${prefix}events`, "1");
 	if (d.withoutEvents) params.set(`${prefix}sans`, "1");
+	if (d.effectifMin !== null) params.set(`${prefix}min`, String(d.effectifMin));
 	if (d.sort && d.sort !== DEFAULT_DIRECTORY.sort) params.set(`${prefix}sort`, d.sort);
 	if (d.dir !== DEFAULT_DIRECTORY.dir) params.set(`${prefix}dir`, d.dir);
 	if (d.page > 0) params.set(`${prefix}page`, String(d.page));

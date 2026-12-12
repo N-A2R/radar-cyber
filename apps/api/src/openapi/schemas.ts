@@ -27,15 +27,42 @@ export const Health = z.object({ ok: z.boolean(), sources: z.number().int() });
 export const Event = z.object({ id: Id, title: z.string(), family: z.string() }).passthrough();
 export const EventList = z.object({ events: z.array(Event) }).passthrough();
 export const EventRows = z.array(Event);
-export const Org = z.object({ id: Id, name: z.string(), slug: nullableString.optional() }).passthrough();
+export const Org = z.object({
+  id: Id,
+  name: z.string(),
+  slug: nullableString.optional(),
+  kind: z.string(),
+  sector: nullableString,
+  city: nullableString,
+  dept: nullableString,
+  website: nullableString,
+  domain: nullableString,
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  eventCount: z.number().int(),
+  effectifMin: z.number().int().nullable(),
+  exposureScore: z.number().nullable(),
+}).passthrough();
 export const OrgList = z.object({ rows: z.array(Org), total: z.number().int() }).passthrough();
 export const OrgDetail = z.object({ org: Org }).passthrough();
+export const DirectoryReason = z.enum([
+  "exact-code", "exact", "exact-alias", "prefix", "prefix-alias", "tokens", "substring", "fuzzy",
+]);
+export const DirectoryRow = Org.extend({
+  entityCode: nullableString,
+  entitySource: nullableString,
+  score: z.number().optional(),
+  reason: DirectoryReason.optional(),
+  matchedAlias: nullableString.optional(),
+}).passthrough();
 export const Directory = z.object({
-  rows: z.array(Org.passthrough()),
+  rows: z.array(DirectoryRow),
   total: z.number().int(),
   page: z.number().int(),
   limit: z.number().int(),
   facets: z.record(z.string(), z.array(z.object({ value: z.string(), count: z.number().int() }))),
+  truncated: z.boolean(),
+  tookMs: z.number(),
 }).passthrough();
 export const SourceList = z.array(z.object({ id: z.string(), name: z.string(), family: z.string() }).passthrough());
 const ADebrancher = z.object({
@@ -94,7 +121,7 @@ export const AuthUser = z.object({ id: z.number().int(), email: z.string(), role
 
 /** Carte des composants réutilisables : chaque entrée devient un $ref OpenAPI. */
 export const SCHEMAS = {
-  ErrorBody, Ok, Health, Event, EventList, EventRows, Org, OrgList, OrgDetail, Directory,
+  ErrorBody, Ok, Health, Event, EventList, EventRows, Org, OrgList, OrgDetail, DirectoryRow, Directory,
   SourceList, SourceVerification, Stats, Flows, Graph, SearchResults, Today, Alerts, Quarantine,
   Journal, ReviewQueue, Coverage, HealthDetail, HealthSources, Enrichment, Dossier, Stream, Csv,
   KeyRow, KeyList, KeyCreated, DecisionResult, AuthLogin, AuthUser,

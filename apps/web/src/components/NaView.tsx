@@ -9,10 +9,11 @@
  *
  * Le filtre département vit dans l'URL (`?naDept=33`) : la vue se partage.
  */
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import departementsGeojson from "../map/departements-na.geojson";
 import type { NaOverview, NaFil, Org } from "../api";
 import type { NaViewProps } from "../contracts";
+import ExpositionScore from "./ExpositionScore";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
 import "./na.css";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -66,6 +67,9 @@ function libelleEvenements(n: number): string {
 function libelleOrganisationsTouchées(n: number): string {
   return `${n} organisation${n > 1 ? "s" : ""} touchée${n > 1 ? "s" : ""}`;
 }
+
+/** Tri local de la liste d'organisations du département sélectionné. */
+type TriOrg = "risque" | "evenements" | "nom";
 
 /** Bornes des départements : une projection équirectangulaire suffit. */
 const LON_MIN = -1.85;
@@ -183,17 +187,54 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
   const quitterSurvol = (code: string) => setSurvol((s) => (s === code ? null : s));
   const survole = survol ? compteParDept.get(survol) : null;
 
-  /** Organisations du département sélectionné, touchées d'abord. */
+  /** Filtre et tri locaux : ils ne touchent ni l'URL ni les agrégats de la carte. */
+  const [na50, setNa50] = useState(false);
+  const [triOrg, setTriOrg] = useState<TriOrg>("risque");
+  const idTriOrg = useId();
+
+  /** Toutes les organisations chargées du département, avant filtre local. */
+  const orgsDuDept = useMemo(
+    () => (dept ? orgs.filter((o) => o.dept === dept) : []),
+    [orgs, dept],
+  );
+  /** Le compteur existant porte sur l'échantillon complet, sans filtre. */
+  const orgsDeptTouchees = orgsDuDept.filter((o) => o.eventCount > 0);
+
+  /** Liste affichée : filtre effectif puis tri choisi (tableau non muté). */
   const orgsDept = useMemo(() => {
-    if (!dept) return [];
-    return orgs
-      .filter((o) => o.dept === dept)
-      .sort(
-        (a, b) =>
-          b.eventCount - a.eventCount || a.name.localeCompare(b.name),
-      );
-  }, [orgs, dept]);
-  const orgsDeptTouchees = orgsDept.filter((o) => o.eventCount > 0);
+    const liste = na50
+      ? orgsDuDept.filter((o) => (o.effectifMin ?? -1) >= 50)
+      : [...orgsDuDept];
+    const parNom = (a: Org, b: Org) => a.name.localeCompare(b.name, "fr");
+    if (triOrg === "nom") return liste.sort(parNom);
+    if (triOrg === "evenements") {
+      return liste.sort((a, b) => b.eventCount - a.eventCount || parNom(a, b));
+    }
+    // Un score nul est mesuré (0/100) : seules les absences vont en fin.
+    return liste.sort(
+      (a, b) =>
+        (b.exposureScore ?? -1) - (a.exposureScore ?? -1) ||
+        b.eventCount - a.eventCount ||
+        parNom(a, b),
+    );
+  }, [orgsDuDept, na50, triOrg]);
+  const orgsAffichees = orgsDept.filter((o) => o.eventCount > 0);
+
+  /** Synthèse sur les organisations chargées, pas sur le résultat filtré. */
+  const scoresDept = orgsDuDept
+    .map((o) => o.exposureScore)
+    .filter((s): s is number => s != null);
+  const expositionMoyenne =
+    scoresDept.length > 0
+      ? Math.round((scoresDept.reduce((a, s) => a + s, 0) * 100) / scoresDept.length)
+      : null;
+  const orgsRefDept = dept ? (compteParDept.get(dept)?.orgs ?? 0) : 0;
+  const echantillonPartiel = orgsDuDept.length < orgsRefDept;
+  const titreSynthese = `Moyenne calculée sur les organisations chargées du département (hors filtre NA 50+) : somme(exposureScore × 100) / nombre d'organisations scorées, soit ${scoresDept.length} scorée(s) sur ${orgsDuDept.length} chargée(s). Les organisations non scorées sont exclues de la moyenne ; aucun score n'est supposé.${
+    echantillonPartiel
+      ? ` La liste porte sur un échantillon chargé : ${orgsDuDept.length} organisations sur ${orgsRefDept} au référentiel.`
+      : ""
+  }`;
   const evtsDept = dept ? (compteParDept.get(dept)?.evenements ?? 0) : 0;
 
   if (loading && !overview && orgs.length === 0) {
@@ -304,14 +345,54 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
                   </ul>
                 </>
               )}
-              {orgsDeptTouchees.length > 0 ? (
+              {orgsDuDept.length > 0 && (
+                <>
+                  <section className="na-org-controles" aria-label="Filtre et tri des organisations">
+                    <button
+                      type="button"
+                      className="na-org-filtre"
+                      aria-pressed={na50}
+                      onClick={() => setNa50((v) => !v)}
+                    >
+                      NA 50+
+                    </button>
+                    <label className="na-org-tri-label" htmlFor={idTriOrg}>
+                      Tri des organisations
+                    </label>
+                    <select
+                      id={idTriOrg}
+                      className="na-org-tri"
+                      value={triOrg}
+                      onChange={(e) => setTriOrg(e.target.value as TriOrg)}
+                    >
+                      <option value="risque">Risque (défaut)</option>
+                      <option value="evenements">Événements</option>
+                      <option value="nom">Nom</option>
+                    </select>
+                  </section>
+                  <p className="na-synthese" title={titreSynthese}>
+                    {`Exposition mesurée : ${scoresDept.length} organisation${
+                      scoresDept.length > 1 ? "s" : ""
+                    } scorée${scoresDept.length > 1 ? "s" : ""} sur ${orgsDuDept.length} chargée${
+                      orgsDuDept.length > 1 ? "s" : ""
+                    } · `}
+                    {expositionMoyenne === null
+                      ? "moyenne non calculable (aucune organisation scorée)"
+                      : `exposition moyenne ${expositionMoyenne}/100`}
+                    {echantillonPartiel
+                      ? ` · échantillon chargé : ${orgsDuDept.length} sur ${orgsRefDept} organisations du référentiel`
+                      : ""}
+                  </p>
+                </>
+              )}
+              {orgsAffichees.length > 0 ? (
                 <>
                   <p className="na-note">
                     {libelleOrganisationsTouchées(orgsDeptTouchees.length)} sur{" "}
-                    {orgsDept.length.toLocaleString("fr-FR")} organisations du référentiel :
+                    {orgsDuDept.length.toLocaleString("fr-FR")} organisations du référentiel :
                   </p>
                   <ul className="na-liste">
-                    {orgsDeptTouchees.map((o) => (
+                    {orgsAffichees.map((o) => (
                       <li key={o.id}>
                         <button
                           type="button"
@@ -324,11 +405,25 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
                             {libelleEvenements(o.eventCount)}
                             {o.city ? ` · ${o.city}` : ""}
                           </span>
+                          <span className="na-org-metas">
+                            <span className="na-org-score">
+                              {o.exposureScore != null && "Exposition "}
+                              <ExpositionScore score={o.exposureScore} />
+                            </span>
+                            {o.effectifMin != null && (
+                              <span className="na-org-effectif">{`${o.effectifMin}+`}</span>
+                            )}
+                          </span>
                         </button>
                       </li>
                     ))}
                   </ul>
                 </>
+              ) : orgsDeptTouchees.length > 0 ? (
+                <p className="na-note">
+                  Aucune organisation touchée ne répond au filtre NA 50+ ; le compteur ci-dessus
+                  porte sur l'échantillon complet.
+                </p>
               ) : (
                 evtsDept > 0 && (
                   <EmptyState

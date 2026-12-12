@@ -105,6 +105,25 @@ const organisation = z.strictObject({
   sector: chaineNullable, city: chaineNullable, dept: chaineNullable,
   website: chaineNullable, domain: chaineNullable,
   lat: nombreNullable, lon: nombreNullable, eventCount: z.number(),
+  effectifMin: nombreNullable, exposureScore: nombreNullable,
+});
+
+/** L'annuaire ajoute l'identifiant officiel et, en recherche, le motif de classement. */
+const organisationAnnuaire = organisation.extend({
+  entityCode: chaineNullable,
+  entitySource: chaineNullable,
+  score: z.number().optional(),
+  reason: z.string().optional(),
+  matchedAlias: chaineNullable.optional(),
+});
+
+/** Fiche détaillée : identité complète et mesures d'exposition de l'organisation. */
+const organisationDetail = z.strictObject({
+  id: z.number(), name: z.string(), slug: z.string(), kind: z.string(),
+  sector: chaineNullable, city: chaineNullable, dept: chaineNullable,
+  website: chaineNullable, domain: chaineNullable,
+  lat: nombreNullable, lon: nombreNullable, created_at: z.string(),
+  effectifMin: nombreNullable, exposureScore: nombreNullable,
 });
 
 const faitQuarantaine = z.strictObject({
@@ -140,7 +159,7 @@ const SCHEMAS = {
   "/api/alerts/stats": z.array(z.strictObject({ status: z.string(), severity: z.number(), count: z.string() })),
   "/api/auth/me": z.strictObject({ id: z.number(), email: z.string(), role: z.string(), displayName: chaineNullable }),
   "/api/directory": z.strictObject({
-    rows: objets, total: z.number(), page: z.number(), limit: z.number(),
+    rows: z.array(organisationAnnuaire), total: z.number(), page: z.number(), limit: z.number(),
     facets: z.strictObject({ kind: objets, sector: objets, dept: objets }),
     truncated: z.boolean(), tookMs: z.number(),
   }),
@@ -185,7 +204,7 @@ const SCHEMAS = {
   }),
   "/api/orgs": z.array(organisation),
   "/api/orgs/:id": z.strictObject({
-    org: objet, aliases: z.array(json), domains: z.array(z.string()),
+    org: organisationDetail, aliases: z.array(json), domains: z.array(z.string()),
     relatedOrgs: objets, sourceCount: z.number(), assets: objet,
     events: objet, claims: objet, exposure: objets, corroboration: objet,
     historique: objet, rectifications: objet,

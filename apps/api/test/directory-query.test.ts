@@ -16,18 +16,31 @@ const TAG = `dir${Date.now().toString(36)}${Math.random().toString(36).slice(2, 
 const slugs: string[] = [];
 const orgIds: number[] = [];
 
-type Seed = { name: string; city: string; dept: string; sector?: string; aliases?: string[]; events?: number };
+type Seed = {
+	name: string; city: string; dept: string;
+	sector?: string; aliases?: string[]; events?: number;
+	/** Effectif et score CTEM mesuré (`ctem-priorite@1`) de l'organisation. */
+	effectif?: number;
+	score?: number;
+};
 
 async function seed(spec: Seed): Promise<number> {
 	const slug = `${TAG}-${slugs.length}`;
 	slugs.push(slug);
 	const r = await query<{ id: number }>(
-		`INSERT INTO org (name, slug, kind, sector, city, dept, status)
-		 VALUES ($1,$2,'collectivite',$3,$4,$5,'confirme') RETURNING id`,
-		[spec.name, slug, spec.sector ?? "commune", spec.city, spec.dept],
+		`INSERT INTO org (name, slug, kind, sector, city, dept, status, effectif_min)
+		 VALUES ($1,$2,'collectivite',$3,$4,$5,'confirme',$6) RETURNING id`,
+		[spec.name, slug, spec.sector ?? "commune", spec.city, spec.dept, spec.effectif ?? null],
 	);
 	const id = Number(r.rows[0].id);
 	orgIds.push(id);
+	if (spec.score !== undefined) {
+		await query(
+			`INSERT INTO org_score (org_id, score, services, confirmees, criticite, regle, referentiel, calcule_le)
+			 VALUES ($1,$2,1,0,0,'ctem-priorite@1','ctem-priorite@1',now())`,
+			[id, spec.score],
+		);
+	}
 	for (const alias of spec.aliases ?? [spec.name]) {
 		await query("INSERT INTO org_alias (org_id, alias, source) VALUES ($1,$2,'test') ON CONFLICT DO NOTHING", [id, alias]);
 	}
@@ -190,4 +203,36 @@ test("recherche par identifiant officiel : un SIREN sort en tête", async () => 
 	assert.ok(result.rows.length > 0, "un SIREN doit être trouvé");
 	assert.equal(result.rows[0]?.id, pessacId, "l'organisation portant le SIREN doit être la première");
 	assert.equal(result.rows[0]?.entityCode, siren, "l'identifiant doit être renvoyé pour l'affichage");
+});
+
+test("effectifMin et score d'exposition", async () => {
+	// `q` isole le jeu de test : seules les organisations épinglées par TAG
+	// sont comparées, quel que soit le contenu du reste de la base.
+	const petit = await seed({
+		name: `Petite commune ${TAG}`, city: `Petite ${TAG}`, dept: "33",
+		effectif: 10, score: 0.95,
+	});
+	const grand = await seed({
+		name: `Grande commune ${TAG}`, city: `Grande ${TAG}`, dept: "33",
+		effectif: 120, score: 0.3,
+	});
+	const sansScore = await seed({ name: `Commune sans score ${TAG}`, city: `Sans score ${TAG}`, dept: "33" });
+
+	const filtre = mine((await queryDirectory({ q: TAG, effectifMin: 50, limit: 200 })).rows);
+	assert.deepEqual(filtre.map((row) => row.id), [grand], "seul l'effectif >= 50 est gardé");
+	assert.ok(filtre.every((row) => (row.effectifMin ?? 0) >= 50));
+
+	// Les fixtures du fichier (créées par les tests précédents) portent aussi
+	// le TAG, mais aucun score : elles doivent toutes suivre les deux scorées.
+	const trie = mine((await queryDirectory({ q: TAG, sort: "exposureScore", dir: "desc", limit: 200 })).rows);
+	assert.deepEqual(trie.slice(0, 2).map((row) => row.id), [petit, grand], "meilleur score d'abord");
+	assert.ok(trie.slice(2).every((row) => row.exposureScore === null), "les non scorées passent en dernier");
+
+	const parId = new Map(trie.map((row) => [row.id, row]));
+	assert.equal(parId.get(petit)?.effectifMin, 10);
+	assert.equal(parId.get(grand)?.effectifMin, 120);
+	assert.equal(parId.get(sansScore)?.effectifMin, null);
+	assert.equal(parId.get(petit)?.exposureScore, 0.95);
+	assert.equal(parId.get(grand)?.exposureScore, 0.3);
+	assert.equal(parId.get(sansScore)?.exposureScore, null);
 });

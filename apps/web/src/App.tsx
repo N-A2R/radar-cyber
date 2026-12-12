@@ -894,6 +894,7 @@ export default function App() {
         && prev.directory.dept === directory.dept
         && prev.directory.withEvents === directory.withEvents
         && prev.directory.withoutEvents === directory.withoutEvents
+        && prev.directory.effectifMin === directory.effectifMin
         && prev.directory.sort === directory.sort
         && prev.directory.dir === directory.dir
         && prev.directory.page === directory.page
