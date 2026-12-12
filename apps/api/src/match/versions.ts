@@ -90,6 +90,11 @@ export function resoudreAvecVersion(
 		throw new Error(`${version} n'est pas rejouable : l'index historique n'est plus disponible`);
 	}
 	if (version === "gazetteer@1") return resoudreGazetteerV1(gaz, texte);
+	// contrats/règles ne sont pas des versions du gazetteer : retomber
+	// silencieusement sur le moteur courant ferait croire à un rejeu fidèle.
+	if (version !== MOTEUR_RATTACHEMENT && !version.startsWith("gazetteer@")) {
+		throw new Error(`${version} n'est pas rejouable via le gazetteer : moteur d'une autre famille`);
+	}
 	return resoudre(gaz, texte);
 }
 
