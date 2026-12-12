@@ -90,7 +90,9 @@ export function parseForumFeed(source: ForumSource, body: string): ForumMessage[
     const title = textOf(item.title);
     const link = hrefOf(item.link) || hrefOf(item.guid);
     return {
-      id: String(item.guid ?? link ?? `${source.id}:${index}`),
+      // guid avec attributs (isPermaLink=false) parse en objet : textOf en
+      // extrait le texte, sinon tous les items partagent "[object Object]".
+      id: textOf(item.guid) || link || `${source.id}:${index}`,
       sourceId: source.id,
       title,
       summary: textOf(item.description ?? item.summary ?? item.content),
@@ -159,13 +161,9 @@ export async function persistForumMessages(collection: ForumCollection): Promise
   }
   for (const [sourceId, entries] of bySource) {
     // Migration 206 : les événements doivent citer un run réel. Un run par
-    // source traitée, ouvert avant les inserts et toujours refermé.
-    let runId: number;
-    try {
-      runId = await openRun(sourceId, "ingest");
-    } catch {
-      continue;
-    }
+    // source traitée, ouvert avant les inserts et toujours refermé. Un échec
+    // d'ouverture remonte : un `continue` muet perdait la source en silence.
+    const runId = await openRun(sourceId, "ingest");
     let itemsNew = 0;
     let outcome: RunOutcome = { itemsIn: entries.length, itemsNew: 0 };
     try {
