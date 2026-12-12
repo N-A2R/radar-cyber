@@ -172,8 +172,14 @@ test("les 10 routes répondent 200 et une erreur explicite", async () => {
     assert.equal(session.statusCode, 200, `${route.path} avec session : ${session.body}`);
 
     const quota = await app.inject({ method: "GET", url: route.path, headers: { "x-api-key": zeroKey.key } });
-    assert.equal(quota.statusCode, 429, `${route.path} sans quota : ${quota.body}`);
-    assertEnvelope(quota.json(), "API_KEY_QUOTA_EXCEEDED");
+    if (route.path === "/api/v1/health") {
+      // Sonde de santé exemptée du quota par conception : une clé épuisée ne
+      // doit pas déclarer l'API morte.
+      assert.equal(quota.statusCode, 200, `${route.path} sans quota (sonde exemptée) : ${quota.body}`);
+    } else {
+      assert.equal(quota.statusCode, 429, `${route.path} sans quota : ${quota.body}`);
+      assertEnvelope(quota.json(), "API_KEY_QUOTA_EXCEEDED");
+    }
 
     if ("bad" in route && route.bad) {
       const bad = await app.inject({ method: "GET", url: `${route.path}${route.bad}` });
