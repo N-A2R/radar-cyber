@@ -19,7 +19,7 @@ import { promoteMatches } from "./quarantine/promote.js";
 import { fetchResilient } from "./collectors/http.js";
 import { collectors, executerCollecteur, executerPlan, planifierCycle } from "./collectors/index.js";
 import { enregistrerCycleCollecte } from "./collecte/supervision.js";
-import { ecrireEvenementCollecteur } from "./collecte/ingestion-collecteur.js";
+import { ecrireEvenementCollecteur, estRejetLigneIngestion, type ResultatIngestionCollecteur } from "./collecte/ingestion-collecteur.js";
 import { startLiveStream } from "./collecte/live.js";
 import { closeRun, openRun } from "./collecte/runs.js";
 import { consignerLot, type JournalEntry } from "./journal/index.js";
@@ -239,15 +239,25 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 					continue;
 				}
 				const portee = porteeRegionale(`${event.title} ${event.summary ?? ""}`, null);
-				const ecrit = await ecrireEvenementCollecteur(event, {
-					runId,
-					langue: langue.language,
-					regional: portee.regional,
-					regionalMotif: portee.motif,
-					pertinenceScore: pertinence.score,
-					pertinenceRule: pertinence.rule,
-					sourceUrlParDefaut: `urn:source:${c.id}`,
-				});
+				let ecrit: ResultatIngestionCollecteur;
+				try {
+					ecrit = await ecrireEvenementCollecteur(event, {
+						runId,
+						langue: langue.language,
+						regional: portee.regional,
+						regionalMotif: portee.motif,
+						pertinenceScore: pertinence.score,
+						pertinenceRule: pertinence.rule,
+						sourceUrlParDefaut: `urn:source:${c.id}`,
+					});
+				} catch (e: unknown) {
+					// Un rejet propre à une ligne (contrainte PG, sérialisation) n'avorte
+					// pas le lot : le reste des événements garde son curseur et sa
+					// clôture. Toute autre erreur est une panne infra et remonte.
+					if (!estRejetLigneIngestion(e)) throw e;
+					app.log.warn(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+					continue;
+				}
 				const champs = ecrit.champs ?? [];
 				if (ecrit.inserted_id !== null) {
 					itemsNew++;
