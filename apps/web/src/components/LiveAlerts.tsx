@@ -74,26 +74,62 @@ export type LiveAlertStreamOptions = {
 };
 
 /**
+ * Plus grand `id` d'alerte reçu depuis le chargement de la page, toutes
+ * connexions confondues. Le serveur émet les alertes par `id` croissant
+ * (même invariant que `addLiveAlert`), donc le dernier reçu est le max ;
+ * le `Math.max` au point de réception garde le curseur sain même si un
+ * message tardif ou rejoué arrivait avec un `id` inférieur.
+ */
+let dernierAlertIdRecu = 0;
+
+/**
  * Abonnement au canal `alert` de `/api/stream`. Le shell garde la main sur les
  * autres canaux (`event: new`) via `addEventListener` ; un seul EventSource par
  * session. Retourne aussi `close`, appelé au démontage ou au changement de jeton.
+ *
+ * Reconnexion : une nouvelle souscription repart de `dernierAlertIdRecu`
+ * (`?sinceAlertId=<max>`, curseur déjà supporté par la route) pour rejouer
+ * les alertes émises pendant l'interruption ; avant la première alerte,
+ * l'URL nue laisse le serveur partir du plus récent.
  */
 export function connectLiveAlerts({ onAlert, onConnection }: LiveAlertStreamOptions) {
+  let closed = false;
   // cookie radar_session : aucun jeton dans l'URL, aucun en-tête à poser.
-  const stream = new EventSource("/api/stream");
-  stream.onopen = () => onConnection?.(true);
-  stream.onerror = () => onConnection?.(false);
+  const url = dernierAlertIdRecu > 0 ? `/api/stream?sinceAlertId=${dernierAlertIdRecu}` : "/api/stream";
+  const stream = new EventSource(url);
+  // Pas de `onopen` victorieux : seul un payload parsé prouve que le flux
+  // livre réellement des alertes (voir le handler `alert` ci-dessous).
+  stream.onerror = () => {
+    if (closed) return;
+    onConnection?.(false);
+  };
   stream.addEventListener("alert", (raw) => {
+    if (closed) return;
     // MessageEvent SSE : `data` est une chaîne, même si le DOM la type mal.
     const message = raw as MessageEvent<string>;
     const alert = parseLiveAlert(message.data);
-    // Un message reçu prouve que le flux est vivant, même après un onerror.
+    if (!alert) {
+      // Charge illisible : on journalise, sans marquer le flux connecté —
+      // un badge « en direct » sur un payload inexploitable serait un mensonge.
+      console.error("LiveAlerts : charge utile SSE `alert` invalide, ignorée");
+      return;
+    }
+    dernierAlertIdRecu = Math.max(dernierAlertIdRecu, alert.id);
     onConnection?.(true);
-    if (alert) onAlert(alert);
+    onAlert(alert);
   });
   return {
-    addEventListener: (type: string, cb: (raw: MessageEvent) => void) => stream.addEventListener(type, cb),
-    close: () => stream.close(),
+    addEventListener: (type: string, cb: (raw: MessageEvent) => void) =>
+      stream.addEventListener(type, (raw) => {
+        if (closed) return;
+        cb(raw as MessageEvent);
+      }),
+    close: () => {
+      // Fermé d'abord : tout handler tardif (déjà en file) est ignoré ensuite.
+      if (closed) return;
+      closed = true;
+      stream.close();
+    },
   };
 }
 
