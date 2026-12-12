@@ -37,6 +37,20 @@ export type StoreReport = { inserted: number; duplicates: number };
  * rerunning the collector can never double-count a statement.
  */
 export async function storeStatements(items: OfficialStatement[]): Promise<StoreReport> {
+  // Le lot entier est validé avant tout run et toute insertion : sinon un item
+  // invalide avortait au milieu et laissait des commits partiels.
+  items.forEach((item, index) => {
+    const invalide = (raison: string): never => {
+      throw new TypeError(`communiqué ${index} invalide : ${raison}`);
+    };
+    if (!item || typeof item.sourceId !== "string" || item.sourceId.trim() === "") invalide("sourceId vide");
+    if (typeof item.title !== "string" || item.title.trim() === "") invalide("titre vide");
+    if (typeof item.url !== "string" || item.url.trim() === "") invalide("url vide");
+    try { canonicalUrl(item.url); } catch { invalide("url illisible"); }
+    if (!(item.publishedAt instanceof Date) || !Number.isFinite(item.publishedAt.getTime())) {
+      invalide("publishedAt invalide");
+    }
+  });
   let inserted = 0;
   let duplicates = 0;
   // Un run par source citée : il est ouvert avant le premier événement et clos
