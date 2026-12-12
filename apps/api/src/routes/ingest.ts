@@ -155,7 +155,9 @@ export default async function (app: FastifyInstance) {
     };
     const closeAll = async (status: "ok" | "error", error?: string) => {
       for (const run of runs.values()) {
-        await closeRun(run.id, { status, itemsIn: run.itemsIn, itemsNew: run.itemsNew, ...(error ? { error } : {}) }).catch(() => {});
+        await closeRun(run.id, { status, itemsIn: run.itemsIn, itemsNew: run.itemsNew, ...(error ? { error } : {}) }).catch((err) => {
+          app.log.error(err, `[ingest] closeRun(${run.id}) échoué`);
+        });
       }
     };
     try {
@@ -262,7 +264,12 @@ export default async function (app: FastifyInstance) {
           });
         }
       }
-      if (faits.length > 0) await consignerLot(faits);
+      if (faits.length > 0) {
+        const lot = await consignerLot(faits);
+        if (lot.lacunes > 0 || lot.erreurs.length > 0) {
+          app.log.warn(`[ingest] journal : ${lot.consignes} fait(s) consigné(s), ${lot.lacunes} lacune(s), ${lot.erreurs.length} échec(s) — ${lot.erreurs[0]?.slice(0, 120) ?? ""}`);
+        }
+      }
     } catch (error) {
       await closeAll("error", error instanceof Error ? error.message : String(error));
       throw error;
