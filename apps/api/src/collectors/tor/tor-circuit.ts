@@ -89,6 +89,12 @@ export function rotatedTorSocks(source: string, env: NodeJS.ProcessEnv = process
 
 /** Délai restant avant de retenter une source (0 si elle est disponible). */
 export function torBackoffRemainingMs(source: string, now = Date.now()): number {
+  // Expiration ≠ succès : on neutralise retryAt mais on garde `failures`,
+  // sinon le prochain échec repart au 1er palier et rotatedTorSocks peut
+  // réutiliser le même endpoint. Seul resetTorBackoff remet à zéro.
+  for (const s of state.values()) {
+    if (s.retryAt <= now) s.retryAt = 0;
+  }
   const s = state.get(source);
   return s ? Math.max(0, s.retryAt - now) : 0;
 }
@@ -118,17 +124,22 @@ export function torCircuitStats(): {
   sources_en_backoff: number;
   par_source: Record<string, { failures: number; cause: TorCause; retry_after_s: number }>;
 } {
+  const now = Date.now();
   const par_source: Record<string, { failures: number; cause: TorCause; retry_after_s: number }> = {};
   for (const [source, s] of state) {
+    if (s.retryAt <= now) {
+      s.retryAt = 0;
+      continue;
+    }
     par_source[source] = {
       failures: s.failures,
       cause: s.cause,
-      retry_after_s: Math.ceil(Math.max(0, s.retryAt - Date.now()) / 1000),
+      retry_after_s: Math.ceil(Math.max(0, s.retryAt - now) / 1000),
     };
   }
   return {
     endpoints: torEndpoints().length,
-    sources_en_backoff: state.size,
+    sources_en_backoff: Object.keys(par_source).length,
     par_source,
   };
 }

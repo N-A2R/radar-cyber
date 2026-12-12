@@ -10,6 +10,7 @@ import {
   resetTorState,
   rotatedTorSocks,
   torBackoffRemainingMs,
+  torCircuitStats,
   torFailureCount,
 } from "../src/collectors/tor/tor-circuit.js";
 
@@ -85,6 +86,33 @@ test("un succès remet le circuit et le backoff à zéro", () => {
   resetTorBackoff("onion:ccw:alpha");
   assert.equal(torBackoffRemainingMs("onion:ccw:alpha"), 0);
   assert.equal(torFailureCount("onion:ccw:alpha"), 0);
+});
+
+test("l'expiration du backoff ne remet pas les échecs à zéro : le 2e échec escalade", () => {
+  const env = { RADAR_TOR_SOCKS_LIST: "socks5h://127.0.0.1:9050,socks5h://127.0.0.1:9051" };
+  const source = "onion:ccw:expire";
+  const t0 = 1_000_000;
+  const d1 = noteTorFailure(source, new Error("circuit"), t0);
+  assert.equal(d1, TOR_BACKOFF_DELAYS.circuit[0]);
+  assert.equal(new URL(rotatedTorSocks(source, env)!).port, "9051");
+  // Délai écoulé : l'éviction paresseuse neutralise le backoff…
+  assert.equal(torBackoffRemainingMs(source, t0 + d1), 0);
+  // …mais `failures` survit : même endpoint évité, palier suivant au 2e échec.
+  assert.equal(torFailureCount(source), 1);
+  assert.equal(new URL(rotatedTorSocks(source, env)!).port, "9051");
+  const d2 = noteTorFailure(source, new Error("circuit"), t0 + d1);
+  assert.equal(d2, TOR_BACKOFF_DELAYS.circuit[1]);
+  assert.equal(torFailureCount(source), 2);
+});
+
+test("les stats excluent une source expirée sans effacer ses échecs", () => {
+  const source = "onion:ccw:expire-stats";
+  const past = Date.now() - TOR_BACKOFF_DELAYS.circuit[0]! - 1;
+  noteTorFailure(source, new Error("circuit"), past);
+  const stats = torCircuitStats();
+  assert.equal(stats.sources_en_backoff, 0);
+  assert.equal(stats.par_source[source], undefined);
+  assert.equal(torFailureCount(source), 1);
 });
 
 test("sans RADAR_TOR_SOCKS ni liste, aucune URL de circuit n'est fabriquée", () => {
