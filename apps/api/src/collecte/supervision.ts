@@ -12,7 +12,11 @@
  */
 import { query, withTransaction, type QueryResult } from "../db.js";
 import { ALERT_SCOPE_SUPERVISION } from "../alert-scope.js";
-import { detecterSourcesMuettes } from "../analyse/agent-source-muette.js";
+import {
+  detecterSourcesMuettes,
+  FENETRE_CADENCE_JOURS,
+  SEUIL_SILENCE_JOURS,
+} from "../analyse/agent-source-muette.js";
 
 /** Fenêtre lue pour juger une source muette : 7 j de cadence + 3 j de silence. */
 export const FENETRE_OBSERVATION_JOURS = 14;
@@ -212,18 +216,33 @@ async function ecrireAlertes(
     }));
   }
 
-  const depuis = new Date(maintenant.getTime() - FENETRE_OBSERVATION_JOURS * JOUR_MS).toISOString();
+  // La cadence du détecteur est ancrée sur le DERNIER événement de la source :
+  // une fenêtre fixe avant maintenant tronquerait la semaine de cadence d'une
+  // source muette depuis plus de FENETRE_OBSERVATION_JOURS jours, et elle
+  // n'alerterait plus. On ne lit donc que les sources déjà au-delà du seuil de
+  // silence, et pour chacune sa seule fenêtre de cadence avant son dernier run.
   const runs = await client.query<{ sourceId: string; id: string | number; date: string }>(
-    `SELECT cr.source_id AS "sourceId", cr.id::text AS id, cr.finished_at::text AS date
+    `WITH derniers AS (
+       SELECT cr.source_id, MAX(cr.finished_at) AS dernier
+         FROM collector_run cr
+         JOIN source s ON s.id = cr.source_id
+        WHERE s.enabled
+          AND cr.kind IN ('live', 'scan', 'ingest')
+          AND cr.status = 'ok'
+          AND cr.items_in > 0
+          AND cr.finished_at <= $1::timestamptz
+        GROUP BY cr.source_id
+       HAVING MAX(cr.finished_at) <= $1::timestamptz - ($2::int * interval '1 day')
+     )
+     SELECT cr.source_id AS "sourceId", cr.id::text AS id, cr.finished_at::text AS date
        FROM collector_run cr
-       JOIN source s ON s.id = cr.source_id
-      WHERE s.enabled
-        AND cr.kind IN ('live', 'scan', 'ingest')
+       JOIN derniers d ON d.source_id = cr.source_id
+      WHERE cr.kind IN ('live', 'scan', 'ingest')
         AND cr.status = 'ok'
         AND cr.items_in > 0
-        AND cr.finished_at >= $1::timestamptz
-        AND cr.finished_at <= $2::timestamptz`,
-    [depuis, maintenant.toISOString()],
+        AND cr.finished_at > d.dernier - ($3::int * interval '1 day')
+        AND cr.finished_at <= d.dernier`,
+    [maintenant.toISOString(), SEUIL_SILENCE_JOURS, FENETRE_CADENCE_JOURS],
   );
   const parSource = new Map<string, { id: string; evenements: { date: string; id: number | string }[] }>();
   for (const ligne of runs.rows) {
