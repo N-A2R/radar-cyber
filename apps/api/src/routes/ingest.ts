@@ -297,7 +297,7 @@ export default async function (app: FastifyInstance) {
             subject: ligne.dedupKey,
             summary: `${ligne.sourceId} : événement admis via POST /api/ingest`,
             actor: "collecteur:ingest_http",
-            payload: { family: ligne.family, assertionType: ligne.assertionType },
+            payload: { family: ligne.family, assertionType: ligne.assertionType, runId: ligne.run.id },
             validAt: ligne.observedAt,
           });
         }
