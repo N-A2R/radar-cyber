@@ -29,7 +29,7 @@ export default async function (app: FastifyInstance) {
 				 WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.source_id = s.id AND e.created_at >= now() - interval '24 hours')
 				   AND s.enabled IS NOT DISTINCT FROM true`,
 			);
-			sourcesMuettes = r.rows[0]?.n ?? 0;
+			sourcesMuettes = r.rows[0]?.n ?? null;
 		} catch {
 			// Requête sources muettes en échec : non mesuré (null), pas 0.
 			sourcesMuettes = null;
@@ -48,7 +48,7 @@ export default async function (app: FastifyInstance) {
 				`SELECT (SELECT count(*)::int FROM schema_migrations) AS n,
 				        (SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1) AS derniere`,
 			);
-			migrations = r.rows[0]?.n ?? 0;
+			migrations = r.rows[0]?.n ?? null;
 			derniereMigration = r.rows[0]?.derniere ?? null;
 		} catch {
 			// Requête schema_migrations en échec : non mesuré (null), pas 0.
