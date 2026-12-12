@@ -10,6 +10,11 @@ export function canonicalUrl(value: string): string {
   const url = new URL(value);
   url.hash = "";
   for (const key of Object.keys(TRACKING_PARAMS)) url.searchParams.delete(key);
+  // Paramètres triés : ?b=2&a=1 et ?a=1&b=2 sont la même ressource.
+  const params = [...url.searchParams.entries()].sort(
+    (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0),
+  );
+  url.search = params.length > 0 ? new URLSearchParams(params).toString() : "";
   url.pathname = url.pathname.replace(/\/+$/, "") || "/";
   return url.toString();
 }
