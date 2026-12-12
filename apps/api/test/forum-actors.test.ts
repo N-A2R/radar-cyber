@@ -120,3 +120,16 @@ test("stored actor mentions are idempotent and feed the public aggregate", async
   );
   assert.deepEqual(rows.rows.map((row) => row.actor_key), ["noname", "zataz"]);
 });
+
+test("un message dupliqué n'est compté qu'une fois (mentions, messages, sources)", () => {
+  const msg = {
+    id: "dup-1", sourceId: "forum-dup", title: "Ransomware contre une PME de Bordeaux",
+    summary: "Le groupe LockBit revendique l'attaque.", url: "https://forum.exemple/dup-1",
+    observedAt: "2026-12-01T10:00:00Z", actorHint: null,
+  } as never;
+  const une = summarizeActorActivity([msg]);
+  const deux = summarizeActorActivity([msg, { ...msg }]);
+  assert.equal(deux.mentions, une.mentions, "pas de double comptage des mentions");
+  assert.equal(deux.messagesWithActors, une.messagesWithActors);
+  assert.deepEqual(deux.byActor.map((a) => [a.key, a.messages, a.sources]), une.byActor.map((a) => [a.key, a.messages, a.sources]));
+});
