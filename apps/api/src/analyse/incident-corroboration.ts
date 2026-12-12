@@ -123,12 +123,18 @@ export function incidentKey(event: CorroborationEvent): string {
   return `${victimKey(event)}|${claimGroup(event)}`;
 }
 
+/**
+ * Instant de la revendication. Une date absente ou illisible est une erreur
+ * explicite : la replier sur 0 (epoch) l'ancrait en 1970 et faisait conclure à
+ * tort à un délai de 48 h écoulé (« after_delay » = nommage autorisé).
+ */
 export function claimTime(event: CorroborationEvent): number {
   const claimed = text(event.evidence?.claimed_at);
   const at = claimed ? Date.parse(claimed) : Number.NaN;
   if (Number.isFinite(at)) return at;
   const observed = event.observedAt ? Date.parse(event.observedAt) : Number.NaN;
-  return Number.isFinite(observed) ? observed : 0;
+  if (Number.isFinite(observed)) return observed;
+  throw new RangeError(`revendication ${event.id} sans date exploitable (claimed_at/observed_at)`);
 }
 
 export function isIncident(event: CorroborationEvent): boolean {

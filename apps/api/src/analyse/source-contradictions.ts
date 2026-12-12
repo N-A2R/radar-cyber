@@ -117,9 +117,12 @@ export function subjectKey(event: ContradictionEvent): string | null {
   return domain === null ? null : `domain:${normalizeKey(domain)}`;
 }
 
+/// Une date illisible est une erreur explicite : la replier sur 0 (epoch)
+/// fabriquait une contradiction dans la fenêtre de 1970.
 function timeOf(event: ContradictionEvent): number {
   const value = Date.parse(event.observedAt);
-  return Number.isFinite(value) ? value : 0;
+  if (!Number.isFinite(value)) throw new RangeError(`événement ${event.id} sans date exploitable`);
+  return value;
 }
 
 function byTime(a: ContradictionEvent, b: ContradictionEvent): number {

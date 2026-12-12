@@ -184,3 +184,9 @@ test("a blank organisation department is treated as absent", async () => {
   }
 });
 
+
+test("une date corrompue n'ancre plus la revendication à l'epoch", () => {
+  const sansDate = claim(3, { evidence: {}, observedAt: null });
+  assert.throws(() => claimTime(sansDate), /date|invalide|absente/i,
+    "une date absente ne doit pas devenir 1970 et autoriser after_delay");
+});
