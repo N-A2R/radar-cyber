@@ -26,13 +26,40 @@ export function installRelanceSource(app: FastifyInstance): void {
     "/sources/:id/collecte",
     { preHandler: requireRole("admin") },
     async (req, reply) => {
+      const parsed = parseBody(EmptyBody, req.body);
+      if (!parsed.success) return invalidBody(reply, parsed.error);
       const id = req.params.id;
+      // Les ids réels sont des slugs texte (`cert_fr`, `cisa_kev`,
+      // `hermes_radar_cyber`…), jamais des entiers : comme morte/reactiver,
+      // l'id est passé tel quel à la requête paramétrée — seul un slug non
+      // vide est accepté ici, un slug inconnu relève du 404 ci-dessous.
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) throw badRequest("identifiant invalide");
+      const acteur = `humain:${req.user?.email ?? "admin"}`;
       const { rows } = await query<SourceRelance>("SELECT id, enabled, kind, pret_a_collecter FROM source WHERE id=$1", [id]);
       const source = rows[0];
       if (!source) throw notFound("source introuvable");
       if (!source.enabled) throw conflict("source désactivée");
       if (source.pret_a_collecter === false) throw conflict("source en attente de branchement");
       if (!app.lanceurCollecte) throw serviceUnavailable("collecte indisponible dans cette composition");
+      // Même patron que morte/reactiver : le journal est la condition du
+      // succès, s'il refuse la transaction est annulée et le 202 n'est pas
+      // envoyé. La trace est donc écrite AVANT le lancement : si le journal
+      // échoue, aucune collecte ne tourne sans trace. Contrepartie assumée :
+      // si le lanceur refuse ensuite (« déjà en cours »), la trace consignée
+      // reste celle d'une relance *demandée*, d'où le libellé ci-dessous.
+      await withTransaction(async (client) => {
+        const trace = await consignerAvec(
+          (sql, params) => client.query(sql, params as unknown[]),
+          {
+            kind: "source.changed",
+            subject: id,
+            summary: `source ${id} : relance manuelle demandée`,
+            actor: acteur,
+            payload: { transition: "relance", kind: source.kind },
+          },
+        );
+        if (!trace.ok) throw new Error(`journal indisponible : ${trace.error}`);
+      });
       if (!app.lanceurCollecte(id, source)) throw conflict("collecte déjà en cours");
       return reply.code(202).send({ id, lancee: true });
     },
