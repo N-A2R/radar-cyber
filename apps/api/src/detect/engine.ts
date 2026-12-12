@@ -32,29 +32,37 @@ function confidenceRank(value: unknown): number {
 }
 
 
+const CACHE_TTL_MS = 60_000;
+
 let cachedRules: Rule[] | null = null;
+let rulesLoadedAt = 0;
 
 export async function loadRules(force = false): Promise<Rule[]> {
-  if (cachedRules && !force) return cachedRules;
+  if (cachedRules && !force && Date.now() - rulesLoadedAt < CACHE_TTL_MS) return cachedRules;
   const r = await query<{ id: string; name: string; description: string | null; severity: number; enabled: boolean; match: unknown; action: string }>("SELECT id, name, description, severity, enabled, match, action FROM detection_rule WHERE enabled = true");
   cachedRules = r.rows.map((row) => ({ id: row.id, name: row.name, description: row.description, severity: row.severity, enabled: row.enabled, match: (typeof row.match === "string" ? JSON.parse(row.match as string) : row.match) as RuleMatch, action: row.action }));
+  rulesLoadedAt = Date.now();
   return cachedRules;
 }
 
 let cachedRuleThresholds: Map<string, number> | null = null;
+let ruleThresholdsLoadedAt = 0;
 
 /**
  * Seuils calibrés par règle (table `rule_calibration`, holdout 30 jours).
  *
  * Chargés une fois puis gardés en mémoire : les relire à chaque événement
- * ferait payer une requête par évaluation. `force` recharge après une mesure.
+ * ferait payer une requête par évaluation. Le cache expire après
+ * `CACHE_TTL_MS` pour absorber les mutations en base ; `force` recharge
+ * immédiatement après une mesure.
  */
 export async function loadRuleThresholds(force = false): Promise<Map<string, number>> {
-  if (cachedRuleThresholds && !force) return cachedRuleThresholds;
+  if (cachedRuleThresholds && !force && Date.now() - ruleThresholdsLoadedAt < CACHE_TTL_MS) return cachedRuleThresholds;
   const r = await query<{ rule_id: string; threshold: string }>(
     "SELECT rule_id, threshold FROM rule_calibration"
   );
   cachedRuleThresholds = new Map(r.rows.map((row) => [row.rule_id, Number(row.threshold)]));
+  ruleThresholdsLoadedAt = Date.now();
   return cachedRuleThresholds;
 }
 
