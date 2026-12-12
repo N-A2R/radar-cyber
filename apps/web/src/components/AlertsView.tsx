@@ -227,7 +227,15 @@ export default function AlertsView({ canWrite, onUnauthorized, onOpenEvent, refr
       });
   }, [status, severity, onUnauthorized]);
 
-  useEffect(reload, [reload, refreshSignal]);
+  useEffect(() => {
+    reload();
+    // Invalide tout chargement en vol au démontage (et avant un reload) :
+    // les gardes `current !== loadId.current` empêchent alors setState et
+    // un onUnauthorized tardif (401) sur un composant démonté.
+    return () => {
+      loadId.current++;
+    };
+  }, [reload, refreshSignal]);
 
   const totals = useMemo(() => {
     const source = stats ?? rows.map((row) => ({ status: row.status, severity: row.severity, count: "1" }));
