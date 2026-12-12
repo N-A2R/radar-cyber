@@ -22,6 +22,10 @@ export interface SmtpOptions {
 
 const ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
+// Total session deadline (all commands combined), aligned on the default
+// per-command inactivity timeout (15s in sendSmtpEmail / alert-delivery).
+const SMTP_SESSION_DEADLINE_MS = 15_000;
+
 interface ReplyGate {
   promise: Promise<string>;
   resolve: (reply: string) => void;
@@ -116,7 +120,19 @@ export async function sendSmtpEmail(options: SmtpOptions, subject: string, text:
   const socket: Socket = options.secure
     ? connectTls({ host, port, servername: host, timeout: timeoutMs })
     : connectNet({ host, port });
-  await once(socket, options.secure ? "secureConnect" : "connect");
+  // Socket inactivity timeout alone lets a slow-trickling peer hold the
+  // session forever; bound the whole session and destroy it at expiry.
+  let activeSocket: Socket = socket;
+  const sessionDeadline = setTimeout(() => {
+    activeSocket.destroy(new Error("SMTP session deadline exceeded"));
+  }, Math.max(timeoutMs, SMTP_SESSION_DEADLINE_MS));
+  sessionDeadline.unref?.();
+  try {
+    await once(socket, options.secure ? "secureConnect" : "connect");
+  } catch (error) {
+    clearTimeout(sessionDeadline);
+    throw error;
+  }
 
   let session = new SmtpSession(socket, timeoutMs);
   try {
@@ -133,7 +149,9 @@ export async function sendSmtpEmail(options: SmtpOptions, subject: string, text:
     if (!options.secure && /\bSTARTTLS\b/i.test(ehlo)) {
       await session.command("STARTTLS", 220);
       session.detach();
-      const tlsSocket = connectTls({ socket, servername: host, rejectUnauthorized: true });
+      const tlsSocket = connectTls({ socket, servername: host, rejectUnauthorized: true, timeout: timeoutMs });
+      activeSocket = tlsSocket;
+      tlsSocket.setTimeout(timeoutMs, () => tlsSocket.destroy(new Error("SMTP STARTTLS timeout")));
       await once(tlsSocket, "secureConnect");
       session = new SmtpSession(tlsSocket, timeoutMs);
       ehlo = await session.command("EHLO localhost", 250);
@@ -160,6 +178,7 @@ export async function sendSmtpEmail(options: SmtpOptions, subject: string, text:
     );
     await session.command("QUIT", 221).catch(() => undefined);
   } finally {
+    clearTimeout(sessionDeadline);
     session.detach();
     socket.destroy();
   }
