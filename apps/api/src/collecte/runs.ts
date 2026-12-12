@@ -47,23 +47,56 @@ export async function openRunWith(
   return id;
 }
 
+/** Borne de sérialisation de `items_rejected` : 8 Kio, comme les autres plafonds du dépôt. */
+const MAX_ITEMS_REJECTED_BYTES = 8 * 1024;
+
+/** Compteur sain : négatif, `NaN` ou `Infinity` sont ramenés à 0. */
+function compteurSain(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Sérialise `itemsRejected` en JSON borné à 8 Kio. La colonne est en `jsonb` :
+ * on ne peut pas tronquer la chaîne sérialisée (JSON invalide), on garde donc
+ * un aperçu du préfixe terminé par `…` (pattern `tronquer()` du dépôt),
+ * réduit jusqu'à tenir dans la borne.
+ */
+function serialiserItemsRejected(itemsRejected: Record<string, unknown> | null | undefined): string | null {
+  if (!itemsRejected) return null;
+  const texte = JSON.stringify(itemsRejected);
+  const encodeur = new TextEncoder();
+  if (encodeur.encode(texte).length <= MAX_ITEMS_REJECTED_BYTES) return texte;
+  let apercu = texte.slice(0, 1024);
+  let borne = JSON.stringify({ tronque: true, apercu: `${apercu}…` });
+  while (apercu.length > 0 && encodeur.encode(borne).length > MAX_ITEMS_REJECTED_BYTES) {
+    apercu = apercu.slice(0, Math.floor(apercu.length / 2));
+    borne = JSON.stringify({ tronque: true, apercu: `${apercu}…` });
+  }
+  return borne;
+}
+
 /** Clôt un run avec ses compteurs ; `error` est borné comme avant la 206. */
 export async function closeRunWith(run: SqlRunner, runId: number, outcome: RunOutcome = {}): Promise<void> {
-  await run(
+  const { rowCount } = await run(
     `UPDATE collector_run
         SET finished_at = now(), status = $2, items_in = $3, items_new = $4,
             items_skipped = $5, items_rejected = $6, error = $7
-      WHERE id = $1`,
+      WHERE id = $1 AND status = 'running'`,
     [
       runId,
       outcome.status ?? "ok",
-      outcome.itemsIn ?? 0,
-      outcome.itemsNew ?? 0,
-      outcome.itemsSkipped ?? 0,
-      outcome.itemsRejected ? JSON.stringify(outcome.itemsRejected) : null,
+      compteurSain(outcome.itemsIn),
+      compteurSain(outcome.itemsNew),
+      compteurSain(outcome.itemsSkipped),
+      serialiserItemsRejected(outcome.itemsRejected),
       outcome.error ? outcome.error.slice(0, 500) : null,
     ],
   );
+  if (rowCount !== 1) {
+    throw new Error(
+      `clôture du run de collecte ${runId} impossible : run inexistant ou déjà clos (rowCount=${rowCount ?? "indéfini"})`,
+    );
+  }
 }
 
 /** Variante sur le pool de collecte (cas courant hors transaction). */

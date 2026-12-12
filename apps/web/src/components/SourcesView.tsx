@@ -39,6 +39,30 @@ const STATUS_CELL_LABEL: Record<SourceStatus, string> = {
   pending: "jamais",
 };
 
+/**
+ * Entrées de motifs dont la valeur est un nombre fini. Défense contre un
+ * serveur antérieur qui réémettrait la forme tronquée stockée en base
+ * (`{ tronque: true, apercu: string }` > 8 Kio) : `tronque`/`apercu`
+ * n'ont pas de valeur numérique et sortent ici, au lieu d'être affichés
+ * comme motifs avec un dominant en `NaN`.
+ */
+export function entreesMotifsSaines(
+  motifs: Record<string, number> | null | undefined,
+): [string, number][] {
+  if (!motifs || typeof motifs !== "object") return [];
+  return Object.entries(motifs).filter(
+    (entree): entree is [string, number] =>
+      typeof entree[1] === "number" && Number.isFinite(entree[1]),
+  );
+}
+
+/** Motif dominant recalculé sur les seules valeurs saines ; `null` si aucune. */
+export function motifDominantSain(source: Pick<Source, "motifs">): string | null {
+  const entrees = entreesMotifsSaines(source.motifs);
+  if (entrees.length === 0) return null;
+  return [...entrees].sort((a, b) => b[1] - a[1])[0][0];
+}
+
 type SortKey =
   | "name"
   | "family"
@@ -183,8 +207,8 @@ function compareSources(a: Source, b: Source, key: SortKey, dir: SortDir): numbe
     case "motif": {
       // Les motifs absents en fin de liste dans les deux sens : « non mesuré »
       // n'est pas « aucun rejet ».
-      const av = a.motifDominant;
-      const bv = b.motifDominant;
+      const av = motifDominantSain(a);
+      const bv = motifDominantSain(b);
       if (av === null) return bv === null ? 0 : 1;
       if (bv === null) return -1;
       return av.localeCompare(bv, "fr") * sign;
@@ -340,7 +364,7 @@ export default function SourcesView({ sources, loading, error, onRetry }: Source
           lisent sans rendre · {yields.muette} muette{yields.muette > 1 ? "s" : ""} ·{" "}
           {yields.inconnue} non mesurée{yields.inconnue > 1 ? "s" : ""}
         </p>
-        {sources.some((s) => s.motifDominant !== null) && (
+        {sources.some((s) => motifDominantSain(s) !== null) && (
           <p className="sources-view__yield" aria-label="Motifs de rejet">
             Rejets dominants :{" "}
             {/*
@@ -348,9 +372,9 @@ export default function SourcesView({ sources, loading, error, onRetry }: Source
               on filtre sur le type réel, pas sur `!== null`, sinon un champ
               absent fait planter tout l'écran.
             */}
-            {[...new Set(sources.map((s) => s.motifDominant).filter((m): m is string => typeof m === "string"))]
+            {[...new Set(sources.map((s) => motifDominantSain(s)).filter((m): m is string => typeof m === "string"))]
               .slice(0, 4)
-              .map((motif) => `${motifLabel(motif)} (${sources.filter((s) => s.motifDominant === motif).length})`)
+              .map((motif) => `${motifLabel(motif)} (${sources.filter((s) => motifDominantSain(s) === motif).length})`)
               .join(" · ")}
           </p>
         )}
@@ -434,6 +458,8 @@ export default function SourcesView({ sources, loading, error, onRetry }: Source
           </thead>
           <tbody>
             {pageRows.map((source) => {
+              const motifsSaines = entreesMotifsSaines(source.motifs);
+              const motifDominant = motifDominantSain(source);
               const status = sourceStatus(source);
               const production = lastProductionAt(source);
               const rouge = isSourceRouge(source);
@@ -500,22 +526,22 @@ export default function SourcesView({ sources, loading, error, onRetry }: Source
                     )}
                   </td>
                   <td className="sources-table__cell sources-table__cell--motif sources-table__motif">
-                    {source.motifDominant === null ? (
+                    {motifDominant === null ? (
                       <span className="sources-table__unmeasured">non mesuré</span>
                     ) : (
                       <span
                         className="sources-motif"
                         title={
-                          source.motifs
-                            ? Object.entries(source.motifs)
-                                .sort((x, y) => Number(y[1]) - Number(x[1]))
+                          motifsSaines.length > 0
+                            ? [...motifsSaines]
+                                .sort((x, y) => y[1] - x[1])
                                 .map(([motif, n]) => `${motifLabel(motif)} : ${n}`)
                                 .join("\n")
                             : undefined
                         }
                       >
-                        {motifLabel(source.motifDominant)}
-                        {source.motifs ? ` (${source.motifs[source.motifDominant] ?? 0})` : null}
+                        {motifLabel(motifDominant)}
+                        {` (${source.motifs?.[motifDominant] ?? 0})`}
                       </span>
                     )}
                   </td>
