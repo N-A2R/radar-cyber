@@ -107,9 +107,14 @@ function frenchDate(date: string | null): string {
   return `${day}/${month}/${year}`;
 }
 
+/** Neutralise une citation forgée : seul le champ structuré `run_id` est cité. */
+function inlineText(value: string): string {
+  return value.replace(/\[event:\d+\]/gi, "[event:?]").replace(/\s+/g, " ").trim();
+}
+
 function phraseFor(row: EventRow, id: number): string {
-  const sourceName = row.source_name || row.source_id;
-  return `Le ${frenchDate(row.date)}, l'organisation ${row.organisation} (département ${row.department}) est associée à l'événement de famille ${row.family} : « ${row.title} ». Preuve : [event:${id}] — source ${sourceName} (${row.source_url}), run de collecte ${row.run_id}.`;
+  const sourceName = inlineText(row.source_name || row.source_id);
+  return `Le ${frenchDate(row.date)}, l'organisation ${inlineText(row.organisation)} (département ${inlineText(row.department)}) est associée à l'événement de famille ${inlineText(row.family)} : « ${inlineText(row.title)} ». Preuve : [event:${id}] — source ${sourceName} (${row.source_url}), run de collecte ${row.run_id}.`;
 }
 
 /**
