@@ -8,6 +8,19 @@ import { evenementPublicSql } from "../security/tlp.js";
 export const MAX_ATTEMPTS = 10;
 /** Limite par passage pour ne jamais bloquer la collecte. */
 const BATCH_LIMIT = 50;
+/** Défaut aligné sur le délai SMTP (`emailTimeoutMs`) pour les envois HTTP. */
+const DEFAULT_WEBHOOK_TIMEOUT_MS = 15_000;
+/** Corps sérialisé maximal envoyé à un canal externe (64 Kio). Au-delà : échec propre, jamais de JSON tronqué illisible. */
+const MAX_REQUEST_BODY_BYTES = 64 * 1024;
+/** Réponse lue au plus sur 8 Kio : seul un préfixe sert au message d'erreur (tronqué ensuite à 200 caractères). */
+const MAX_RESPONSE_BYTES = 8 * 1024;
+
+/** Même validation que `emailTimeoutMs` : entier borné, sinon le défaut aligné SMTP. Tolère un cfg partiel. */
+function validWebhookTimeoutMs(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 100 && value <= 120_000
+    ? value
+    : DEFAULT_WEBHOOK_TIMEOUT_MS;
+}
 
 export interface DeliveryConfig {
   webhookUrl?: string;
@@ -27,6 +40,8 @@ export interface DeliveryConfig {
   emailSecure?: boolean;
   /** Délai maximal d'une session SMTP, en millisecondes. */
   emailTimeoutMs?: number;
+  /** Délai maximal des appels webhook/Telegram, en millisecondes. */
+  webhookTimeoutMs?: number;
 }
 
 export interface DeliveryAlert {
@@ -84,9 +99,12 @@ export function readDeliveryConfig(env: NodeJS.ProcessEnv = process.env): Delive
   const emailTimeoutRaw = Number(env.RADAR_ALERT_EMAIL_TIMEOUT_MS ?? 15_000);
   const emailTimeoutMs = Number.isInteger(emailTimeoutRaw) && emailTimeoutRaw >= 100 && emailTimeoutRaw <= 120_000
     ? emailTimeoutRaw : 15_000;
+  const webhookTimeoutMs = validWebhookTimeoutMs(
+    Number(env.RADAR_ALERT_WEBHOOK_TIMEOUT_MS ?? DEFAULT_WEBHOOK_TIMEOUT_MS),
+  );
   return {
     webhookUrl, webhookSecret, telegramBotToken, telegramChatId, webBaseUrl,
-    emailHost, emailPort, emailFrom, emailTo, emailUser, emailPassword, emailSecure, emailTimeoutMs,
+    emailHost, emailPort, emailFrom, emailTo, emailUser, emailPassword, emailSecure, emailTimeoutMs, webhookTimeoutMs,
   };
 }
 
@@ -198,34 +216,93 @@ export function buildDeliveryMessage(alert: DeliveryAlert, cfg: DeliveryConfig =
   return { alertId: base.alertId, subject: base.subject, text: lines.join("\n"), payload };
 }
 
-async function sendWebhook(url: string, payload: Record<string, unknown>, secret: string): Promise<void> {
+/** Refuse un corps sérialisé >64 Kio avant tout réseau ; l'erreur suit le chemin `markFailed` existant. */
+function assertRequestBodyBounded(rawBody: string, channel: string): void {
+  const bytes = Buffer.byteLength(rawBody, "utf8");
+  if (bytes > MAX_REQUEST_BODY_BYTES) {
+    throw new Error(`${channel}: corps sérialisé ${bytes} octets > limite ${MAX_REQUEST_BODY_BYTES}`);
+  }
+}
+
+/**
+ * Lit la réponse par chunks avec compteur, plafonné à 8 Kio, puis annule le
+ * reader : un récepteur géant ne fait jamais matérialiser tout le corps.
+ */
+async function readBoundedResponseText(res: Response): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (total + value.byteLength > MAX_RESPONSE_BYTES) {
+        const remaining = MAX_RESPONSE_BYTES - total;
+        if (remaining > 0) text += decoder.decode(value.subarray(0, remaining), { stream: true });
+        await reader.cancel();
+        break;
+      }
+      total += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function sendWebhook(
+  url: string,
+  payload: Record<string, unknown>,
+  secret: string,
+  timeoutMs?: number,
+): Promise<void> {
   // Le corps est sérialisé une seule fois : la signature porte sur les octets
   // réellement envoyés, pas sur une seconde sérialisation.
   const rawBody = JSON.stringify(payload);
+  assertRequestBodyBounded(rawBody, "webhook");
   const res = await fetch(url, {
     method: "POST",
     headers: buildSignedWebhookHeaders(secret, rawBody),
     body: rawBody,
+    signal: AbortSignal.timeout(validWebhookTimeoutMs(timeoutMs)),
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
+    const body = await readBoundedResponseText(res).catch(() => "");
     throw new Error(`webhook HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
   }
 }
 
-async function sendTelegram(botToken: string, chatId: string, text: string): Promise<void> {
+async function sendTelegram(
+  botToken: string,
+  chatId: string,
+  text: string,
+  timeoutMs?: number,
+): Promise<void> {
   const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+  const rawBody = JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true });
+  assertRequestBodyBounded(rawBody, "telegram");
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+    body: rawBody,
+    signal: AbortSignal.timeout(validWebhookTimeoutMs(timeoutMs)),
   });
+  // Une seule lecture bornée sert l'erreur HTTP comme la réponse 200.
+  const body = await readBoundedResponseText(res).catch(() => "");
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
     throw new Error(`telegram HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
   }
   // Telegram peut répondre 200 avec ok=false.
-  const json = (await res.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
+  let json: { ok?: boolean; description?: string } | null = null;
+  try {
+    json = body ? (JSON.parse(body) as { ok?: boolean; description?: string }) : null;
+  } catch {
+    json = null;
+  }
   if (json && json.ok === false) {
     throw new Error(`telegram: ${json.description ?? "réponse invalide"}`);
   }
@@ -324,7 +401,7 @@ export async function deliverPendingAlerts(
         if (!(await alertStillOpen(alert.id))) {
           interrupted = true;
         } else {
-          await sendWebhook(cfg.webhookUrl, msg.payload, cfg.webhookSecret ?? "");
+          await sendWebhook(cfg.webhookUrl, msg.payload, cfg.webhookSecret ?? "", cfg.webhookTimeoutMs);
           webhookOk = true;
           await markChannelDelivered(alert.id, "webhook");
         }
@@ -333,7 +410,7 @@ export async function deliverPendingAlerts(
         if (!(await alertStillOpen(alert.id))) {
           interrupted = true;
         } else {
-          await sendTelegram(cfg.telegramBotToken, cfg.telegramChatId, msg.text);
+          await sendTelegram(cfg.telegramBotToken, cfg.telegramChatId, msg.text, cfg.webhookTimeoutMs);
           telegramOk = true;
           await markChannelDelivered(alert.id, "telegram");
         }
