@@ -43,9 +43,13 @@ export type LiveSource = {
 };
 export type LiveCycle = { sourceIds: string[]; sources: number; items: number; inserted: number };
 
+/** Borne haute du tick live : 60 s, alignée sur TICK_MS / ALERT_FATIGUE_MS (server.ts). */
+export const MAX_LIVE_INTERVAL_MS = 60_000;
+
 export function liveTickMs(): number {
   const configured = Number(process.env.RADAR_LIVE_TICK_MS ?? DEFAULT_LIVE_INTERVAL_MS);
-  return Number.isFinite(configured) && configured >= 1000 ? configured : DEFAULT_LIVE_INTERVAL_MS;
+  if (!Number.isFinite(configured) || configured < 1000) return DEFAULT_LIVE_INTERVAL_MS;
+  return Math.min(configured, MAX_LIVE_INTERVAL_MS);
 }
 
 /** Eligible sources, read from the catalogue on every cycle (no stale cache). */
@@ -207,8 +211,13 @@ export async function markSourceOk(sourceId: string): Promise<void> {
 export function startLiveStream(log: (message: string) => void): () => void {
   if (process.env.RADAR_LIVE === "0") return () => {};
   let running = false;
+  let droppedTicks = 0;
   const tick = async (): Promise<void> => {
-    if (running) return;
+    if (running) {
+      droppedTicks += 1;
+      log(`live stream: tick dropped (previous cycle still running), dropped=${droppedTicks}`);
+      return;
+    }
     running = true;
     const started = Date.now();
     try {
