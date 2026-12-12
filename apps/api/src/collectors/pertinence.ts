@@ -63,7 +63,8 @@ const WEIGHTS: Readonly<Record<string, number>> = {
 	vulnérabilité: 4, vulnerabilite: 4, vulnerabilities: 4, vulnerability: 4,
 	"zero-day": 4, zeroday: 4, "zero day": 4, "cve-": 4, exploit: 4, exploited: 4,
 	malware: 4, maliciel: 4, phishing: 4, hameçonnage: 4, "spear phishing": 4,
-	compromission: 4, compromised: 4, intrusion: 4, piratage: 4, "data leak": 4,
+	compromission: 4, compromised: 4, "serveur compromis": 4, "compte compromis": 4,
+	compromise: 4, intrusion: 4, piratage: 4, "data leak": 4,
 	ddos: 4, botnet: 4, exfiltration: 4, "ransomware attack": 4, backdoor: 4,
 	"porte dérobée": 4, "threat actor": 4, "apt group": 4, rootkit: 4,
 	// 2 — contexte cyber explicite, mais insuffisant seul sous le seuil par défaut
@@ -71,6 +72,8 @@ const WEIGHTS: Readonly<Record<string, number>> = {
 	"security advisory": 2, "patch tuesday": 2, "identifiants volés": 2,
 	"cheval de troie": 2, "faille de sécurité": 2, faille: 2, flaw: 2,
 	"données personnelles": 2, "personal data": 2, "compromised credentials": 2,
+	// compromis seul : contexte technique (2), pas une certitude — explicite, et non plus le défaut de weightOf
+	compromis: 2,
 	anssi: 2, cnil: 2, "cert-fr": 2, "security incident": 2, "data protection": 2,
 	"infractions numériques": 2, "attaque informatique": 2, "incident informatique": 2,
 	// 1 — vocabulaire ambigu : jamais admis seul, ne s'additionne pas
@@ -110,7 +113,7 @@ function termKey(value: string): string {
 
 interface PreparedTerm {
 	readonly key: string;
-	/** null : codes du type `CVE-`, recherchés comme sous-chaîne. */
+	/** null : clé sans borne alphanumérique exploitable, repli sous-chaîne. */
 	readonly pattern: RegExp | null;
 }
 
@@ -121,7 +124,12 @@ function compileTermKey(key: string): PreparedTerm {
 	const cached = termCache.get(key);
 	if (cached) return cached;
 	let pattern: RegExp | null = null;
-	if (key && /^[a-z0-9].*[a-z0-9]$/.test(key)) {
+	if (key.length > 1 && key.endsWith("-")) {
+		const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+		// Préfixe seul (« CVE- », « xcve- ») : ni sous-chaîne libre ni match.
+		// Un identifiant CVE réel est exigé, comme CVE_ID_RE dans relevance.ts.
+		pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?=\\d{4}-\\d{4,})`, "iu");
+	} else if (key && /^[a-z0-9].*[a-z0-9]$/.test(key)) {
 		const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 		// Les dépêches françaises écrivent « cyberattaques », « failles »…
 		// Le pluriel simple est toléré, pas la conjugaison ni les dérivés.
