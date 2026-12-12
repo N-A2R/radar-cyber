@@ -160,3 +160,39 @@ test("rejet du contrat : le motif, la source et l'extrait restent auditables", a
 	const evenement = await query("SELECT id FROM event WHERE dedup_key=$1", [`${TAG}-dedup-rejete`]);
 	assert.equal(evenement.rows.length, 0, "aucun événement n'est écrit pour un refus");
 });
+
+test("rejet de contrainte à l'ingestion : le lot continue et le rejet est journalisé", async () => {
+	const runId = await nouveauRun();
+	const cleAvant = `${TAG}-lot-avant`;
+	const cleRejete = `${TAG}-lot-rejete`;
+	const cleApres = `${TAG}-lot-apres`;
+	const sourceAbsente = `source-absente-${TAG}`;
+	// source_id inconnu : le contrat admet (provenance non vide), la clé
+	// étrangère de `event.source_id` rejette à l'ingestion (23503) — c'est le
+	// catch par événement de cycle.ts, pas le rejet du contrat.
+	const rejete = evenement(cleRejete, "Ransomware : incident rejeté par contrainte SQL", 4, runId);
+	rejete.sourceId = sourceAbsente;
+	await cycle(SOURCE, [
+		evenement(cleAvant, "Ransomware : attaque contre un hôpital en Nouvelle-Aquitaine", 3, runId),
+		rejete,
+		evenement(cleApres, "Ransomware : attaque contre une commune en Nouvelle-Aquitaine", 2, runId),
+	]);
+
+	const presents = await query<{ dedup_key: string }>(
+		"SELECT dedup_key FROM event WHERE dedup_key = ANY($1::text[])", [[cleAvant, cleRejete, cleApres]],
+	);
+	assert.deepEqual(
+		presents.rows.map((r) => r.dedup_key).sort(),
+		[cleAvant, cleApres].sort(),
+		"les événements valides du lot sont ingérés malgré le rejet",
+	);
+	const rejets = await query<{ subject: string; summary: string; payload: { reason: string[]; sourceId: string; hint: string } }>(
+		"SELECT subject, summary, payload FROM journal WHERE kind='event.rejected' AND subject=$1",
+		[`event:${cleRejete}`],
+	);
+	assert.equal(rejets.rows.length, 1, "le rejet de contrainte est consigné dans le journal");
+	assert.deepEqual(rejets.rows[0]?.payload.reason, ["23503"]);
+	assert.equal(rejets.rows[0]?.payload.sourceId, sourceAbsente);
+	assert.match(rejets.rows[0]?.payload.hint ?? "", /contrainte SQL/);
+	assert.match(rejets.rows[0]?.summary ?? "", /rejeté à l'ingestion \(23503\)/);
+});

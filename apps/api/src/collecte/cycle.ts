@@ -155,6 +155,18 @@ export async function runCollectors(options: OptionsCycle = {}): Promise<void> {
 					const code = (e as { code?: unknown } | null)?.code;
 					if (!(e instanceof TypeError) && code !== "23514" && code !== "23503" && code !== "22003" && code !== "22001") throw e;
 					log(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${messageErreur(e).slice(0, 200)}`);
+					faits.push({
+						kind: "event.rejected",
+						subject: `event:${event.dedupKey}`,
+						summary: `${c.id} : rejeté à l'ingestion (${code ?? "TypeError"})`,
+						actor: `collecteur:${c.id}`,
+						payload: {
+							reason: [String(code ?? "TypeError")],
+							sourceId: event.sourceId,
+							hint: `contrainte SQL ${code ?? "TypeError"} : ${messageErreur(e).slice(0, 160)}`,
+						},
+						validAt: null,
+					});
 					continue;
 				}
 				const champs = r.rows[0]?.champs ?? [];
