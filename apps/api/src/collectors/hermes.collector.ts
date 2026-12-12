@@ -128,12 +128,12 @@ export async function runHermesCollector(log: (msg: string) => void): Promise<vo
           actor: "collecteur:hermes",
           payload: { family: event.family, assertionType: event.assertionType, orgHint: candidate.orgHint ?? null },
           validAt: event.observedAt ?? null,
-        }).catch(() => {});
+        }).catch((e) => log(`hermes: consigner échec (event.admitted) : ${String((e as Error)?.message ?? e).slice(0, 200)}`));
       }
     }
   }
   } catch (error) {
-    await closeRun(runId, { status: "error", error: String((error as Error)?.message ?? error) }).catch(() => {});
+    await closeRun(runId, { status: "error", error: String((error as Error)?.message ?? error) }).catch((e) => log(`hermes: closeRun échec (error) : ${String((e as Error)?.message ?? e).slice(0, 200)}`));
     throw error;
   }
   await closeRun(runId, { itemsIn: total, itemsNew: added });
