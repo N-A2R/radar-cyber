@@ -184,20 +184,20 @@ export default function AlertsView({ canWrite, onUnauthorized, onOpenEvent, refr
       setDetailError(null);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setDetail(null);
     setDetailError(null);
-    api.alertDetail<AlertDetail>(openId)
+    api.alertDetail<AlertDetail>(openId, controller.signal)
       .then((d) => {
-        if (!cancelled) setDetail(d);
+        if (!controller.signal.aborted) setDetail(d);
       })
       .catch((err: Error & { status?: number }) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (err.status === 401) onUnauthorized();
         setDetailError(err.message);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [openId, onUnauthorized]);
 
