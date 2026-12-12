@@ -251,11 +251,12 @@ async function runCollectors(options?: { onlyId?: string; force?: boolean }): Pr
 						sourceUrlParDefaut: `urn:source:${c.id}`,
 					});
 				} catch (e: unknown) {
-					// Un rejet propre à une ligne (contrainte PG, sérialisation) n'avorte
-					// pas le lot : le reste des événements garde son curseur et sa
-					// clôture. Toute autre erreur est une panne infra et remonte.
+					// Isolation par événement : une ligne rejetée par une
+					// contrainte ne doit pas avorter le lot (curseur bloqué,
+					// échec santé à chaque passage). Une panne infra remonte.
 					if (!estRejetLigneIngestion(e)) throw e;
-					app.log.warn(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+					const detail = e instanceof Error ? e.message : String(e);
+					app.log.warn(`collecteur ${c.id} : événement rejeté à l'ingestion (${event.dedupKey}) — ${detail.slice(0, 200)}`);
 					continue;
 				}
 				const champs = ecrit.champs ?? [];
