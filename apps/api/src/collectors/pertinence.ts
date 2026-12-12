@@ -168,6 +168,8 @@ interface PreparedOrg {
 	name: string;
 	nameTerm: PreparedTerm | null;
 	domains: readonly string[];
+	/** Même domaine, mais en correspondance de frontière (pas en sous-chaîne). */
+	domainPatterns: readonly RegExp[];
 }
 
 /** Index d'organisations pré-normalisé, avec ses domaines déjà en minuscules. */
@@ -188,6 +190,9 @@ function preparedOrgs(orgs: readonly RelevanceOrg[]): readonly PreparedOrg[] {
 			name: org?.name,
 			nameTerm: normName.length >= 4 ? prepareTerm(normName) : null,
 			domains,
+			// `notacme.fr` ou `acme.fr.evil.example` ne doivent pas compter comme acme.fr.
+			domainPatterns: domains.map((dom) => new RegExp(
+				`(?<![\\p{L}\\p{N}-])${dom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])`, "iu")),
 		};
 	});
 	orgIndexCache.set(orgs, prepared);
@@ -361,7 +366,7 @@ export function evaluatePertinence(item: PertinenceInput, opts: EvaluateOptions 
 			matches.push({ term: org.name, field: "title", weight: 3 });
 			break;
 		}
-		const found = org.domains.find((dom) => !isSelfDomain(dom) && hayText.includes(dom));
+		const found = org.domains.find((dom, i) => !isSelfDomain(dom) && org.domainPatterns[i]!.test(hayText));
 		if (found) {
 			orgMatch = found;
 			matches.push({ term: found, field: "title", weight: 2 });
