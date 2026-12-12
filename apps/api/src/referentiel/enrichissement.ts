@@ -14,7 +14,9 @@
  * champ ne reçoivent jamais de proposition pour ce champ.
  */
 
+import { isIP } from "node:net";
 import { domaineRacine, normalizeDomainValue } from "../match/domaine.js";
+import { isPublicIp } from "../security/network.js";
 
 export const CHAMPS = ["domain", "siren", "secteur", "geo"] as const;
 export type Champ = (typeof CHAMPS)[number];
@@ -221,14 +223,11 @@ export function racineAdmissible(domaine: string | null | undefined): boolean {
 
 /** Refus explicite des cibles non publiques avant tout appel HTTP (SSRF). */
 export function hotePublic(domaine: string): boolean {
-	const h = domaine.toLowerCase().replace(/\.$/, "");
+	const h = domaine.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
 	if (h === "localhost" || h.endsWith(".localhost")) return false;
-	if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)) {
-		const [a, b] = h.split(".").map(Number);
-		if (a === 10 || a === 127 || a === 0 || (a === 172 && b! >= 16 && b! <= 31) ||
-			(a === 192 && b === 168) || (a === 169 && b === 254)) return false;
-		return true;
-	}
+	// Toute adresse IP passe par la politique réseau partagée : la liste locale
+	// n'en connaissait que l'IPv4 et acceptait [::1], fe80::, fd00:: (SSRF).
+	if (isIP(h) !== 0) return isPublicIp(h);
 	return !/(^|\.)(local|internal|test|invalid|example)$/.test(h);
 }
 
