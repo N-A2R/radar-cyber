@@ -201,6 +201,28 @@ export function loadRelevanceOrgIndex(orgs: { name: string; slug?: string | null
 }
 
 /**
+ * Filtrage des noms de catégorie, mémorisé par identité du tableau d'entrée :
+ * les appelants construisent l'index une fois par run, et `evaluatePertinence`
+ * ne peut réutiliser sa préparation que si le tableau passé garde la même
+ * identité d'un appel à l'autre. Un tableau reconstruit régénère la préparation.
+ */
+const filteredOrgsCache = new WeakMap<RelevanceOrg[], RelevanceOrg[]>();
+
+function filteredOrgs(orgs: RelevanceOrg[] | null | undefined): RelevanceOrg[] {
+  if (!orgs) return [];
+  const cached = filteredOrgsCache.get(orgs);
+  if (cached) return cached;
+  // Un nom de catégorie (« école primaire ») ne désigne personne : on ne
+  // garde alors que son domaine/actif, comme le faisait l'ancienne porte.
+  const mapped = orgs.map((org) => {
+    const name = normalizeOrgName(String(org.name ?? ""));
+    return name.length >= 4 && nomPropre(name) ? org : { ...org, name: "", normName: "" };
+  });
+  filteredOrgsCache.set(orgs, mapped);
+  return mapped;
+}
+
+/**
  * Porte historique, conservée pour les appelants et les scripts d'audit.
  * Elle délègue désormais au moteur de score : un texte ne passe plus parce
  * qu'un mot ambigu (« menace », « attaque ») apparaît, et la configuration
@@ -210,12 +232,7 @@ export function isRelevant(
   item: { title?: string | null; summary?: string | null; url?: string | null; sourceUrl?: string | null },
   opts: { orgs: RelevanceOrg[]; ignoreDomains?: string[]; config?: RelevanceConfig },
 ): { relevant: boolean; reason: "keyword" | "org" | "none"; match?: string; score: number } {
-  // Un nom de catégorie (« école primaire ») ne désigne personne : on ne
-  // garde alors que son domaine/actif, comme le faisait l'ancienne porte.
-  const orgs = (opts.orgs ?? []).map((org) => {
-    const name = normalizeOrgName(String(org.name ?? ""));
-    return name.length >= 4 && nomPropre(name) ? org : { ...org, name: "", normName: "" };
-  });
+  const orgs = filteredOrgs(opts.orgs);
   const verdict = evaluatePertinence(item, {
     orgs,
     ignoreDomains: opts.ignoreDomains,
