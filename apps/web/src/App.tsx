@@ -551,23 +551,35 @@ export default function App() {
   // ouverte, et jamais dans un onglet caché. Retour sur l'onglet : immédiat.
   useEffect(() => {
     if (MOCK_MODE || !token) return;
+    let inFlight = false;
+    let active = true;
     const rafraichir = () => {
+      if (inFlight) return;
       const plan = refreshPlan(
         view, pageVisible(),
         view === "map" ? urlState.mapPanel : undefined,
         view === "sources" ? urlState.sourcesTab : undefined,
       );
-      if (plan.graph) api.graph(90).then(setGraph).catch((err: unknown) => { console.error("polling graphe échoué", err); });
+      if (!plan.graph && !plan.health && !plan.na && !plan.flows) return;
+      inFlight = true;
+      // Capture sans incrément : un load/portee plus récent (ou un logout)
+      // invalide ce tick, mais le tick n'invalide pas un load initial en vol.
+      const generation = generationRef.current;
+      const isCurrent = () => active && generation === generationRef.current;
+      const tracked: Promise<unknown>[] = [];
+      if (plan.graph) tracked.push(api.graph(90).then((v) => { if (isCurrent()) setGraph(v); }).catch((err: unknown) => { console.error("polling graphe échoué", err); }));
       if (plan.health) {
-        api.healthDetail().then(setHealthDetail).catch((err: unknown) => { console.error("polling état détaillé échoué", err); });
-        api.healthCauses().then(setHealthCauses).catch((err: unknown) => { console.error("polling causes des sources rouges échoué", err); });
+        tracked.push(api.healthDetail().then((v) => { if (isCurrent()) setHealthDetail(v); }).catch((err: unknown) => { console.error("polling état détaillé échoué", err); }));
+        tracked.push(api.healthCauses().then((v) => { if (isCurrent()) setHealthCauses(v); }).catch((err: unknown) => { console.error("polling causes des sources rouges échoué", err); }));
       }
-      if (plan.na) api.naOverview().then(setNaOverview).catch((err: unknown) => { console.error("polling vue NA échouée", err); });
-      if (plan.flows) loadFlows().then(setFlows).catch((err: unknown) => { console.error("polling flux échoué", err); });
+      if (plan.na) tracked.push(api.naOverview().then((v) => { if (isCurrent()) setNaOverview(v); }).catch((err: unknown) => { console.error("polling vue NA échouée", err); }));
+      if (plan.flows) tracked.push(loadFlows().then((v) => { if (isCurrent()) setFlows(v); }).catch((err: unknown) => { console.error("polling flux échoué", err); }));
+      void Promise.allSettled(tracked).then(() => { inFlight = false; });
     };
     const timer = setInterval(rafraichir, 30_000);
     document.addEventListener("visibilitychange", rafraichir);
     return () => {
+      active = false;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", rafraichir);
     };
@@ -639,20 +651,27 @@ export default function App() {
   useEffect(() => {
     if (MOCK_MODE || !corpusVisible) return;
     const controller = new AbortController();
+    let inFlight = false;
     const charger = () => {
+      if (inFlight) return;
       if (!refreshPlan(view, pageVisible(), undefined, "corpus").corpus) return;
+      inFlight = true;
+      setCorpusLoading(true);
+      const generation = generationRef.current;
       api
         .corpusStats(controller.signal)
         .then((donnees) => {
+          if (controller.signal.aborted || generation !== generationRef.current) return;
           setCorpusData(donnees);
           setCorpusError(null);
         })
         .catch((err: unknown) => {
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && generation === generationRef.current) {
             setCorpusError(err instanceof Error ? err.message : "indisponible");
           }
         })
         .finally(() => {
+          inFlight = false;
           if (!controller.signal.aborted) setCorpusLoading(false);
         });
     };
@@ -668,19 +687,28 @@ export default function App() {
   useEffect(() => {
     if (MOCK_MODE || !token || view !== "sources") return;
     const controller = new AbortController();
+    let inFlight = false;
     const charger = () => {
+      if (inFlight) return;
+      inFlight = true;
       setMetricsLoading(true);
       setMetricsError(null);
+      const generation = generationRef.current;
       api.collecteMetrics(20, controller.signal)
         .then((donnees) => {
+          if (controller.signal.aborted || generation !== generationRef.current) return;
           setCollecteMetrics(donnees);
           setMetricsLoading(false);
         })
         .catch((err: unknown) => {
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && generation === generationRef.current) {
             setMetricsError(err instanceof Error ? err.message : "indisponible");
             setMetricsLoading(false);
           }
+        })
+        .finally(() => {
+          inFlight = false;
+          if (!controller.signal.aborted) setMetricsLoading(false);
         });
     };
     charger();
@@ -845,6 +873,7 @@ export default function App() {
   /** Oubli local : seulement après révocation confirmée, 401, ou accord explicite. */
   const finishLogout = useCallback((forced = false) => {
     logoutGeneration.current += 1;
+    generationRef.current += 1;
     setToken(null);
     setError(null);
     clearAuthToken();
