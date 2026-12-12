@@ -314,3 +314,11 @@ test("un NUL dans un champ texte de l'ingestion ne fait pas échouer l'ingestion
 	const stored = await query<{ title: string }>("SELECT title FROM event WHERE dedup_key = $1", [`${PREFIX}nul`]);
 	assert.ok(!(stored.rows[0]?.title ?? "").includes("\u0000"), "aucun NUL en base");
 });
+
+test("une déclaration TLP de forme inattendue n'est jamais rétrogradée en CLEAR", async () => {
+  for (const evidence of [{ TLP: "RED" }, { " tlp ": "RED" }, { tlp: ["RED"] }, { tlp: 3 }]) {
+    const r = await post([item(`tlp-forme-${Math.random().toString(36).slice(2, 6)}`, { evidence })]);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().inserted, 0, `${JSON.stringify(evidence)} ne doit pas être admis`);
+  }
+});

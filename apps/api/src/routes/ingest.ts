@@ -177,8 +177,12 @@ export default async function (app: FastifyInstance) {
     // Une provenance inconnue doit être un refus lisible, pas une violation de
     // clé étrangère en 500. Le contrat ne touche pas la base : ce contrôle
     // d'existence reste ici, où la connexion vit.
+    // Seules les sources citées par le lot sont interrogées : charger toute la
+    // table (plusieurs milliers de lignes) à chaque requête d'ingestion était
+    // du travail évitable, la sémantique du contrôle est la même.
+    const idsCites = [...new Set([DEFAULT_SOURCE_ID, ...events.flatMap((e) => (e.source_id ? [e.source_id] : []))])];
     const known = new Set<string>(
-      (await ingestQuery<{ id: string }>("SELECT id FROM source")).rows.map((r) => r.id)
+      (await ingestQuery<{ id: string }>("SELECT id FROM source WHERE id = ANY($1::text[])", [idsCites])).rows.map((r) => r.id)
     );
     // Un run par source effectivement écrite : la requête HTTP est elle-même
     // un collecteur, et chaque événement qu'elle admet le cite (migration 206).
@@ -211,9 +215,26 @@ export default async function (app: FastifyInstance) {
         // La déclaration TLP du flux est lue avant l'admission : le prédicat
         // public et l'export exigent `evidence->>'tlp' = 'CLEAR'`. Une
         // déclaration restreinte est rejetée (jamais rétrogradée en silence).
-        const declaree = typeof e.evidence === "object" && e.evidence !== null
-          ? (e.evidence as Record<string, unknown>).tlp
-          : undefined;
+        // Toute clé qui se décode en « tlp » (casse, espaces, NUL, variantes de
+        // casse TLP/tlp) est lue : sinon une forme inattendue passait pour
+        // « non déclarée » et l'écriture forçait ensuite CLEAR.
+        const evidenceBrute = typeof e.evidence === "object" && e.evidence !== null
+          ? e.evidence as Record<string, unknown>
+          : {};
+        const declares = Object.entries(evidenceBrute)
+          .filter(([cle]) => cle.replace(/[\u0000\s]/g, "").toLowerCase() === "tlp")
+          .map(([, valeur]) => valeur);
+        const declaree = declares[0];
+        if (declares.length > 1) {
+          skipped++;
+          rejected.push({ dedupKey: e.dedup_key ?? null, reasons: ["tlp_multiple"] });
+          continue;
+        }
+        if (declaree !== undefined && typeof declaree !== "string") {
+          skipped++;
+          rejected.push({ dedupKey: e.dedup_key ?? null, reasons: ["tlp_invalide"] });
+          continue;
+        }
         const tlpCanonique = typeof declaree === "string"
           ? declaree.trim().toUpperCase().replace(/^TLP:/, "")
           : null;

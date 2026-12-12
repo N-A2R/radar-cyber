@@ -94,3 +94,17 @@ verifier(html.includes("dégradé"), "état dégradé explicitement libellé");
 verifier(html.includes("source quotidienne muette depuis 3 j"), "alerte source muette affichée");
 verifier(html.includes("presse-exemple"), "cible de l'alerte affichée");
 console.log(`\nrendu vérifié sur ${metrics.cycles.length} cycles et ${metrics.alertes.length} alerte(s)`);
+
+// Sans cycle sur la fenêtre, les moyennes/maxima valent 0 via COALESCE : ce
+// sont des non-mesures, jamais « 0 ms » ni « 0 Mo ».
+const vide = renderToStaticMarkup(
+  <CollecteMetricsView
+    metrics={{ ...metrics, resume: { ...metrics.resume, cycles: 0, dureeMoyenneMs: 0, dureeMaxMs: 0, memoireMaxOctets: 0 } }}
+  />,
+);
+verifier(vide.includes("aucun cycle sur 24 h"), "absence de cycle explicitement nommée");
+verifier(!vide.includes("0 ms") && !vide.includes("0 Mo"), "aucune durée ou mémoire de 0 affichée comme une mesure");
+
+// Des chiffres conservés mais périmés doivent s'accompagner de l'erreur.
+const perime = renderToStaticMarkup(<CollecteMetricsView metrics={metrics} error="réseau coupé" />);
+verifier(perime.includes("supervision périmée"), "erreur de polling affichée malgré des chiffres conservés");

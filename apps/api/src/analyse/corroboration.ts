@@ -110,19 +110,24 @@ export function regrouper(evenements: readonly EvenementCorroborable[]): Groupe[
 		.filter((e) => Number.isFinite(new Date(e.date).getTime()))
 		.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
+	// Un groupe ouvert par (organisation, famille) : un seul curseur global
+	// scindait un fait dès qu'une autre famille s'intercalait, et fusionnait
+	// deux organisations de même famille.
 	const groupes: Groupe[] = [];
-	let courant: { debut: number; famille: string; orgId: number | null; items: EvenementCorroborable[] } | null = null;
+	const ouverts = new Map<string, { debut: number; famille: string; orgId: number | null; items: EvenementCorroborable[] }>();
 
 	for (const evt of tries) {
 		const instant = new Date(evt.date).getTime();
-		if (courant === null || evt.family !== courant.famille || instant - courant.debut > FENETRE_GROUPE_MS) {
-			if (courant !== null) groupes.push(finaliser(courant));
-			courant = { debut: instant, famille: evt.family, orgId: evt.orgId, items: [evt] };
+		const cle = JSON.stringify([evt.orgId, evt.family]);
+		const courant = ouverts.get(cle);
+		if (!courant || instant - courant.debut > FENETRE_GROUPE_MS) {
+			if (courant) groupes.push(finaliser(courant));
+			ouverts.set(cle, { debut: instant, famille: evt.family, orgId: evt.orgId, items: [evt] });
 			continue;
 		}
 		courant.items.push(evt);
 	}
-	if (courant !== null) groupes.push(finaliser(courant));
+	for (const courant of ouverts.values()) groupes.push(finaliser(courant));
 	// Du plus récent au plus ancien : un analyste ouvre une fiche pour savoir ce
 	// qui vient de se passer, pas ce qui s'est passé il y a trois mois. Le
 	// regroupement se fait chronologiquement, l'affichage se fait à l'envers —

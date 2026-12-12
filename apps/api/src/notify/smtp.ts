@@ -25,6 +25,10 @@ const ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 // Total session deadline (all commands combined), aligned on the default
 // per-command inactivity timeout (15s in sendSmtpEmail / alert-delivery).
 const SMTP_SESSION_DEADLINE_MS = 15_000;
+// Dernière ligne de réponse : « 250 texte » ou « 250 » nu (RFC 5321 §4.2.1).
+// Les lignes intermédiaires utilisent « 250- ».
+const FIN_REPONSE = /^\d{3}(?: |$)/;
+const MAX_REPONSE_OCTETS = 65_536;
 
 interface ReplyGate {
   promise: Promise<string>;
@@ -51,7 +55,7 @@ class SmtpSession {
       const line = this.buffer.slice(0, end);
       this.buffer = this.buffer.slice(end + 2);
       this.lines.push(line);
-      if (/^\d{3} /.test(line)) {
+      if (FIN_REPONSE.test(line)) {
         const reply = this.lines.join("\r\n");
         this.lines = [];
         const gate = this.gate;
@@ -59,6 +63,10 @@ class SmtpSession {
         gate?.resolve(reply);
       }
     }
+    // Un pair qui débite des « 250- » sans fin grossirait la mémoire jusqu'à
+    // l'échéance de session : on coupe.
+    const enAttente = this.buffer.length + this.lines.reduce((total, l) => total + l.length + 2, 0);
+    if (enAttente > MAX_REPONSE_OCTETS) this.fail(new Error("SMTP reply too large"));
   };
 
   private onError = (error: Error): void => this.fail(error);
@@ -69,17 +77,23 @@ class SmtpSession {
     const gate = this.gate;
     this.gate = null;
     gate?.reject(error);
+    // Une session en échec ne doit pas laisser la socket (et ses timers)
+    // vivante : sinon les commandes suivantes pendraient jusqu'à l'échéance.
+    if (!this.socket.destroyed) this.socket.destroy(error);
   }
 
   detach(): void {
     this.socket.removeListener("data", this.onData);
     this.socket.removeListener("error", this.onError);
     this.socket.removeListener("close", this.onClose);
+    // Après STARTTLS, la même socket sous-jacente est enveloppée par TLS : un
+    // ancien timer d'inactivité ne doit jamais faire échouer la nouvelle session.
+    this.socket.setTimeout(0);
   }
 
   async readReply(): Promise<string> {
     const last = this.lines.at(-1);
-    if (last && /^\d{3} /.test(last)) {
+    if (last && FIN_REPONSE.test(last)) {
       const reply = this.lines.join("\r\n");
       this.lines = [];
       return reply;
@@ -145,7 +159,10 @@ export async function sendSmtpEmail(options: SmtpOptions, subject: string, text:
     let ehlo: string;
     try {
       ehlo = await session.command("EHLO localhost", 250);
-    } catch {
+    } catch (error) {
+      // Repli HELO seulement si la socket est encore utilisable : sur panne
+      // de transport, réessayer pendrait jusqu'à l'échéance.
+      if (session.socket.destroyed) throw error;
       ehlo = await session.command("HELO localhost", 250);
     }
 

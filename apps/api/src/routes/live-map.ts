@@ -107,9 +107,12 @@ export default async function (app: FastifyInstance) {
             const attacks = await selectAttacks(sinceId);
             for (const attack of attacks) {
               if (closed) return;
-              if (!ecrire(formatAttackEvent(attack))) return;
+              // Le curseur avance avant l'écriture : write()==false (backpressure)
+              // accepte quand même le chunk, donc le renvoyer au tick suivant
+              // le dupliquerait.
               const id = Number(attack.id);
               if (Number.isFinite(id)) sinceId = Math.max(sinceId, id);
+              if (!ecrire(formatAttackEvent(attack))) return;
             }
           } catch {
             cleanup();

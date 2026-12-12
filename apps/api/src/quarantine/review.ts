@@ -113,7 +113,8 @@ export type QueueResult = {
 	tookMs: number;
 };
 
-const DEFAULT_WINDOW = Number(process.env.RADAR_REVIEW_WINDOW ?? 2000);
+// Entier >= 1 : NaN ou une fraction passerait tel quel au LIMIT SQL.
+const DEFAULT_WINDOW = Math.max(1, Math.floor(Number(process.env.RADAR_REVIEW_WINDOW ?? 2000) || 2000));
 const MAX_WINDOW = 10000;
 const MAX_LIMIT = 200;
 const REVIEW_KEY = "_review";

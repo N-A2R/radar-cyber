@@ -80,7 +80,9 @@ export function normalizeHost(input: string): string | null {
 export function canonicalFeedUrl(url: string): string {
 	try {
 		const parsed = new URL(url);
-		parsed.hostname = parsed.hostname.toLowerCase();
+		// `www.` retiré comme dans normalizeHost/isSameSite : www.ville.fr et
+		// ville.fr désignent le même feed.
+		parsed.hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
 		if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/+$/, "");
 		parsed.hash = "";
 		return parsed.toString();

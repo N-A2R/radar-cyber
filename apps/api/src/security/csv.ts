@@ -9,8 +9,12 @@
 export function celluleCsv(valeur: string | number | null | undefined): string {
   if (valeur === null || valeur === undefined) return "";
   const brut = String(valeur);
-  const texte = /^\s*[=+\-@\t\r]/.test(brut) ? `'${brut}` : brut;
-  return /[",\r\n]/.test(texte) ? `"${texte.replaceAll('"', '""')}"` : texte;
+  // `|` et `%` sont aussi des préfixes de formule (Excel, DDE) ; le point-virgule
+  // est le séparateur par défaut d'Excel FR et la tabulation un séparateur
+  // courant : une cellule qui les contient doit être citée, sinon elle se
+  // fractionne en plusieurs cellules et le fragment devient une formule.
+  const texte = /^\s*[=+\-@\t\r|%]/.test(brut) ? `'${brut}` : brut;
+  return /[",\r\n;\t]/.test(texte) ? `"${texte.replaceAll('"', '""')}"` : texte;
 }
 
 export function ligneCsv(cellules: readonly (string | number | null | undefined)[]): string {

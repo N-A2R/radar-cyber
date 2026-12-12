@@ -124,6 +124,12 @@ describe("serveur statique de production", () => {
     expect((await brute("/index.html")).statut).toBe(200);
   });
 
+  it("HEAD reste servi sans corps quand la fermeture du fichier est banale", async () => {
+    const t = await brute("/index.html", "HEAD");
+    expect(t.statut).toBe(200);
+    expect(t.corps).toBe("");
+  });
+
   it("refuse les traversées de chemin encodées et ne divulgue pas le disque", async () => {
     const normalise = await brute("/%2e%2e/secret.txt");
     expect([400, 404]).toContain(normalise.statut);

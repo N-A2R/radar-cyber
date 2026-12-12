@@ -32,7 +32,9 @@ export const SEUIL_RESERVE = 10;
  * négatives dès que le taux est proche de 0 ou de 1.
  */
 export function intervalleWilson(succes: number, total: number, z = 1.96): [number, number] | null {
-	if (total <= 0) return null;
+	// succes > total rend p > 1 et la racine carrée négative (NaN) ; NaN/Infinity
+	// en entrée propagerait NaN hors de [0, 1].
+	if (!Number.isFinite(succes) || !Number.isFinite(total) || !Number.isFinite(z) || total <= 0 || succes < 0 || succes > total || z < 0) return null;
 	const p = succes / total;
 	const z2 = z * z;
 	const denominateur = 1 + z2 / total;

@@ -120,8 +120,12 @@ export function evaluateProvenanceGate(
   // événement complet ne valent pas N événements prouvés.
   const sujets = new Set<string>();
   for (const entry of artifact.entries) {
-    if (sujets.has(entry.event.dedupKey)) reasons.push("duplicate-subject");
-    sujets.add(entry.event.dedupKey);
+    // Clé normalisée : « feed:x » et « feed:x » (espacé) sont le même sujet.
+    const cleSujet = typeof entry.event?.dedupKey === "string"
+      ? entry.event.dedupKey.trim()
+      : entry.event?.dedupKey;
+    if (sujets.has(cleSujet as string)) reasons.push("duplicate-subject");
+    sujets.add(cleSujet as string);
     if (!sanitized(entry)) reasons.push("unsanitized-ledger");
     const chain = evaluateCustody(entry.event, entry.facts);
     if (chain.complete) {

@@ -54,3 +54,11 @@ test("l'intervalle de Wilson ne sort jamais de [0, 1]", () => {
 	assert.ok(b2 >= 0 && h2 <= 1);
 	assert.equal(h2, 1);
 });
+
+test("intervalleWilson refuse les entrées impossibles au lieu de rendre NaN", () => {
+	assert.equal(intervalleWilson(5, 3), null, "succès > total");
+	assert.equal(intervalleWilson(Number.NaN, 10), null);
+	assert.equal(intervalleWilson(1, Number.POSITIVE_INFINITY), null);
+	const ok = intervalleWilson(5, 10);
+	assert.ok(ok && ok.every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
+});

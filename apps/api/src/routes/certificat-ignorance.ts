@@ -25,13 +25,21 @@ type Row = {
 
 export default async function certificatIgnoranceRoute(app: FastifyInstance) {
 	app.get("/certificat-ignorance", async (req) => {
-		const q = req.query as Record<string, string | undefined>;
-		const limit = q.limit === undefined ? 100 : Number(q.limit);
-		if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+		const q = req.query as Record<string, unknown>;
+		// Chaîne décimale uniquement : Number() acceptait "0x10", " 5", ["5"]…
+		const entier = (nom: string, brut: unknown, defaut: string): number => {
+			const texte = brut === undefined ? defaut : brut;
+			if (typeof texte !== "string" || !/^\d+$/.test(texte)) {
+				throw badRequest(`${nom} doit être un entier`);
+			}
+			return Number(texte);
+		};
+		const limit = entier("limit", q.limit, "100");
+		if (limit < 1 || limit > 500) {
 			throw badRequest("limit doit être un entier entre 1 et 500");
 		}
-		const orgId = q.orgId === undefined ? null : Number(q.orgId);
-		if (orgId !== null && (!Number.isInteger(orgId) || orgId <= 0)) {
+		const orgId = q.orgId === undefined ? null : entier("orgId", q.orgId, "0");
+		if (orgId !== null && orgId <= 0) {
 			throw badRequest("orgId doit être un entier positif");
 		}
 
@@ -52,7 +60,11 @@ export default async function certificatIgnoranceRoute(app: FastifyInstance) {
 			  LIMIT $${params.length}`,
 			params,
 		);
-		const total = await query<{ n: string }>(CRITERE_ORG_UNKNOWN_SQL);
+		// Mêmes clauses que les lignes : un total global contredisait une page filtrée par orgId.
+		const total = await query<{ n: string }>(
+			`SELECT count(*)::bigint AS n FROM org_unknown u WHERE ${clauses.join(" AND ")}`,
+			orgId !== null ? [orgId] : [],
+		);
 
 		return {
 			portee: PORTEE_CERTIFICAT,
