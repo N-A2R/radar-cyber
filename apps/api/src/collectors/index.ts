@@ -299,6 +299,7 @@ export async function executerPlan(
 		}
 	});
 	await Promise.all(workers);
+	erreursIndexees.sort((a, b) => a.index - b.index);
 	resultat.erreurs = erreursIndexees.map(({ erreur }) => erreur);
 	const apresMo = mesurerMemoireMo();
 	resultat.memoire = { avantMo, apresMo, deltaMo: apresMo - avantMo };
