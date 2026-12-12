@@ -88,6 +88,64 @@ function text(value: unknown, onNul?: () => void): string | null {
 }
 
 /**
+ * Même retrait des NUL que `text()`, en profondeur : l'evidence est un
+ * objet libre (tableaux et sous-objets compris), ses chaînes ne passent
+ * pas par `text()`. Sans trim : le contenu de la preuve ne se réécrit pas,
+ * seuls les NUL — illégaux en JSONB/Postgres — en sortent. L'entrée n'est
+ * pas mutée ; les objets non plans sont laissés tels quels.
+ *
+ * `pile` ne contient que les ancêtres de la récursion en cours (cycle vrai →
+ * valeur d'origine) ; `faits` mémoïse la copie nettoyée pour qu'une
+ * sous-structure partagée (DAG) soit nettoyée à chaque référence, jamais
+ * rendue intacte à la deuxième.
+ */
+function stripNulDeep(
+	value: unknown,
+	onNul: () => void,
+	pile = new WeakSet<object>(),
+	faits = new WeakMap<object, unknown>(),
+): unknown {
+	if (typeof value === "string") {
+		if (!value.includes("\u0000")) return value;
+		onNul();
+		return value.replaceAll("\u0000", "");
+	}
+	// Une arête arrière (cycle vrai) est omise : un cycle ne peut ni être stocké
+	// en JSONB ni être sérialisé, et l'entrée d'origine ne doit jamais ressortir.
+	if (Array.isArray(value)) {
+		if (pile.has(value)) return undefined;
+		const deja = faits.get(value);
+		if (deja !== undefined) return deja;
+		pile.add(value);
+		const out: unknown[] = [];
+		faits.set(value, out);
+		for (const item of value) {
+			const nettoye = stripNulDeep(item, onNul, pile, faits);
+			if (nettoye !== undefined) out.push(nettoye);
+		}
+		pile.delete(value);
+		return out;
+	}
+	if (value !== null && typeof value === "object") {
+		const proto = Object.getPrototypeOf(value);
+		if (proto !== Object.prototype && proto !== null) return value;
+		if (pile.has(value)) return undefined;
+		const deja = faits.get(value);
+		if (deja !== undefined) return deja;
+		pile.add(value);
+		const out: Record<string, unknown> = {};
+		faits.set(value, out);
+		for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+			const nettoye = stripNulDeep(item, onNul, pile, faits);
+			if (nettoye !== undefined) out[stripNulDeep(key, onNul, pile, faits) as string] = nettoye;
+		}
+		pile.delete(value);
+		return out;
+	}
+	return value;
+}
+
+/**
  * Valide et normalise un événement candidat.
  *
  * `raw` est volontairement large : collecteurs, endpoint HTTP et briefings
@@ -196,7 +254,7 @@ export function admitEvent(raw: Record<string, unknown>): Admission {
 	let evidence: Record<string, unknown> = {};
 	if (raw.evidence !== undefined && raw.evidence !== null) {
 		if (typeof raw.evidence === "object" && !Array.isArray(raw.evidence)) {
-			evidence = raw.evidence as Record<string, unknown>;
+			evidence = stripNulDeep(raw.evidence, stripNul) as Record<string, unknown>;
 		} else {
 			repair("evidence-non-objet");
 		}
