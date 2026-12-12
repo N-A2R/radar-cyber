@@ -110,29 +110,36 @@ function stripNulDeep(
 		onNul();
 		return value.replaceAll("\u0000", "");
 	}
+	// Une arête arrière (cycle vrai) est omise : un cycle ne peut ni être stocké
+	// en JSONB ni être sérialisé, et l'entrée d'origine ne doit jamais ressortir.
 	if (Array.isArray(value)) {
-		if (pile.has(value)) return value;
+		if (pile.has(value)) return undefined;
 		const deja = faits.get(value);
 		if (deja !== undefined) return deja;
 		pile.add(value);
-		const out = value.map((item) => stripNulDeep(item, onNul, pile, faits));
-		pile.delete(value);
+		const out: unknown[] = [];
 		faits.set(value, out);
+		for (const item of value) {
+			const nettoye = stripNulDeep(item, onNul, pile, faits);
+			if (nettoye !== undefined) out.push(nettoye);
+		}
+		pile.delete(value);
 		return out;
 	}
 	if (value !== null && typeof value === "object") {
 		const proto = Object.getPrototypeOf(value);
 		if (proto !== Object.prototype && proto !== null) return value;
-		if (pile.has(value)) return value;
+		if (pile.has(value)) return undefined;
 		const deja = faits.get(value);
 		if (deja !== undefined) return deja;
 		pile.add(value);
 		const out: Record<string, unknown> = {};
+		faits.set(value, out);
 		for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-			out[stripNulDeep(key, onNul, pile, faits) as string] = stripNulDeep(item, onNul, pile, faits);
+			const nettoye = stripNulDeep(item, onNul, pile, faits);
+			if (nettoye !== undefined) out[stripNulDeep(key, onNul, pile, faits) as string] = nettoye;
 		}
 		pile.delete(value);
-		faits.set(value, out);
 		return out;
 	}
 	return value;

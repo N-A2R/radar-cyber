@@ -216,6 +216,21 @@ test("evidence : une sous-structure partagée (DAG) est nettoyée à chaque réf
 	assert.ok(!JSON.stringify(result.event.evidence).includes("\u0000"));
 });
 
+test("evidence : un cycle vrai est rendu sérialisable et sans NUL", () => {
+	const evidence: Record<string, unknown> = { note: "a\u0000b" };
+	evidence.self = evidence;
+	const result = admitEvent({ ...valid, evidence });
+	assert.equal(result.ok, true);
+	if (!result.ok) return;
+	const sorti = result.event.evidence as Record<string, unknown>;
+	assert.notEqual(sorti, evidence, "l'objet d'entrée ne doit pas ressortir tel quel");
+	assert.equal(
+		JSON.stringify(sorti).includes("\u0000"), false,
+		"aucun NUL ne doit subsister, même derrière le cycle",
+	);
+	assert.equal(JSON.stringify(sorti).length > 0, true);
+});
+
 test("clé de déduplication trop longue : rejet au-delà de 256 caractères", () => {
 	const tooLong = admitEvent({ ...valid, dedupKey: "k".repeat(257) });
 	assert.equal(tooLong.ok, false);
