@@ -160,3 +160,101 @@ test("rejet du contrat : le motif, la source et l'extrait restent auditables", a
 	const evenement = await query("SELECT id FROM event WHERE dedup_key=$1", [`${TAG}-dedup-rejete`]);
 	assert.equal(evenement.rows.length, 0, "aucun événement n'est écrit pour un refus");
 });
+
+test("rejet d'ingestion : tracé event.rejected et le lot suivant est ingéré", async () => {
+	const runId = await nouveauRun();
+	const cleRejetee = `${TAG}-dedup-rejete-db`;
+	const sourceAbsente = `source-absente-${TAG}`;
+	const mauvais = evenement(cleRejetee, "Ransomware : attaque rejetée par la contrainte de source", 3, runId);
+	mauvais.sourceId = sourceAbsente;
+	const cleBonne = `${TAG}-dedup-apres-rejet`;
+	const bon = evenement(cleBonne, "Ransomware : attaque admise après un rejet isolé", 3, runId);
+	await cycle(SOURCE, [mauvais, bon]);
+
+	const rejets = await query<{ payload: { reason: string[]; sourceId: string } }>(
+		"SELECT payload FROM journal WHERE kind='event.rejected' AND subject=$1",
+		[`event:${cleRejetee}`],
+	);
+	assert.equal(rejets.rows.length, 1, "le refus d'ingestion est consigné dans le journal");
+	assert.deepEqual(rejets.rows[0]?.payload.reason, ["23503"]);
+	assert.equal(rejets.rows[0]?.payload.sourceId, sourceAbsente);
+	const admis = await query("SELECT id FROM event WHERE dedup_key=$1", [cleBonne]);
+	assert.equal(admis.rows.length, 1, "l'événement suivant le rejet est ingéré");
+	const sante = await query<{ last_ok_at: string | null }>(
+		"SELECT last_ok_at FROM source WHERE id=$1", [SOURCE],
+	);
+	assert.ok(sante.rows[0]?.last_ok_at != null, "un lot partiellement admis marque la source saine");
+});
+
+test("tous les événements rejetés : la source n'est pas marquée saine et le run est en erreur", async () => {
+	const sourceToutRejete = `test-${TAG}-source-rejet`;
+	await query(
+		"INSERT INTO source (id, name, family, url) VALUES ($1,$2,'ransomware','https://exemple.test/flux-rejet') ON CONFLICT (id) DO NOTHING",
+		[sourceToutRejete, `Source rejet ${TAG}`],
+	);
+	const run = await query<{ id: number }>(
+		"INSERT INTO collector_run (source_id, started_at, finished_at, status, items_in, items_new, kind) VALUES ($1, now() - interval '1 day', now() - interval '1 day', 'ok', 0, 0, 'ingest') RETURNING id",
+		[sourceToutRejete],
+	);
+	const ev = evenement(`${TAG}-dedup-tous-rejetes`, "Ransomware : seul événement rejeté à l'ingestion", 3, String(run.rows[0]?.id));
+	ev.sourceId = `source-absente-${TAG}`;
+	await cycle(sourceToutRejete, [ev]);
+
+	const rejets = await query(
+		"SELECT 1 FROM journal WHERE kind='event.rejected' AND subject=$1",
+		[`event:${TAG}-dedup-tous-rejetes`],
+	);
+	assert.equal(rejets.rows.length, 1, "le refus est consigné dans le journal");
+	const sante = await query<{ last_ok_at: string | null; last_error: string | null }>(
+		"SELECT last_ok_at, last_error FROM source WHERE id=$1", [sourceToutRejete],
+	);
+	assert.equal(sante.rows[0]?.last_ok_at, null, "la source n'est pas marquée saine quand tout est rejeté");
+	assert.match(sante.rows[0]?.last_error ?? "", /tous les événements rejetés/);
+	const dernier = await query<{ status: string; items_rejected: { rejetes?: number } | null }>(
+		"SELECT status, items_rejected FROM collector_run WHERE source_id=$1 ORDER BY id DESC LIMIT 1",
+		[sourceToutRejete],
+	);
+	assert.equal(dernier.rows[0]?.status, "error", "le run n'est pas clos ok quand tout est rejeté");
+	assert.equal(dernier.rows[0]?.items_rejected?.rejetes, 1);
+});
+
+test("tous refusés par le contrat : la source n'est pas marquée saine et le run est en erreur", async () => {
+	const sourceContrat = `test-${TAG}-source-contrat`;
+	await query(
+		"INSERT INTO source (id, name, family, url, cursor) VALUES ($1,$2,'ransomware','https://exemple.test/flux-contrat',$3::jsonb) ON CONFLICT (id) DO NOTHING",
+		[sourceContrat, `Source contrat ${TAG}`, JSON.stringify({ curseur: "avant" })],
+	);
+	const avantOk = "2026-01-01T00:00:00.000Z";
+	await query(
+		`UPDATE source SET echecs_consecutifs = 4, last_ok_at = $2,
+		   last_error = 'ancienne erreur', last_error_at = $2, cursor = $3::jsonb WHERE id = $1`,
+		[sourceContrat, avantOk, JSON.stringify({ curseur: "avant" })],
+	);
+	const refuses = [`${TAG}-dedup-contrat-1`, `${TAG}-dedup-contrat-2`].map((dedupKey) => ({
+		dedupKey,
+		family: "famille-inexistante",
+		assertionType: "confirmed_incident",
+		title: "Ransomware : événement refusé par le contrat d'admission",
+		sourceId: sourceContrat,
+	}) as unknown as NormalizedEvent);
+	await cycle(sourceContrat, refuses);
+
+	const sante = await query<{
+		echecs_consecutifs: number; last_ok_at: string | null; pret_a_collecter: boolean;
+		last_error: string | null; cursor: { curseur?: string } | null;
+	}>(
+		"SELECT echecs_consecutifs, last_ok_at, pret_a_collecter, last_error, cursor FROM source WHERE id=$1", [sourceContrat],
+	);
+	assert.equal(sante.rows[0]?.echecs_consecutifs, 5, "le refus total du contrat compte depuis l'état d'avant la collecte");
+	assert.equal(new Date(sante.rows[0]?.last_ok_at ?? 0).toISOString(), avantOk, "last_ok_at n'est pas rafraîchi");
+	assert.equal(sante.rows[0]?.cursor?.curseur, "avant", "le curseur n'avance pas");
+	assert.match(sante.rows[0]?.last_error ?? "", /tous les événements rejetés/);
+	const dernier = await query<{ status: string; items_rejected: { rejetes?: number } | null }>(
+		"SELECT status, items_rejected FROM collector_run WHERE source_id=$1 ORDER BY id DESC LIMIT 1",
+		[sourceContrat],
+	);
+	assert.equal(dernier.rows[0]?.status, "error", "le run n'est pas clos ok quand tout est refusé par le contrat");
+	assert.equal(dernier.rows[0]?.items_rejected?.rejetes, 2);
+	const recus = await query("SELECT 1 FROM journal WHERE kind='event.rejected' AND subject IN ($1,$2)", refuses.map((e) => `event:${e.dedupKey}`));
+	assert.equal(recus.rows.length, 2, "chaque refus du contrat est consigné");
+});
