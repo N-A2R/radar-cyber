@@ -21,6 +21,7 @@ const ICI = dirname(fileURLToPath(import.meta.url));
 const DIST_DEFAUT = resolve(ICI, "dist");
 const MAX_CORPS_PROXY = 10 * 1024 * 1024;
 const DELAI_PROXY_MS = 30_000;
+const DELAI_GRACE_ARRET_MS = 5_000;
 
 const TYPES = new Map([
   [".html", "text/html; charset=utf-8"],
@@ -66,7 +67,10 @@ function cibleProxy(valeur) {
   return url;
 }
 
-/** Chemin local validé : ni échappement hors de dist, ni NUL, ni anti-slash. */
+/**
+ * Chemin local validé : ni échappement hors de dist, ni NUL, ni anti-slash.
+ * `false` = segment en dotfile (répondre 404) ; `null` = chemin invalide (400).
+ */
 function cheminLocal(racine, cheminUrl) {
   let decode;
   try {
@@ -75,6 +79,12 @@ function cheminLocal(racine, cheminUrl) {
     return null;
   }
   if (decode.includes("\0") || decode.includes("\\")) return null;
+  if (
+    decode
+      .split("/")
+      .some((segment) => segment.startsWith(".") && segment !== "." && segment !== "..")
+  )
+    return false;
   const candidat = resolve(racine, `.${decode}`);
   if (candidat !== racine && !candidat.startsWith(`${racine}${sep}`)) return null;
   return candidat;
@@ -233,7 +243,9 @@ export function createWebServer(options = {}) {
   const distDir = resolve(options.distDir ?? process.env.WEB_DIST ?? DIST_DEFAUT);
   const cible = cibleProxy(options.apiTarget ?? process.env.API_PROXY_TARGET);
   let racineReelle;
-  return createHttpServer(async (req, res) => {
+  // Timeouts explicites alignés sur le proxy : sans eux, les défauts Node
+  // (60 s / 300 s) laissent des requêtes à moitié ouvertes indéfiniment.
+  return createHttpServer({ headersTimeout: DELAI_PROXY_MS, requestTimeout: DELAI_PROXY_MS }, async (req, res) => {
     try {
       let url;
       try {
@@ -259,6 +271,10 @@ export function createWebServer(options = {}) {
         }
       }
       const chemin = cheminLocal(racineReelle, url.pathname);
+      if (chemin === false) {
+        ecrireJson(res, 404, { error: "Ressource introuvable" });
+        return;
+      }
       if (!chemin) {
         ecrireJson(res, 400, { error: "Chemin invalide" });
         return;
@@ -287,7 +303,23 @@ if (estEntree) {
   serveur.listen(port, hote, () => {
     console.log(`[serve] dist=${process.env.WEB_DIST ?? DIST_DEFAUT} http://${hote}:${port}`);
   });
+  let arretEnCours = false;
   for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.on(signal, () => serveur.close(() => process.exit(0)));
+    process.on(signal, () => {
+      // Deuxième signal : ne pas attendre la grâce, tout fermer tout de suite.
+      if (arretEnCours) {
+        serveur.closeAllConnections();
+        return;
+      }
+      arretEnCours = true;
+      // Un SSE ouvert empêcherait close() de rappeler : après une courte
+      // grâce, fermer toutes les connexions pour débloquer l'arrêt.
+      const force = setTimeout(() => serveur.closeAllConnections(), DELAI_GRACE_ARRET_MS);
+      serveur.close(() => {
+        clearTimeout(force);
+        process.exit(0);
+      });
+      serveur.closeIdleConnections();
+    });
   }
 }
