@@ -208,6 +208,7 @@ test("la campagne est écrite en base avec sa liste d'incidents et sa preuve", a
 
 	const nettoyage = await enregistrerCampagnes([]);
 	assert.equal(nettoyage.ecrites, 0);
-	const restantes = await query("SELECT 1 FROM campaign WHERE label = $1", [label]);
-	assert.equal(restantes.rowCount, 0, "un passage sans campagne retire les anciennes lignes");
+	const restantes = await query("SELECT 1 FROM campaign WHERE label = $1", [label.replace(/-/g, "")]);
+	assert.equal(restantes.rowCount, 1, "un passage sans campagne ne purge pas les anciennes lignes");
+	assert.equal(nettoyage.retirees, 0);
 });

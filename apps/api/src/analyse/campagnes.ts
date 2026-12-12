@@ -362,12 +362,17 @@ function raisonIsolement(
 		["groupe", "groupe-mois", "infrastructure", "organisation", "cve"].includes(s.type),
 	);
 	if (ancres.length === 0) return "sans_ancre";
+	let hasCompatible = false;
+	let hasIncompatible = false;
 	for (const ancre of ancres) {
 		const voisins = indexAncrage.get(cleSignal(ancre)) ?? [];
-		if (voisins.some((v) => v.family !== evenement.family && v.id !== evenement.id)) {
-			return "famille_incompatible";
+		for (const voisin of voisins) {
+			if (voisin.id === evenement.id) continue;
+			if (voisin.family === evenement.family) hasCompatible = true;
+			else hasIncompatible = true;
 		}
 	}
+	if (!hasCompatible && hasIncompatible) return "famille_incompatible";
 	return "sans_voisin";
 }
 
@@ -565,6 +570,7 @@ export function analyserCampagnes(evenements: readonly EvenementCampagne[]): Ana
 export async function enregistrerCampagnes(
 	campagnes: readonly Campagne[],
 ): Promise<{ ecrites: number; retirees: number }> {
+	if (campagnes.length === 0) return { ecrites: 0, retirees: 0 };
 	const cles = campagnes.map((c) => c.cle);
 	return withTransaction(async (client) => {
 		const supprimes = await client.query("DELETE FROM campaign WHERE NOT (cle = ANY($1))", [cles]);
