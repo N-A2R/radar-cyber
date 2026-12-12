@@ -307,18 +307,25 @@ export async function socksFetch(
   const port = target.port === "" ? 80 : Number(target.port);
   const timeoutMs = opts.timeoutMs ?? 20000;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+  // Budget total partagé : le handshake SOCKS et la requête HTTP se partagent
+  // la même échéance, sinon une connexion lente plus un drip-feed double la borne.
+  const deadline = Date.now() + timeoutMs;
 
-  const socket = await socksConnect(proxy, hostname, port, timeoutMs);
+  const socket = await socksConnect(proxy, hostname, port, Math.max(1, deadline - Date.now()));
   const path = `${target.pathname === "" ? "/" : target.pathname}${target.search}`;
 
   return new Promise<SocksResponse>((resolve, reject) => {
     let settled = false;
     const chunks: Buffer[] = [];
     let total = 0;
+    const deadlineTimer = setTimeout(() => {
+      fail(new SocksError(`Timeout total via SOCKS (${timeoutMs} ms) pour ${url}`));
+    }, Math.max(0, deadline - Date.now()));
 
     function fail(err: Error): void {
       if (settled) return;
       settled = true;
+      clearTimeout(deadlineTimer);
       req.destroy();
       socket.destroy();
       reject(err);
@@ -327,6 +334,7 @@ export async function socksFetch(
     function succeed(res: SocksResponse): void {
       if (settled) return;
       settled = true;
+      clearTimeout(deadlineTimer);
       socket.destroy();
       resolve(res);
     }
@@ -345,7 +353,7 @@ export async function socksFetch(
       createConnection: () => socket,
     });
 
-    req.setTimeout(timeoutMs, () => {
+    req.setTimeout(Math.max(0, deadline - Date.now()), () => {
       fail(new SocksError(`Timeout HTTP via SOCKS (${timeoutMs} ms) pour ${url}`));
     });
     req.on("error", fail);
