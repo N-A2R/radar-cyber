@@ -36,19 +36,35 @@ const nextDueAt = new Map<string, number>();
 /**
  * Sources échues à `now` : jamais tentées, ou échéance atteinte. Les entrées
  * des sources disparues du catalogue sont purgées au passage.
+ *
+ * Chaque source retenue est réservée dès la sélection
+ * (`nextDueAt = now + intervalMs`) : un second appel concurrent ne peut donc
+ * pas la ressortir avant la fin de la tentative en cours.
  */
 export function selectDueLiveSources(sources: readonly LiveSource[], now: number = Date.now()): LiveSource[] {
   const known = new Set(sources.map((source) => source.id));
   for (const id of nextDueAt.keys()) {
     if (!known.has(id)) nextDueAt.delete(id);
   }
-  return sources.filter((source) => (nextDueAt.get(source.id) ?? 0) <= now);
+  const due = sources.filter((source) => (nextDueAt.get(source.id) ?? 0) <= now);
+  for (const source of due) {
+    const intervalMs = Number.isFinite(source.intervalMs) && source.intervalMs > 0 ? source.intervalMs : DEFAULT_LIVE_INTERVAL_MS;
+    nextDueAt.set(source.id, now + intervalMs);
+  }
+  return due;
 }
 
-/** À appeler après chaque tentative (succès, 304 ou échec) : fixe la prochaine échéance. */
+/**
+ * À appeler après chaque tentative (succès, 304 ou échec). Ne fait que
+ * rafraîchir : la prochaine échéance a déjà été réservée à la sélection, elle
+ * n'est donc pas repoussée depuis la fin de la tentative. Hors sélection,
+ * elle est fixée à `now + intervalMs`.
+ */
 export function markLiveSourceAttempted(source: LiveSource, now: number = Date.now()): void {
-  const intervalMs = Number.isFinite(source.intervalMs) && source.intervalMs > 0 ? source.intervalMs : DEFAULT_LIVE_INTERVAL_MS;
-  nextDueAt.set(source.id, now + intervalMs);
+  if (!nextDueAt.has(source.id)) {
+    const intervalMs = Number.isFinite(source.intervalMs) && source.intervalMs > 0 ? source.intervalMs : DEFAULT_LIVE_INTERVAL_MS;
+    nextDueAt.set(source.id, now + intervalMs);
+  }
 }
 
 export type LiveSource = {

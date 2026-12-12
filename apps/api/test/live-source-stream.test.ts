@@ -8,7 +8,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { query } from "../src/db.js";
-import { listLiveSources, liveTickMs } from "../src/collecte/live.js";
+import { listLiveSources, liveTickMs, markLiveSourceAttempted, selectDueLiveSources, type LiveSource } from "../src/collecte/live.js";
 import { supprimerEvenementsArchivees } from "./helpers/archive-delete.js";
 
 const TAG = `live${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -41,6 +41,27 @@ test("live tick is bounded and configurable", () => {
     if (previous === undefined) delete process.env.RADAR_LIVE_TICK_MS;
     else process.env.RADAR_LIVE_TICK_MS = previous;
   }
+});
+
+test("consecutive due selections do not return the same source twice", () => {
+  const source: LiveSource = {
+    id: `test:${TAG}:due`,
+    name: `Live Cyber Source ${TAG}`,
+    url: "https://example.invalid/live",
+    format: "rss",
+    parser: {},
+    family: "cti",
+    relevance: "strict",
+    intervalMs: 5000,
+  };
+  const now = 1_700_000_000_000;
+  assert.deepEqual(selectDueLiveSources([source], now).map((s) => s.id), [source.id]);
+  assert.deepEqual(selectDueLiveSources([source], now), [], "reserved at selection: a concurrent pass must not re-select it");
+  // Le `finally` (markLiveSourceAttempted) ne fait que rafraîchir : il ne
+  // repousse pas l'échéance réservée à la sélection.
+  markLiveSourceAttempted(source, now + 4000);
+  assert.deepEqual(selectDueLiveSources([source], now + 4999), []);
+  assert.deepEqual(selectDueLiveSources([source], now + 5000).map((s) => s.id), [source.id]);
 });
 
 test("only enabled Nouvelle-Aquitaine sources enter the live lane", async () => {
