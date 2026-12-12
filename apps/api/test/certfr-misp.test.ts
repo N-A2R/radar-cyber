@@ -9,7 +9,8 @@ import type { CollectContext, NormalizedEvent } from "@radar/shared";
 import { closePools, query } from "../src/db.js";
 import { admitEvent } from "../src/contract/admit.js";
 import {
-	collector, corpusDepuisFluxMisp, estTlpClear, eventNormalise, parserManifeste,
+	collector, corpusDepuisFluxMisp, dernierUuidCurseur, entreesDepuisCurseur, estTlpClear,
+	eventNormalise, parserManifeste,
 	enregistrerCorpusMisp, CERTFR_MISP_SOURCE_ID, CERTFR_MISP_MANIFEST_URL,
 } from "../src/collectors/certfr-misp.collector.js";
 import { correlaterIndicateursCertfrMisp } from "../src/collectors/certfr-misp-correlate.js";
@@ -106,6 +107,38 @@ test("corpus MISP : attributs d'objet conservés, données personnelles écarté
 	assert.equal(normalise.evidence.objectCount, 1);
 	assert.equal(normalise.observedAt, "2026-11-10T00:00:00.000Z");
 	assert.equal(admitEvent(normalise as unknown as Record<string, unknown>).ok, true);
+});
+
+test("reprise manifeste : la deadline coupe, le curseur reprend sur de nouveaux UUID puis tourne", () => {
+	// Manifeste trié (date décroissante) plus long que la fenêtre d'un cycle :
+	// chaque « cycle » ci-dessous consomme K entrées puis persiste son curseur,
+	// exactement comme run() entre deux cycles réels.
+	const uuids = Array.from({ length: 6 }, (_, i) =>
+		`00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
+	const triees = uuids.map((uuid, i) => ({ uuid, date: `2026-11-${String(20 - i).padStart(2, "0")}` }));
+	const K = 2;
+	const cycle = (cursor: Record<string, unknown>): { lus: string[]; curseur: Record<string, unknown> } => {
+		const lus = entreesDepuisCurseur(triees, dernierUuidCurseur(cursor)).slice(0, K).map((e) => e.uuid);
+		return { lus, curseur: { lastUuid: lus.at(-1) } };
+	};
+
+	const cycle1 = cycle({});
+	assert.deepEqual(cycle1.lus, [uuids[0], uuids[1]]);
+	assert.equal(dernierUuidCurseur(cycle1.curseur), uuids[1]);
+
+	const cycle2 = cycle(cycle1.curseur);
+	assert.deepEqual(cycle2.lus, [uuids[2], uuids[3]], "le second cycle progresse sur de nouveaux UUID");
+	assert.ok(!cycle2.lus.some((u) => cycle1.lus.includes(u)), "aucun UUID relu");
+
+	const cycle3 = cycle(cycle2.curseur);
+	assert.deepEqual(cycle3.lus, [uuids[4], uuids[5]]);
+
+	const cycle4 = cycle(cycle3.curseur);
+	assert.deepEqual(cycle4.lus, [uuids[0], uuids[1]], "fin de manifeste : rotation au début");
+	assert.deepEqual(cycle({ lastUuid: "disparu-du-flux" }).lus, [uuids[0], uuids[1]]);
+	assert.deepEqual(cycle({ lastUuid: 42 }).lus, [uuids[0], uuids[1]], "curseur malformé : départ au début");
+	assert.equal(dernierUuidCurseur({ lastUuid: uuids[2] }), uuids[2]);
+	assert.equal(dernierUuidCurseur({}), undefined);
 });
 
 test("collecteur : manifeste et corps lus via le contexte, corpus écrit sans réseau", async () => {

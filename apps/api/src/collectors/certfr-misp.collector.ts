@@ -447,6 +447,31 @@ export async function enregistrerCorpusMisp(corpus: EvenementMisp[]): Promise<{ 
 	return { evenements: corpus.length, indicateurs: lignes.length };
 }
 
+/**
+ * Dernier UUID traité du cycle précédent, relu depuis `ctx.cursor`. Tout
+ * curseur absent ou malformé vaut « départ au début du manifeste ».
+ */
+export function dernierUuidCurseur(cursor: Record<string, unknown>): string | undefined {
+	const valeur = cursor?.lastUuid;
+	return typeof valeur === "string" && UUID_RE.test(valeur.trim()) ? valeur.trim() : undefined;
+}
+
+/**
+ * Entrées du manifeste trié restant à traiter après `lastUuid` : la tranche
+ * qui le suit. Rotation en fin de manifeste (ou UUID disparu du flux) : on
+ * repart du début. La position est un UUID, pas un offset : de nouvelles
+ * entrées en tête (tri décroissant) ne décalent pas la reprise.
+ */
+export function entreesDepuisCurseur<T extends { uuid: string }>(
+	triees: readonly T[],
+	lastUuid: string | undefined,
+): T[] {
+	if (!lastUuid) return [...triees];
+	const index = triees.findIndex((entree) => entree.uuid === lastUuid);
+	if (index < 0 || index === triees.length - 1) return [...triees];
+	return triees.slice(index + 1);
+}
+
 export const collector: Collector = {
 	id: CERTFR_MISP_SOURCE_ID,
 	family: "cti",
@@ -475,14 +500,14 @@ export const collector: Collector = {
 		// manifeste et sa queue n'est jamais atteinte. UUID introuvable (manifeste
 		// renouvelé) ou curseur hérité sans lastUuid → repart du début ; départ
 		// au-delà de la fin → rotation au début.
-		const curseur = (ctx.cursor ?? {}) as { lastUuid?: unknown };
-		const dernierUuidConnu = typeof curseur.lastUuid === "string" ? curseur.lastUuid : null;
-		const indexConnu = dernierUuidConnu === null ? -1 : triees.findIndex((e) => e.uuid === dernierUuidConnu);
+		const curseur = (ctx.cursor ?? {}) as Record<string, unknown>;
+		const dernierUuidConnu = dernierUuidCurseur(curseur);
+		const indexConnu = dernierUuidConnu === undefined ? -1 : triees.findIndex((e) => e.uuid === dernierUuidConnu);
 		let depart = indexConnu >= 0 ? indexConnu + 1 : 0;
 		if (depart >= triees.length) depart = 0;
 		let dernierUuidTraite = dernierUuidConnu;
 		let offset = depart;
-		const aLire = triees.slice(depart, depart + MAX_EVENTS);
+		const aLire = entreesDepuisCurseur(triees, dernierUuidConnu).slice(0, MAX_EVENTS);
 		for (const [index, entree] of aLire.entries()) {
 			if (ctx.now().getTime() >= deadline) {
 				ctx.log(
