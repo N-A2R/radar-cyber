@@ -1,0 +1,96 @@
+{
+  "genereLe": "2026-12-12T12:20:27.423Z",
+  "couvertureNa50": {
+    "n": "3777",
+    "siren": "2364",
+    "domain": "216",
+    "secteur": "3777",
+    "geo": "3777"
+  },
+  "epreuves": [
+    {
+      "id": "siren-format",
+      "libelle": "SIREN non nuls au format 9 chiffres",
+      "attendu": "0",
+      "mesure": "13",
+      "verdict": "WARN"
+    },
+    {
+      "id": "siren-luhn",
+      "libelle": "SIREN numériques au checksum Luhn valide",
+      "attendu": "0 invalide",
+      "mesure": "1",
+      "verdict": "WARN"
+    },
+    {
+      "id": "siren-unique",
+      "libelle": "SIREN sans doublon",
+      "attendu": "0",
+      "mesure": "0",
+      "verdict": "PASS"
+    },
+    {
+      "id": "entity-appariement",
+      "libelle": "entity_code et entity_source présents ensemble",
+      "attendu": "0",
+      "mesure": "4482",
+      "verdict": "WARN"
+    },
+    {
+      "id": "effectif-tranches",
+      "libelle": "effectif_min dans les tranches SIRENE connues",
+      "attendu": "0",
+      "mesure": "77",
+      "verdict": "WARN"
+    },
+    {
+      "id": "geo-bbox",
+      "libelle": "Coordonnées dans la bbox France métropolitaine",
+      "attendu": "0",
+      "mesure": "0",
+      "verdict": "PASS"
+    },
+    {
+      "id": "domain-forme",
+      "libelle": "Domaines stockés nus",
+      "attendu": "0",
+      "mesure": "0",
+      "verdict": "PASS"
+    },
+    {
+      "id": "ge50-noyau",
+      "libelle": "≥50 salariés : secteur, département et géo remplis",
+      "attendu": "0",
+      "mesure": "0",
+      "verdict": "PASS"
+    },
+    {
+      "id": "temoin-presents",
+      "libelle": "Corpus témoin : entreprises SIRENE encore présentes",
+      "attendu": "≥ 498",
+      "mesure": "498",
+      "verdict": "PASS"
+    },
+    {
+      "id": "temoin-ge50",
+      "libelle": "Corpus témoin : entreprises ≥ 50 salariés encore présentes",
+      "attendu": "≥ 203",
+      "mesure": "203",
+      "verdict": "PASS"
+    },
+    {
+      "id": "temoin-dept",
+      "libelle": "Corpus témoin : département du siège conservé",
+      "attendu": "≥ 498",
+      "mesure": "498",
+      "verdict": "PASS"
+    },
+    {
+      "id": "temoin-negatif-123456789",
+      "libelle": "Corpus témoin : SIREN invalide 123456789 absent",
+      "attendu": "0",
+      "mesure": "0",
+      "verdict": "PASS"
+    }
+  ]
+}

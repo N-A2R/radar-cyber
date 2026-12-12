@@ -1,0 +1,3011 @@
+{
+  "source": "db/data/entreprises-na.json — API recherche-entreprises.api.gouv.fr (DINUM/Etalab, SIRENE), consultée 2026-11-12, périmètre NA",
+  "baseline": {
+    "mesureLe": "2026-12-12",
+    "presents": 498,
+    "presentsGe50": 203,
+    "presentsDeptOk": 498
+  },
+  "positifs": [
+    {
+      "siren": "026320093",
+      "nom": "SOCIETE AGENAISE DE TRANSPORTS ET D'AFFRETEMENTS ROUTIERS (SATAR)",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "096080577",
+      "nom": "BANQUE POUYANNE",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "100465558",
+      "nom": "BERENGERE BERTHELOT (SORA AGENTS)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "101280568",
+      "nom": "GUILLAUME BAECHLER",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "101813863",
+      "nom": "KEVIN HAFSI (KLENT CREATIVE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "103886578",
+      "nom": "ANTOINE BELLANGER (ACIER INOXYDABLE)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "103993952",
+      "nom": "KELYANN VAN-DER-WYNE",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "104002977",
+      "nom": "WESTWEEK",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "104007638",
+      "nom": "XIMUN UBIRIA",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "104080189",
+      "nom": "AHMED ABDELMELEKO",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "104169263",
+      "nom": "CAMILLE WALBOTT",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "104197330",
+      "nom": "KOBOTIK EUROPE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "104281365",
+      "nom": "ANATOLE FOURNIERIA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "104659362",
+      "nom": "NABIL MAHIDDINE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "105154421",
+      "nom": "MOHAMED MOUSSAI",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "105993521",
+      "nom": "ERIIC CHARRLEUS",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "106365091",
+      "nom": "OMAREI BENAISSALEM",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "106662216",
+      "nom": "QUENTIN MADELEINEI",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "106760952",
+      "nom": "LOGAN CUQ (IAQUITAINE)",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "106802143",
+      "nom": "SANTA FIERRO CORBELLI (SFC)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "107000242",
+      "nom": "WAFAA CHIBANE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "107073595",
+      "nom": "BOUCHEDATA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "107529034",
+      "nom": "EP ECO",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "107672172",
+      "nom": "SOCLIO",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108016270",
+      "nom": "PIGBI",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "108117425",
+      "nom": "CHAN QUACH (CSM)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108136656",
+      "nom": "HAMID KATAKHAILA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108137274",
+      "nom": "OUALID BLIDIO",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108180910",
+      "nom": "SAJJU AHMED",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108278854",
+      "nom": "ALTHESYS",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "108300567",
+      "nom": "CLEMENT GUMERY (LYRA STUDIO)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108363797",
+      "nom": "AISSA MOUSSAOUIA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "108736406",
+      "nom": "IVAN DUBROVKO (NAVIA)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "109436824",
+      "nom": "PHARMAGESTION (PHARMAGESTION)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "109712166",
+      "nom": "VERONIKA KARPOVIC (KAIDO TECH)",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "130040132",
+      "nom": "ATLAS",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "130132012",
+      "nom": "NUVALI (NUVALI)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "130681133",
+      "nom": "ANIS BOUDERHEM",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "131440323",
+      "nom": "PAUL FERRET",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "131590010",
+      "nom": "HELENE BEUDIN (BEH)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "131705006",
+      "nom": "ISLAM BENABED",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "131732703",
+      "nom": "SK TAYLOR",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "132160441",
+      "nom": "DANY GUYOT",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "132463134",
+      "nom": "DJAMEL BECHADLIYA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "200037547",
+      "nom": "CENTRE HOSPITALIER DE SAINT-PALAIS",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "200049104",
+      "nom": "EAUX DE VIENNE - SIVEER",
+      "dept": "86",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "200093458",
+      "nom": "ETABLISSEMENT PUBLIC DE SANTE GARAZI",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "251602660",
+      "nom": "SYNDICAT VALORISATION DECHETS MENAGERS DE LA CHARENTE CALITOM",
+      "dept": "16",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "251903100",
+      "nom": "SYNDICAT MIXTE POUR LE RAMASSAGE ET LE TRAITEMENT DES ORDURES MENAGERES DE LA REGION BRIVE (SIRTOM)",
+      "dept": "19",
+      "effectifMin": 100
+    },
+    {
+      "siren": "254702491",
+      "nom": "EAU47",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "261600225",
+      "nom": "CENTRE HOSPITALIER DE CONFOLENS",
+      "dept": "16",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "261600266",
+      "nom": "CENTRE HOSPITALIER DE LA ROCHEFOUCAULD",
+      "dept": "16",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "261600282",
+      "nom": "CENTRE HOSPITALIER DE RUFFEC",
+      "dept": "16",
+      "effectifMin": 500
+    },
+    {
+      "siren": "262317605",
+      "nom": "CENTRE HOSPITALIER LA SOUTERRAINE",
+      "dept": "23",
+      "effectifMin": 100
+    },
+    {
+      "siren": "262405624",
+      "nom": "HOPITAL DE BELVES",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "262405707",
+      "nom": "HOPITAL DE DOMME",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "262405715",
+      "nom": "CENTRE HOSPITALIER D'EXCIDEUIL",
+      "dept": "24",
+      "effectifMin": 500
+    },
+    {
+      "siren": "262405871",
+      "nom": "HOPITAL DE NONTRON",
+      "dept": "24",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "262405889",
+      "nom": "CENTRE HOSPITALIER DE SAINT-ASTIER",
+      "dept": "24",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "262405921",
+      "nom": "CENTRE HOSPITALIER DE LANMARY",
+      "dept": "24",
+      "effectifMin": 500
+    },
+    {
+      "siren": "263306367",
+      "nom": "CAISSE DE CREDIT MUNICIPAL DE BORDEAUX (CCMB)",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "264702499",
+      "nom": "CENTRE HOSPITALIER DE FUMEL ELISABETH DESARNAUTS",
+      "dept": "47",
+      "effectifMin": 500
+    },
+    {
+      "siren": "264703489",
+      "nom": "CENTRE HOSPITALIER LOCAL",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "264703497",
+      "nom": "HOPITAL LOCAL MAISON DE RETRAITE",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "266405505",
+      "nom": "CENTRE HOSPITALIER LOCAL DE MAULEON",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "266405588",
+      "nom": "CENTRE GERONTOLOGIQUE PONTACQ NAY JURANCON",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "267900405",
+      "nom": "CENTRE HOSPITALIER DE MAULEON",
+      "dept": "79",
+      "effectifMin": 500
+    },
+    {
+      "siren": "300572336",
+      "nom": "INOVIE BIOPYRENEES",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "300725132",
+      "nom": "CHAUSSADE DUBOE TRANSPORTS",
+      "dept": "33",
+      "effectifMin": 500
+    },
+    {
+      "siren": "300881265",
+      "nom": "STE BEARNAISE DE GESTION INDUSTRIELLE (SOBEGI)",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "301011805",
+      "nom": "BRANGE ENVIRONNEMENT (BRANGE ENVIRONNEMENT)",
+      "dept": "47",
+      "effectifMin": 50
+    },
+    {
+      "siren": "303473102",
+      "nom": "JOELLE PRADERE",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "303890503",
+      "nom": "PIEJAC MAINGRET",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "305776999",
+      "nom": "LA LANDE REEDUCATION",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "307422154",
+      "nom": "PERGUILHEM SAS",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "309661064",
+      "nom": "BIOLIB UNILABS (EYMAS)",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "309990471",
+      "nom": "POLYCLINIQUE COTE BASQUE SUD",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "312214315",
+      "nom": "BANQUE MICHEL INCHAUSPE (BAMI)",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "312705866",
+      "nom": "ASS UTILIS REIN ARTIFICIEL POITOU-CHTES",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "312732365",
+      "nom": "LIMOUSINE POUR UTILISATION (ALURAD)",
+      "dept": "87",
+      "effectifMin": 100
+    },
+    {
+      "siren": "312974751",
+      "nom": "SOCIETE DES TRANSPORTS COGNACAIS",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "313167884",
+      "nom": "STE D'EXPLOITATION DES TRANSPORTS MESPLES",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "313659542",
+      "nom": "ADOUR GESTION INFORMATIQUE (AGI)",
+      "dept": "40",
+      "effectifMin": 50
+    },
+    {
+      "siren": "315321315",
+      "nom": "AUTOCARS GERARDIN",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "315350181",
+      "nom": "LES RAPIDES DU POITOU",
+      "dept": "86",
+      "effectifMin": 500
+    },
+    {
+      "siren": "316099993",
+      "nom": "SUEZ RV CHARENTE LIMOUSIN",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "318055043",
+      "nom": "SOCIETE PUBLIQUE LOCALE D'EXPLOITATION DES TRANSPORTS PUBLICS ET DES SERVICES A LA MOBILITE DE L'AGGLOMERATION PALOISE (STAP)",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "318811809",
+      "nom": "DOCONE",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "319161857",
+      "nom": "AMBULANCES REUNIES BERGERAC (AMBULANCES REUNIES BERGERAC)",
+      "dept": "24",
+      "effectifMin": 50
+    },
+    {
+      "siren": "321485542",
+      "nom": "MUTUALITE FRANCAISE - PYRENEES ATLANTIQUES",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "323399295",
+      "nom": "CENTRE CLINICAL",
+      "dept": "16",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "325676997",
+      "nom": "CTRE MEDICAL TOKI EDER",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "325940724",
+      "nom": "SYNLAB CHARENTES",
+      "dept": "17",
+      "effectifMin": 100
+    },
+    {
+      "siren": "326480324",
+      "nom": "TRANSPORTS CHAVENEAU BERNIS",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "326750502",
+      "nom": "SOCIETE PUBLIQUE LOCALE STGA (SPL STGA)",
+      "dept": "16",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "327295747",
+      "nom": "JOSEPH SIXOU",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "330274846",
+      "nom": "B.C.M. ETUDES RECHERCHES EN INFORMATIQUE",
+      "dept": "64",
+      "effectifMin": 3
+    },
+    {
+      "siren": "330319856",
+      "nom": "SOCIETE CLINIQUE PASTEUR",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "330432782",
+      "nom": "MAIF VIE",
+      "dept": "79",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "331120899",
+      "nom": "KEOLIS SANTE NOUVELLE AQUITAINE NORD (JUSSIEU SECOURS)",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "331170183",
+      "nom": "AIMV",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "331565135",
+      "nom": "HOPITAL PRIVE FRANCHEVILLE (HOPITAL PRIVE FRANCHEVILLE)",
+      "dept": "24",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "331633123",
+      "nom": "SYSTEMES ET TELECOMMUNICATIONS SA",
+      "dept": "17",
+      "effectifMin": 100
+    },
+    {
+      "siren": "332110527",
+      "nom": "BERNARD MICHEL TRANSPORTS (TEDS (TRANSPORTS EONNET DEUX-SEVRES))",
+      "dept": "79",
+      "effectifMin": 50
+    },
+    {
+      "siren": "332723147",
+      "nom": "SCALAIRE",
+      "dept": "16",
+      "effectifMin": 1
+    },
+    {
+      "siren": "333233252",
+      "nom": "POLYCLINIQUE D'INKERMANN",
+      "dept": "79",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "334487337",
+      "nom": "GESTFORM",
+      "dept": "33",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "334556537",
+      "nom": "GEODIS D&E AQUITAINE",
+      "dept": "33",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "335157780",
+      "nom": "AUTAA ET FILS (TRANSPORTS AUTAA)",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "337804819",
+      "nom": "MAAF VIE",
+      "dept": "79",
+      "effectifMin": 500
+    },
+    {
+      "siren": "339343915",
+      "nom": "TRANSDEV POITOU-CHARENTES (CITRAM CHARENTE)",
+      "dept": "16",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "341227791",
+      "nom": "GT LOGISTICS.06",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "342913522",
+      "nom": "BORDELAISE INFORMATIQ PERIPHERIQ TESSI (BIP TESSI)",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "342977683",
+      "nom": "POLYCLINIQUE DE POITIERS",
+      "dept": "86",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "343134870",
+      "nom": "TRANSHORIZON (TRANSHORIZON)",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "343541363",
+      "nom": "SARP INDUSTRIES AQUITAINE PYRENEES (SIAP)",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "343670832",
+      "nom": "VIVATICKET (IREC)",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "345109656",
+      "nom": "BLS SERVICES (VIT)",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "345133128",
+      "nom": "DEVELOPPEMENT D'APPLICATION SUR RESEAUX A VALEUR AJOUTEE (DARVA)",
+      "dept": "79",
+      "effectifMin": 500
+    },
+    {
+      "siren": "348043407",
+      "nom": "OLANO MONTAUBAN",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "349259887",
+      "nom": "LATASTE TRANSPORTS (TRANSPORTS LATASTE)",
+      "dept": "40",
+      "effectifMin": 100
+    },
+    {
+      "siren": "350218467",
+      "nom": "MAIF SOLUTIONS FINANCIERES",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "352831838",
+      "nom": "A2I INFORMATIQUE (NOVENCI)",
+      "dept": "16",
+      "effectifMin": 50
+    },
+    {
+      "siren": "378646376",
+      "nom": "FIAGEO GROUPE DELBOS",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "379905573",
+      "nom": "AMBULANCES MARTIN",
+      "dept": "24",
+      "effectifMin": 50
+    },
+    {
+      "siren": "380436733",
+      "nom": "TRANSPORTS PEYROU",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "382105823",
+      "nom": "TESSI TECHNOLOGIES",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "384990404",
+      "nom": "ARDEVIE",
+      "dept": "16",
+      "effectifMin": 500
+    },
+    {
+      "siren": "387729965",
+      "nom": "AQUITAINE DE GESTION URBAINE & RURALE (AGUR)",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "388130940",
+      "nom": "OLANO SAINT JEAN DE LUZ",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "388760415",
+      "nom": "INOVIE AXBIO",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "389820697",
+      "nom": "LABORATOIRE DE BIOLOGIE MEDICALE BIOPOLE (BIOPOLE)",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "390145035",
+      "nom": "BENITO SAS",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "392455374",
+      "nom": "AQUITAINE CARS - GROUPE DELBOS (AQUITAINE CARS)",
+      "dept": "24",
+      "effectifMin": 50
+    },
+    {
+      "siren": "393163647",
+      "nom": "D.V.T.A.",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "393932306",
+      "nom": "SYNLAB NOUVELLE AQUITAINE",
+      "dept": "33",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "394492771",
+      "nom": "SYS1",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "394740328",
+      "nom": "AZPEITIA TRANSPORTS EUROPEENS (ATE)",
+      "dept": "40",
+      "effectifMin": 100
+    },
+    {
+      "siren": "395009590",
+      "nom": "OLANO BORDEAUX",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "402251953",
+      "nom": "BAUDOUIN",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "402336580",
+      "nom": "KARIM TASSI",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "403261258",
+      "nom": "APPLIED TECHNOLOGIES INTERNET",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "408475747",
+      "nom": "SAE CLINIQUE DU FIEF DE GRIMOIRE",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "408549434",
+      "nom": "STUDIO CHARLY",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "408882462",
+      "nom": "ABDELOUAHED MADANE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "413290156",
+      "nom": "OLANO BOULOGNE SUR MER (OLANO BOULOGNE SUR MER) (OLANO B/M)",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "413990102",
+      "nom": "ALTIMA COURTAGE",
+      "dept": "79",
+      "effectifMin": 50
+    },
+    {
+      "siren": "414757633",
+      "nom": "EUROCOURSES",
+      "dept": "87",
+      "effectifMin": 100
+    },
+    {
+      "siren": "414806091",
+      "nom": "CARALLIANCE",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "418221131",
+      "nom": "JEAN-PIERRE LACHET",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "421550823",
+      "nom": "ALTERNA ENERGIE FRANCE",
+      "dept": "86",
+      "effectifMin": 50
+    },
+    {
+      "siren": "422085480",
+      "nom": "MEMORIST (ARKHENUM)",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "422094870",
+      "nom": "MEDILAB GROUP",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "423309004",
+      "nom": "3 S 78",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "423502681",
+      "nom": "COM.PRESSE",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "423674134",
+      "nom": "ADB (ADB)",
+      "dept": "64",
+      "effectifMin": 1
+    },
+    {
+      "siren": "424462174",
+      "nom": "STEF TRANSPORT AGEN (STEF)",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "424462331",
+      "nom": "STEF TRANSPORT NIORT 1 LA CRECHE (STEF)",
+      "dept": "79",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "424906345",
+      "nom": "NEO GLS (GLS)",
+      "dept": "33",
+      "effectifMin": 10
+    },
+    {
+      "siren": "425076965",
+      "nom": "MASSY VOYAGES SA",
+      "dept": "87",
+      "effectifMin": 100
+    },
+    {
+      "siren": "428285811",
+      "nom": "BASILE DUBON (MONTBRON INFORMATIQUE)",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "429097025",
+      "nom": "E V N",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "429713316",
+      "nom": "PATRICK DUPUIS",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "431942838",
+      "nom": "ALTIMA ASSURANCES",
+      "dept": "79",
+      "effectifMin": 50
+    },
+    {
+      "siren": "432251114",
+      "nom": "GT ILE DE FRANCE NORD",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "432383321",
+      "nom": "SOCIETE INDUSTRIELLE DE RECUPERATION DES METAUX (SIRMET)",
+      "dept": "24",
+      "effectifMin": 500
+    },
+    {
+      "siren": "433213519",
+      "nom": "CLINIQUE ESQUIROL ST HILAIRE",
+      "dept": "47",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "433668613",
+      "nom": "DENIS FOHL (DF-INFO)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "434043618",
+      "nom": "VEOLIA PROPRETE POITOU-CHARENTES",
+      "dept": "17",
+      "effectifMin": 100
+    },
+    {
+      "siren": "434497095",
+      "nom": "ARNOUX AUTOPRESTIGE (SARL ARNOUX AUTO PRESTIGE)",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "438128753",
+      "nom": "BEARN PYRENEES VOYAGES",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "439109034",
+      "nom": "SLT",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "440845667",
+      "nom": "BETOMORROW",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "441190204",
+      "nom": "IN SITU",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "441398070",
+      "nom": "CEDRIC BELLEGARDE",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "444074413",
+      "nom": "AGEN TERRITOIRE NUMERIQUE",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "444491229",
+      "nom": "CERBALLIANCE CHARENTES",
+      "dept": "17",
+      "effectifMin": 500
+    },
+    {
+      "siren": "444740930",
+      "nom": "KHALIL CHERDI",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "445046139",
+      "nom": "JEAN ROBBERECHT",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "447850819",
+      "nom": "TELPASS",
+      "dept": "33",
+      "effectifMin": 10
+    },
+    {
+      "siren": "448666404",
+      "nom": "TAILORMADE LOGISTICS FRANCE (TLM FRANCE)",
+      "dept": "47",
+      "effectifMin": 500
+    },
+    {
+      "siren": "450106570",
+      "nom": "BIG BIG",
+      "dept": "24",
+      "effectifMin": 50
+    },
+    {
+      "siren": "450655147",
+      "nom": "REGIE DES TRANSPORTS POITEVINS",
+      "dept": "86",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "450881610",
+      "nom": "TDS BAYONNE (TDS)",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "450889225",
+      "nom": "SOREGIES (SOREGIES)",
+      "dept": "86",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "452163801",
+      "nom": "PAIE & RH SOLUTIONS",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "452559909",
+      "nom": "2 MORO (2 MORO)",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "453597023",
+      "nom": "BENJAMIN TOUCHARD (KOLAPSIS)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "464200369",
+      "nom": "BALGUERIE (TRANSO + W&S LOGISTICS)",
+      "dept": "33",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "464202373",
+      "nom": "VEOLIA PROPRETE AQUITAINE",
+      "dept": "33",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "469502330",
+      "nom": "OLANO CARVIN",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "477680508",
+      "nom": "A.B.C.D. DU TAXI RONDET",
+      "dept": "23",
+      "effectifMin": 50
+    },
+    {
+      "siren": "477831861",
+      "nom": "GMT EDITIONS",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "478428337",
+      "nom": "SAMUEL GRENIER (SMALLCOM)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "479158149",
+      "nom": "CHRISTELLE KARCHER (SOULE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "479771040",
+      "nom": "XTREM SANTE (XTREM SANTE)",
+      "dept": "17",
+      "effectifMin": 100
+    },
+    {
+      "siren": "480131978",
+      "nom": "INTERNATIONAL STUDIOS ATLANTIC SERVICE",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "480966209",
+      "nom": "INOVIE BIOLYSS",
+      "dept": "87",
+      "effectifMin": 100
+    },
+    {
+      "siren": "481836799",
+      "nom": "THIERRY JAUBERT (INFORMATIQUE 33)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "481966323",
+      "nom": "PIERRE CAZENTRE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "482130184",
+      "nom": "PASCAL LE ROY",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "482780681",
+      "nom": "STE UP2B FINANCE",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "483041307",
+      "nom": "TERRITORIA MUTUELLE (MSPT)",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "484643564",
+      "nom": "FLORIAN T EXPRESS",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "484892567",
+      "nom": "VALERIE CALE (TOOLTY)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "487516353",
+      "nom": "HOSPITALISATION A DOMICILE 47 (HAD 47)",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "487731200",
+      "nom": "OLANO LADOUX",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "487808107",
+      "nom": "AQUITAINE GESTION INSTALLATION RESEAUX (AGIR)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "490554052",
+      "nom": "NEOJIN",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "490564879",
+      "nom": "MATHIEU COZANET MERLINGEAS (COZANET)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "490916020",
+      "nom": "VINCENT LALANNE (120)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "491182739",
+      "nom": "API.VIDEO (LIBCAST)",
+      "dept": "33",
+      "effectifMin": 20
+    },
+    {
+      "siren": "491581575",
+      "nom": "OLANO BRETAGNE",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "492041066",
+      "nom": "SEOLIS",
+      "dept": "79",
+      "effectifMin": 500
+    },
+    {
+      "siren": "492533443",
+      "nom": "EXPONE",
+      "dept": "40",
+      "effectifMin": 1
+    },
+    {
+      "siren": "495199333",
+      "nom": "ALLIANCE ATLANTIQUE (H.M. VOYAGES, AUTOCARS BERTRAND, TRANSPORTS LES RAPIDES GATINAIS, VOYAGES BAUDIN, CASA AUTOCARS)",
+      "dept": "79",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "497744193",
+      "nom": "V2M DIFFUSION",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "497795005",
+      "nom": "INOVIE NOVABIO",
+      "dept": "24",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "499894681",
+      "nom": "EMENDA FRANCE (EMENDA FRANCE)",
+      "dept": "33",
+      "effectifMin": 3
+    },
+    {
+      "siren": "502035785",
+      "nom": "SRD",
+      "dept": "86",
+      "effectifMin": 500
+    },
+    {
+      "siren": "503183089",
+      "nom": "SARL ULTRA PC",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "503639643",
+      "nom": "GEREDIS DEUX SEVRES",
+      "dept": "79",
+      "effectifMin": 500
+    },
+    {
+      "siren": "504219536",
+      "nom": "MICHAEL MEUNIER",
+      "dept": "86",
+      "effectifMin": null
+    },
+    {
+      "siren": "504229246",
+      "nom": "CHRISTOPHE CROISANT",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "504581943",
+      "nom": "REMI DUMAIS",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "504713793",
+      "nom": "EURO COM 17",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "505366443",
+      "nom": "STEF TRANSPORT NIORT 2 LA CRECHE (STEF)",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "509311619",
+      "nom": "EXPAD",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "510928336",
+      "nom": "RENE NEGRE",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "511365207",
+      "nom": "JEAN-FRANCOIS LACHAMBRE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "512071747",
+      "nom": "ACCR  WEB AGENCY",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "512508300",
+      "nom": "MARIE DUMORA (DEGUY)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "512764788",
+      "nom": "ANTONY AUBERT",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "512942251",
+      "nom": "CASA PRODUCTION",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "512966607",
+      "nom": "AMELIE DUBOIS",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "513176958",
+      "nom": "ALEXANDRE BARRE",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "513717173",
+      "nom": "MICKAEL BERRET",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "513937599",
+      "nom": "ELODIE MOREELS",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "514235951",
+      "nom": "SEBASTIEN LADOUES",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "518700133",
+      "nom": "ORION HEALTH SAS",
+      "dept": "33",
+      "effectifMin": 6
+    },
+    {
+      "siren": "518733639",
+      "nom": "CELINE ARJONA (BERNARD) (PIXEL ET PINEDE)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "518893391",
+      "nom": "BRICE MAYDIEU",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "519459309",
+      "nom": "EG.D",
+      "dept": "86",
+      "effectifMin": 50
+    },
+    {
+      "siren": "520379124",
+      "nom": "LAURENT SOLER",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "520440496",
+      "nom": "TRANS VIENNE EXPRESS (T.V.E)",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "520446550",
+      "nom": "DAMIEN MAHOUTO",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "521205476",
+      "nom": "LUDOVIC FILLOLEAU",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "522472794",
+      "nom": "MATHIEU PELLET (MATFORMATIQUE SERVICE)",
+      "dept": "64",
+      "effectifMin": 1
+    },
+    {
+      "siren": "523204212",
+      "nom": "FAYAT IT",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "528885346",
+      "nom": "COGITIME",
+      "dept": "24",
+      "effectifMin": 6
+    },
+    {
+      "siren": "531479467",
+      "nom": "JEAN ECHASSERIAU (STUDIO MEDUSE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "532587664",
+      "nom": "SELARL D'IMAGERIE MEDICALE DE RADIOTHERAPIE ET D'ONCOLOGIE I.M.R.O. (I.M.R.O.)",
+      "dept": "87",
+      "effectifMin": 100
+    },
+    {
+      "siren": "532749694",
+      "nom": "FREDERIC DAS NEVES",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "532792207",
+      "nom": "MESEA",
+      "dept": "16",
+      "effectifMin": 500
+    },
+    {
+      "siren": "533052171",
+      "nom": "CELIOS TECHNOLOGIES",
+      "dept": "87",
+      "effectifMin": 50
+    },
+    {
+      "siren": "534020441",
+      "nom": "MADELEINE PIFFARETTI",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "534085758",
+      "nom": "LAURENT DUQUERROY (CITIZEN CONSULTING)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "535253132",
+      "nom": "ELIAM BOUMERZOUG",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "535367726",
+      "nom": "GAMES PARADIZE (GAMES PARADIZE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "535399455",
+      "nom": "BLOOK UP",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "537382327",
+      "nom": "INGENIERIE ET INFORMATIQUE DE COMUNICATION (I2C)",
+      "dept": "47",
+      "effectifMin": 3
+    },
+    {
+      "siren": "538671942",
+      "nom": "ASSOCIATION  SANTE -  FAMILLE - 47",
+      "dept": "47",
+      "effectifMin": 50
+    },
+    {
+      "siren": "539931733",
+      "nom": "NEPHROCARE BEARN (NEPHROCARE)",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "571781228",
+      "nom": "TRANSPORTS SARRION CHARBONNIER",
+      "dept": "17",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "572122216",
+      "nom": "CFTA CENTRE OUEST",
+      "dept": "19",
+      "effectifMin": 500
+    },
+    {
+      "siren": "612750117",
+      "nom": "PRIMEVER SERVICES",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "632720066",
+      "nom": "MARIENIA",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "677220402",
+      "nom": "CENTRE MEDICO-CHIRURGICAL LES CEDRES",
+      "dept": "19",
+      "effectifMin": 500
+    },
+    {
+      "siren": "681820205",
+      "nom": "CARS THORIN",
+      "dept": "16",
+      "effectifMin": 50
+    },
+    {
+      "siren": "682014865",
+      "nom": "SOCRAM BANQUE (SOCRAM)",
+      "dept": "79",
+      "effectifMin": 500
+    },
+    {
+      "siren": "682720024",
+      "nom": "CLINIQUE DELAY",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "702720350",
+      "nom": "CLINIQUE GRANCHER CYRANO",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "721980035",
+      "nom": "GAUTHIER TRANSPORTS",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "749818076",
+      "nom": "PIERRE RAMBAUD",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "749926796",
+      "nom": "MEDYPHONE (MEDYPHONE)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "753098219",
+      "nom": "YANNICK LEBORGNE",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "753212729",
+      "nom": "ACTES",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "753951854",
+      "nom": "FRANCK ADAM",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "768500365",
+      "nom": "LOCATION TRANSPORTS IZARET LIMOUSIN",
+      "dept": "87",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "775715683",
+      "nom": "MUTUELLE DE POITIERS ASSURANCES",
+      "dept": "86",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "781166293",
+      "nom": "SOLID MUTUA ASS TRAVA INDEP SALAR FRANCE (SMATIS FRANCE)",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "781453923",
+      "nom": "MUTUALITE FRANCAISE CENTRE ATLANTIQUE",
+      "dept": "79",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "781456769",
+      "nom": "SIST (SIMT)",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "781562624",
+      "nom": "ASSOC SERVICE SANTE AU TRAVAIL VIENNE (ASSTV)",
+      "dept": "86",
+      "effectifMin": 100
+    },
+    {
+      "siren": "781673793",
+      "nom": "ASSOCIATION LA JOIE DE VIVRE",
+      "dept": "24",
+      "effectifMin": 50
+    },
+    {
+      "siren": "781850912",
+      "nom": "ASSOCIATION MAISON DU REIN - AURAD AQUITAINE (AURAD AQUITAINE)",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "782152979",
+      "nom": "MUTUALITE FRANCAISE DE LOT ET GARONNE",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "782260723",
+      "nom": "SANTE SERVICE BAYONNE ET REGION",
+      "dept": "64",
+      "effectifMin": 500
+    },
+    {
+      "siren": "788849255",
+      "nom": "DAVID BALLESTER",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "789002771",
+      "nom": "ICTS ATLANTIQUE SAS",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "790030050",
+      "nom": "TRANSPOST OCEAN",
+      "dept": "17",
+      "effectifMin": 500
+    },
+    {
+      "siren": "793320771",
+      "nom": "E.P.I.C. PERIMOUV' (PERIBUS) (REGIE PERIBUS)",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "797512407",
+      "nom": "ALAN DAMPER",
+      "dept": "86",
+      "effectifMin": null
+    },
+    {
+      "siren": "799045224",
+      "nom": "AROVE",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "800749194",
+      "nom": "P.H.M.T (BOUCHES A OREILLES)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "800819534",
+      "nom": "YOANN LAGRANGE (BITEL)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "801748070",
+      "nom": "BEARN COURSES EXPRESS (BCE)",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "803234715",
+      "nom": "ASSOCIATED RESEARCH CENTER FOR ADVANCES IN NEURO-IMAGING (ARCANI)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "803779065",
+      "nom": "GABRIEL VARACHAUD",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "804240810",
+      "nom": "MAX-ECOM",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "805258969",
+      "nom": "IZARLINK",
+      "dept": "64",
+      "effectifMin": 6
+    },
+    {
+      "siren": "805409075",
+      "nom": "GCS CENTRE DE CARDIOLOGIE DU PAYS BASQUE",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "807966999",
+      "nom": "NICOLAS DUPONT",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "808637839",
+      "nom": "GROUPEMENT DE COOPERATION SANITAIRE POLE DE SANTE DU VILLENEUVOIS",
+      "dept": "47",
+      "effectifMin": 100
+    },
+    {
+      "siren": "809192594",
+      "nom": "PRO WD",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "809384662",
+      "nom": "EMMANUEL VIAUX",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "810034322",
+      "nom": "SILVER CLIC",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "810436600",
+      "nom": "NINCHA LANGUAGES",
+      "dept": "17",
+      "effectifMin": 1
+    },
+    {
+      "siren": "810736439",
+      "nom": "JULIEN GUICHETEAU",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "810827543",
+      "nom": "FOOD MEDIA GROUP",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "811436930",
+      "nom": "NORBERT ROUCHON",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "811832849",
+      "nom": "DBXCOM",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "811939453",
+      "nom": "HOPENPROJECT",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "812203479",
+      "nom": "SERMA SAFETY AND SECURITY",
+      "dept": "33",
+      "effectifMin": 500
+    },
+    {
+      "siren": "813123486",
+      "nom": "IN SITU TRAINING",
+      "dept": "33",
+      "effectifMin": 20
+    },
+    {
+      "siren": "813363769",
+      "nom": "GUILLAUME LAHERY",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "813836194",
+      "nom": "STPMR SERVICE TRANSPORT PMR",
+      "dept": "64",
+      "effectifMin": 50
+    },
+    {
+      "siren": "814454096",
+      "nom": "SAMAT AQUITAINE",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "814598785",
+      "nom": "TRANSDEV NIORT AGGLOMERATION",
+      "dept": "79",
+      "effectifMin": 100
+    },
+    {
+      "siren": "820334951",
+      "nom": "LITTLE WORKER",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "821521804",
+      "nom": "DOMINIQUE GUIGNARD (LAUNAY)",
+      "dept": "86",
+      "effectifMin": null
+    },
+    {
+      "siren": "821725579",
+      "nom": "PAYLEAD",
+      "dept": "33",
+      "effectifMin": 50
+    },
+    {
+      "siren": "821733672",
+      "nom": "EMILIE CONSTANTIN (TERRIER)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "821911674",
+      "nom": "ADDREA",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "822680708",
+      "nom": "WEB ASSOCIATION ASSISTANCE",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "822794368",
+      "nom": "RBBK CONSULTING",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "822918231",
+      "nom": "FANNY COUTUREAU",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "824568406",
+      "nom": "COGNAC FORMATION AERO",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "824794416",
+      "nom": "TIP TIP TOP",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "825286149",
+      "nom": "STCO - SOCIETE DE TRANSPORTS DU CENTRE-OUEST",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "825367303",
+      "nom": "EMUNDUS (EMUNDUS)",
+      "dept": "17",
+      "effectifMin": 10
+    },
+    {
+      "siren": "827913716",
+      "nom": "MARION LECHEVALLIER (BLEU SESAME)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "827978743",
+      "nom": "OLANO LENS",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "828492074",
+      "nom": "JULIE ALEGRE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "828846618",
+      "nom": "TRV",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "828972828",
+      "nom": "VIGIE PORTS",
+      "dept": "33",
+      "effectifMin": 6
+    },
+    {
+      "siren": "829034982",
+      "nom": "LAURA BERRIO CAMPOS (AMOUREUSEMENT NOUS)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "829389972",
+      "nom": "JUST INFORMATIQUE",
+      "dept": "47",
+      "effectifMin": 1
+    },
+    {
+      "siren": "830469813",
+      "nom": "EXTERNAL WORKERS",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "830485967",
+      "nom": "XPRLAN",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "831058698",
+      "nom": "CEDRIC DE BONI (PXINFOS)",
+      "dept": "24",
+      "effectifMin": 1
+    },
+    {
+      "siren": "834396558",
+      "nom": "OLIVIER INFORMATICIEN (OLIVIER INFORMATICIEN)",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "835135997",
+      "nom": "JONATHAN FLEURY",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "837578483",
+      "nom": "DYLAN FEVRIER",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "837654615",
+      "nom": "LEO HAUCHECORNE",
+      "dept": "19",
+      "effectifMin": null
+    },
+    {
+      "siren": "837891126",
+      "nom": "DAVID MOTSCH",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "838334647",
+      "nom": "MATHIEU VERMONT (TRICORN)",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "838748044",
+      "nom": "LA VOYAGEUSE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "841305238",
+      "nom": "FABIEN VILLEPINTE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "841654965",
+      "nom": "RATEL STUDIO (RATEL STUDIO)",
+      "dept": "33",
+      "effectifMin": 3
+    },
+    {
+      "siren": "841793177",
+      "nom": "LYMA CONSULTING",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "842764888",
+      "nom": "JASON VERKEMPINCK",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "843268772",
+      "nom": "DUNFORCE",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "844747261",
+      "nom": "HUGO HUMBERT",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "844748020",
+      "nom": "CLINIQUE SAINT JOSEPH ANGOULEME",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "848084406",
+      "nom": "TORRUS VR (TORRUS VR)",
+      "dept": "33",
+      "effectifMin": 3
+    },
+    {
+      "siren": "848995254",
+      "nom": "NICOLAS NGUYEN",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "849224845",
+      "nom": "JULIEN SOL",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "849579594",
+      "nom": "VIJI",
+      "dept": "33",
+      "effectifMin": 0
+    },
+    {
+      "siren": "850018722",
+      "nom": "GIE OCEAN IMAGERIE ITSASO",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "850910902",
+      "nom": "BALGUERIE DIGITAL DEVELOPMENT (B.D.D.)",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "851337410",
+      "nom": "AQUITRANSPORT (AQUITRANSPORT)",
+      "dept": "24",
+      "effectifMin": 50
+    },
+    {
+      "siren": "852933605",
+      "nom": "DIANE PETIT (DIANE TALOCHE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "853057545",
+      "nom": "INFORMATIQUE LIBRE (INFORMATIQUE LIBRE)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "853145076",
+      "nom": "AMORIM CONSEIL",
+      "dept": "17",
+      "effectifMin": 1
+    },
+    {
+      "siren": "853225506",
+      "nom": "GEODE-QUARTEK (G-TEK)",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "877768564",
+      "nom": "THEO ESTELLE",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "879024065",
+      "nom": "THOMAS SEIGNETTE",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "879744647",
+      "nom": "RISKLESS",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "879879260",
+      "nom": "C-TECHNOLOGY (PEAKSYS)",
+      "dept": "33",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "880136981",
+      "nom": "AUTOSPHERE BACK OFFICE",
+      "dept": "86",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "880150289",
+      "nom": "MAAS",
+      "dept": "33",
+      "effectifMin": 500
+    },
+    {
+      "siren": "880325782",
+      "nom": "LORIS DOUSSELAIN",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "880490370",
+      "nom": "EASYLIKS",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "880855382",
+      "nom": "ARTYS FACTORY",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "882040116",
+      "nom": "TEALTER (TEALTER)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "883190084",
+      "nom": "AYMERICK GOUSSET",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "884701772",
+      "nom": "AURELIEN BERNARD (BAOSSI)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "885180596",
+      "nom": "ABACUS ONE 2020",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "888806890",
+      "nom": "KAELEC",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "889256582",
+      "nom": "FLAVIEN PERROCHEAU",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "890531668",
+      "nom": "TURNK",
+      "dept": "33",
+      "effectifMin": 20
+    },
+    {
+      "siren": "890922016",
+      "nom": "ERT MOBILE",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "891372690",
+      "nom": "MUSTAFA ATTAIE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "891775736",
+      "nom": "PB DIGITAL (PB DIGITAL)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "892228180",
+      "nom": "IMMO DATA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "892514167",
+      "nom": "MAJELINK (MAJELINK)",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "893160911",
+      "nom": "ORCODEMY (ORCOD)",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "894696186",
+      "nom": "OKAMARI",
+      "dept": "64",
+      "effectifMin": 0
+    },
+    {
+      "siren": "895215135",
+      "nom": "MARC-ALEXANDRE ESPIAUT (LOGICOQ)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "896550118",
+      "nom": "REGIE REGIONALE DE TRANSPORT DES LANDES (RRTL)",
+      "dept": "40",
+      "effectifMin": 100
+    },
+    {
+      "siren": "896950243",
+      "nom": "KEOLIS GASCOGNE",
+      "dept": "40",
+      "effectifMin": 100
+    },
+    {
+      "siren": "898569231",
+      "nom": "ZAX",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "898769716",
+      "nom": "LOUIS-ANTOINE KOECK (KOECK LOUISANTOINE)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "899647069",
+      "nom": "MEP WEB (MEP WEB)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "899835078",
+      "nom": "LEARNY BLOOM (LEARNY BLOOM)",
+      "dept": "17",
+      "effectifMin": 1
+    },
+    {
+      "siren": "900003583",
+      "nom": "BIEN AVEC VUE (BIEN AVEC VUE) (BAV)",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "900180159",
+      "nom": "TONY BENGUE",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "900217878",
+      "nom": "PAULISSOFT",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "900272675",
+      "nom": "B&B GREEN DELIVERY (B&B GREEN DELIVERY)",
+      "dept": "19",
+      "effectifMin": 50
+    },
+    {
+      "siren": "900595935",
+      "nom": "JEROME BRETHEAU (MON AMIRAL)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "900628629",
+      "nom": "AWA SANE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "901411330",
+      "nom": "BENJAMIN BOENS",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "902174556",
+      "nom": "COLISEE RESIDENCES",
+      "dept": "33",
+      "effectifMin": 100
+    },
+    {
+      "siren": "902651975",
+      "nom": "EN TOUTE MOBILITE",
+      "dept": "24",
+      "effectifMin": 100
+    },
+    {
+      "siren": "903309938",
+      "nom": "PHILIPPE MALET",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "904181138",
+      "nom": "LUCAS CAUBRAQUE (NAY)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "904330214",
+      "nom": "THOMAS GAUTREAU (TS CONNECT)",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "907220032",
+      "nom": "POLYCLINIQUE DE GRAND COGNAC",
+      "dept": "16",
+      "effectifMin": 100
+    },
+    {
+      "siren": "908352677",
+      "nom": "MAXIME LEVEAU",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "909081150",
+      "nom": "CODEREADER",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "912635588",
+      "nom": "MKS SOLUTIONS",
+      "dept": "86",
+      "effectifMin": 3
+    },
+    {
+      "siren": "913120531",
+      "nom": "CHRISTOPHER SOUVIGNON",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "913687653",
+      "nom": "H & M CRYPTO",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "914685128",
+      "nom": "CLOUD OCEAN",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "915202972",
+      "nom": "YPOCRAT",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "917618928",
+      "nom": "FLORIAN CARRIERE (FLORIAN CARRIERE EI)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "918035403",
+      "nom": "TRILOGUENEWS AGENCY",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "918481706",
+      "nom": "CLARA GOBIN-BOURDET (GOBIN) (CLARA GOBIN-BOURDET)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "919802199",
+      "nom": "STEPHANE PINARD (STEPHANE PINARD)",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "921458493",
+      "nom": "GRAZIE GIGI",
+      "dept": "17",
+      "effectifMin": 1
+    },
+    {
+      "siren": "922799317",
+      "nom": "SENANMI CHINCOUN",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "922857883",
+      "nom": "C17INFOS",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "924736408",
+      "nom": "CHARLY FERRER",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "927609289",
+      "nom": "RD PAYS-BASQUE ADOUR (RD PBA)",
+      "dept": "64",
+      "effectifMin": 1000
+    },
+    {
+      "siren": "927912071",
+      "nom": "LE VECTEUR",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "928668037",
+      "nom": "LIONEL MOREAU",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "929574887",
+      "nom": "NATHANAEL JEREMIE (KLAIRE VOYANCE)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "929931632",
+      "nom": "POL LOPEZ (DAKARTE STUDIO)",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "930147376",
+      "nom": "MANON FRATTINI",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "930540430",
+      "nom": "ROND STUDIO",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "930948005",
+      "nom": "L'AGENCE DIGITALE",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "931811541",
+      "nom": "MASSART DATA CONSULTING",
+      "dept": "86",
+      "effectifMin": null
+    },
+    {
+      "siren": "932226152",
+      "nom": "DIGITAL PRO INSTITUTE",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "932541576",
+      "nom": "ADRIEN MAZEAU",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "934559980",
+      "nom": "BAIPAY",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "934875642",
+      "nom": "NEXTSQUARE",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "937611721",
+      "nom": "SPEEKS GROUP",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "937830537",
+      "nom": "CONCRET (CONCRET)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "938500279",
+      "nom": "ROMAIN GRELLIER",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "938602893",
+      "nom": "XAFER.DEV",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "939324174",
+      "nom": "DAEDALAB",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "939366209",
+      "nom": "ALEXIS DIZIN (DIZIN DESIGN)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "940329477",
+      "nom": "HEXABEL",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "940810732",
+      "nom": "BE MEDIAS (BE MEDIAS)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "941871006",
+      "nom": "ADRIAN DOBROWOLSKI",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "942471871",
+      "nom": "MIKE LOUM TONY",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "942826009",
+      "nom": "IDRISS NACIRI (DATACRAFT CONSULTING)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "943416941",
+      "nom": "CYBETHIK",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "944408202",
+      "nom": "VIRGINIE DOTEVAGE (DOTEVAGE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "947486767",
+      "nom": "GREGORY DESTIN (DGPARTNER)",
+      "dept": "47",
+      "effectifMin": null
+    },
+    {
+      "siren": "949011050",
+      "nom": "MCV CONSULTING",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "949340491",
+      "nom": "JACQUES FICA",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "949871628",
+      "nom": "ANTHONY CHIRON (ANTHONY CHIRON)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "951424019",
+      "nom": "JFB TECH",
+      "dept": "86",
+      "effectifMin": null
+    },
+    {
+      "siren": "952340495",
+      "nom": "ARNAUD CASTELLON",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "953278496",
+      "nom": "MOTEAMUP",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "953769809",
+      "nom": "RADHWAN BOUGUEDDIMA (VELOCE MARKET)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "953826484",
+      "nom": "WILLIAM MATHIEU (MATHIEU)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "953958253",
+      "nom": "STIMULUS LAB",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "978506939",
+      "nom": "ILIVTECH (ILIVTECH)",
+      "dept": "33",
+      "effectifMin": 1
+    },
+    {
+      "siren": "978970903",
+      "nom": "SCS (SEAMENS TOOLS)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "979091824",
+      "nom": "UDIF BRAND",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "979424504",
+      "nom": "TERRACLOUD",
+      "dept": "86",
+      "effectifMin": null
+    },
+    {
+      "siren": "979759313",
+      "nom": "T@F (T@F)",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "979843786",
+      "nom": "SUPERNOVIA",
+      "dept": "33",
+      "effectifMin": 0
+    },
+    {
+      "siren": "979922259",
+      "nom": "DEBORDE WEB SOLUTIONS (DEBORDE WEB SOLUTIONS)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "980671051",
+      "nom": "SHABNEEZ AMMEER",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "980859615",
+      "nom": "DREKI (DREKI)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "981577901",
+      "nom": "NIXA",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "983362856",
+      "nom": "CRISTALCOM",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "983507492",
+      "nom": "ALINE LANDREAU (ADTENTIO)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "983643495",
+      "nom": "QLOVIS",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "983664186",
+      "nom": "ANTOINE MAZURIER",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "983970823",
+      "nom": "NASSIM TOUFFAHI (WEB ZEPHYR DESIGNER)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "985284470",
+      "nom": "ALEXANDRE JOUSSET (LUNAE.CLOUD)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "987953437",
+      "nom": "MOCHOGO",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "988282208",
+      "nom": "FRANCOIS LANCE (LANCE)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "989233994",
+      "nom": "LIBERATED BUILDERS",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "989326152",
+      "nom": "FELIX FELIX KORBENDAU (KORBENDAU) (KODENET)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "990703191",
+      "nom": "BRUTDECOM",
+      "dept": "64",
+      "effectifMin": null
+    },
+    {
+      "siren": "991054958",
+      "nom": "RAPHAEL LOTTE (MONAD AI)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "991149675",
+      "nom": "RODRIGO FABI",
+      "dept": "16",
+      "effectifMin": null
+    },
+    {
+      "siren": "991586280",
+      "nom": "JEREMY BRIAT",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "991774977",
+      "nom": "FRENCHLEAF",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "992733139",
+      "nom": "ETHAN ERPELDING (ERPELDING)",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "992810630",
+      "nom": "I-PRO (I-PRO)",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "992955856",
+      "nom": "MOISES DIAZ TOLEDO",
+      "dept": "87",
+      "effectifMin": null
+    },
+    {
+      "siren": "993271113",
+      "nom": "GIEY",
+      "dept": "40",
+      "effectifMin": null
+    },
+    {
+      "siren": "993688381",
+      "nom": "S'MATCH",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "993902873",
+      "nom": "SOMA (GLOBE OSTEO)",
+      "dept": "17",
+      "effectifMin": null
+    },
+    {
+      "siren": "994589646",
+      "nom": "EDUVIA TECHNOLOGIES",
+      "dept": "79",
+      "effectifMin": null
+    },
+    {
+      "siren": "994992642",
+      "nom": "RECOMEDIA",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "995115961",
+      "nom": "CORENTIN LATAPPY",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "995236569",
+      "nom": "THIBAULT MARTINET (APUS DIGITAL)",
+      "dept": "33",
+      "effectifMin": null
+    },
+    {
+      "siren": "998774103",
+      "nom": "LE BASQUE BONDISSANT",
+      "dept": "64",
+      "effectifMin": 100
+    },
+    {
+      "siren": "999177793",
+      "nom": "SYLVAIN GOY (JUMPIT)",
+      "dept": "24",
+      "effectifMin": null
+    },
+    {
+      "siren": "999252125",
+      "nom": "MATTHIAS CHARLETON-GUITTEAUD (CRONEY TECHNOLOGY GROUP)",
+      "dept": "87",
+      "effectifMin": null
+    }
+  ],
+  "negatifs": [
+    {
+      "siren": "123456789",
+      "raison": "SIREN synthétique, checksum Luhn invalide : ne doit jamais exister dans org"
+    }
+  ],
+  "connus": {
+    "siren-format": 13,
+    "siren-luhn": 1,
+    "entity-appariement": 4482,
+    "effectif-tranches": 77
+  }
+}
