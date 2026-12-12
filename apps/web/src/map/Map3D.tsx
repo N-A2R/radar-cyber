@@ -1041,6 +1041,7 @@ export default function Map3D(props: Map3DProps) {
       options: { center?: [number, number]; zoom?: number } = {},
     ) => {
       if (disposed || !ref.current) return
+      const relancerLive = liveWanted
       stopLive()
       stopPulse()
       clearCityMarkers()
@@ -1068,7 +1069,7 @@ export default function Map3D(props: Map3DProps) {
         })
         map.on('error', onMapError)
         map.on('move', placeCityMarkers)
-        if (liveWanted) startLive()
+        if (relancerLive) startLive()
         setupMap()
       } catch (error) {
         showStaticFallback(error instanceof Error ? error.message : 'initialisation MapLibre')
@@ -1282,9 +1283,10 @@ export default function Map3D(props: Map3DProps) {
      * handlers et boucle de rendu que la carte normale.
      */
     const degrade = (motif: string, silencieux = false) => {
-      if (disposed || !ref.current || webglFailed) return
+      if (disposed || !ref.current || webglFailed || degraded) return
       if (!silencieux) console.warn(`[carte] service de tuiles indisponible (${motif}) : fond vectoriel embarqué`)
       degraded = true
+      tileAbort?.abort()
       const centre = map?.getCenter?.() ?? { lng: 0.6, lat: 45.2 }
       const zoom = map?.getZoom?.() ?? 5.4
       const style = styleSecours(
