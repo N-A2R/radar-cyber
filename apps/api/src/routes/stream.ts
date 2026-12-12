@@ -13,6 +13,7 @@ import { latestAlertId, selectNewAlerts } from "../notify/alert-feed.js";
 import { evenementPublicSql } from "../security/tlp.js";
 import { auditerFluxSse } from "../security/rbac.js";
 import { ecrireEntetesSse } from "../security/headers.js";
+import { cleIpAgregee } from "../middleware/rate-limit.js";
 
 const MAX_CLIENTS = Number(process.env.STREAM_MAX_CLIENTS ?? 200);
 const MAX_PER_KEY = Number(process.env.STREAM_MAX_PER_KEY ?? 5);
@@ -75,7 +76,7 @@ export function evenementSse(row: Record<string, unknown>): string {
 
 /** Un utilisateur authentifié et une IP anonyme ont des budgets séparés. */
 function cleClient(req: FastifyRequest): string {
-  return req.user ? `user:${req.user.id}` : `ip:${req.ip ?? "inconnue"}`;
+  return req.user ? `user:${req.user.id}` : `ip:${cleIpAgregee(req.ip ?? "inconnue")}`;
 }
 
 export default async function (app: FastifyInstance) {

@@ -2,6 +2,7 @@ import { badRequest, notFound } from "../errors.js";
 import { assertPublicDomain } from "../security/network.js";
 import type { FastifyInstance } from "fastify";
 import { query } from "../db.js";
+import { cleIpAgregee } from "../middleware/rate-limit.js";
 import { enrichIndicator } from "../enrich/index.js";
 import { enrichDomain } from "../enrich/whois.js";
 import { resolveDomain } from "../enrich/dns.js";
@@ -96,7 +97,7 @@ export default async function (app: FastifyInstance) {
         rateLimit: {
           max: (req) => req.user ? ENRICH_SESSION_RPM : ENRICH_ANONYMOUS_RPM,
           timeWindow: 60_000,
-          keyGenerator: (req) => req.user ? `enrich-user:${req.user.id}` : `enrich-ip:${req.ip}`,
+          keyGenerator: (req) => req.user ? `enrich-user:${req.user.id}` : `enrich-ip:${cleIpAgregee(req.ip)}`,
         },
       },
     },
