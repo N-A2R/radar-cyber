@@ -116,14 +116,17 @@ export async function consumeApiKey(key: ApiKey, reply?: FastifyReply): Promise<
     return state;
   }
 
-  const state = await query<{ used: number; quota: number; reset_at: string }>(
-    "SELECT used, quota, COALESCE(window_start, now()) + interval '1 minute' AS reset_at FROM api_key WHERE id = $1",
+  const state = await query<{ used: number; quota: number; revoked_at: string | null; reset_at: string }>(
+    "SELECT used, quota, revoked_at, COALESCE(window_start, now()) + interval '1 minute' AS reset_at FROM api_key WHERE id = $1",
     [key.id],
   );
   const s = state.rows[0];
-  const quota = s?.quota ?? key.quota;
-  const used = s?.used ?? quota;
-  const resetAt = s?.reset_at ?? new Date(Date.now() + API_KEY_WINDOW_MS).toISOString();
+  // Clé révoquée (ou disparue) entre la résolution et la consommation : c'est
+  // un refus d'identité (401), pas un dépassement de quota (429) trompeur.
+  if (!s || s.revoked_at !== null) throw unauthorized("invalid api key");
+  const quota = s.quota;
+  const used = s.used;
+  const resetAt = s.reset_at;
   const retryAfter = Math.max(1, Math.ceil((Date.parse(resetAt) - Date.now()) / 1000));
   const denied: QuotaState = { limit: quota, remaining: 0, resetAt, retryAfter };
   if (reply) writeQuotaHeaders(reply, denied);
