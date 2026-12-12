@@ -83,14 +83,17 @@ const ORGS_OFFSET_MAX = 10000;
 
 /** `limit`/`offset` bornés : la forme historique (tableau d'orgs) est conservée. */
 function paginationOrgs(q: Record<string, string | undefined>) {
-  const lire = (brut: string | undefined, defaut: number, min: number, max: number) => {
+  const lire = (nom: string, brut: string | undefined, defaut: number, min: number, max: number) => {
+    if (brut === undefined) return defaut;
     const n = Number(brut);
-    if (!Number.isSafeInteger(n) || n < min) return defaut;
+    // Même règle que asOf : une valeur invalide ne retombe pas en silence sur
+    // le défaut, le client croirait paginer sur sa demande.
+    if (!Number.isSafeInteger(n) || n < min) throw badRequest(`${nom} invalide`);
     return Math.min(n, max);
   };
   return {
-    limit: lire(q.limit, ORGS_LIMIT_DEFAULT, 1, ORGS_LIMIT_MAX),
-    offset: lire(q.offset, 0, 0, ORGS_OFFSET_MAX),
+    limit: lire("limit", q.limit, ORGS_LIMIT_DEFAULT, 1, ORGS_LIMIT_MAX),
+    offset: lire("offset", q.offset, 0, 0, ORGS_OFFSET_MAX),
   };
 }
 
@@ -185,10 +188,13 @@ export default async function (app: FastifyInstance) {
       throw notFound();
     }
     const orgId = Number(rawId);
+    // \d+ seul laisse passer des entiers hors zone sûre : Number() les arrondit
+    // (…993 → …992, une AUTRE organisation) ou les explose (1e23).
+    if (!Number.isSafeInteger(orgId) || orgId <= 0) throw notFound();
 
     const orgRes = await query<OrgRow>(
       `SELECT id, name, slug, kind, sector, city, dept, website, domain, lat, lon, created_at
-       FROM org WHERE id=$1`,
+       FROM org WHERE id=$1 AND valid_to IS NULL`,
       [orgId]
     );
     const org = orgRes.rows[0];
