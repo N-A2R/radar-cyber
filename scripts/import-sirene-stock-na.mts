@@ -44,7 +44,8 @@ import { closePools, query, ingestQuery } from "../apps/api/src/db.js";
 import { consignerLot } from "../apps/api/src/journal/index.js";
 import { secteurDeDivision } from "./naf-division-secteurs.mts";
 import { secteurDeNaf } from "./naf-secteurs.mts";
-import { DEPTS_NA, TRANCHE_EFFECTIF_MIN, decouper, lireCsv, slugifier } from "./sirene-commun.mts";
+import { DEPTS_NA, TRANCHE_EFFECTIF_MIN, decouper, dedouillerParSiren, lireCsv, slugifier } from "./sirene-commun.mts";
+import { ecrireOrgsSirene } from "./sirene-ecriture.mts";
 
 const args = process.argv.slice(2);
 const opt = (nom: string): string | null =>
@@ -151,7 +152,7 @@ async function main(): Promise<void> {
 		naf: string | null; dept: string; city: string | null; lat: string | null; lon: string | null;
 		effectifMin: number | null; aliases: string[];
 	};
-	const lignes: LigneOrg[] = [];
+	const lignesBrutes: LigneOrg[] = [];
 	for (const [siret, siege] of sieges) {
 		const unite = unites.get(siege.siren);
 		if (!unite || unite.nom.length === 0) continue;
@@ -161,7 +162,7 @@ async function main(): Promise<void> {
 		const aliases = [...new Set([...unite.usuelles, ...siege.enseignes])]
 			.filter((a) => a.length > 0 && a !== unite.nom)
 			.slice(0, 6);
-		lignes.push({
+		lignesBrutes.push({
 			siren: siege.siren,
 			nom: unite.nom.slice(0, 200),
 			slug: slugifier(unite.nom, siege.siren),
@@ -176,7 +177,11 @@ async function main(): Promise<void> {
 			aliases,
 		});
 	}
-	console.log(`\nOrganisations à insérer : ${lignes.length.toLocaleString("fr-FR")}`);
+	// Un même siren peut apparaître plusieurs fois (siret répété, siège
+	// secondaire) : un seul INSERT par siren, sinon le conflit d'index
+	// unique fausse les compteurs et le paquet.
+	const { uniques: lignes, doublons: sirensDedoublonnes } = dedouillerParSiren(lignesBrutes, (l) => l.siren);
+	console.log(`\nOrganisations à insérer : ${lignes.length.toLocaleString("fr-FR")} (doublons SIREN écartés : ${sirensDedoublonnes.toLocaleString("fr-FR")})`);
 
 	if (DRY_RUN) {
 		const parSecteur: Record<string, number> = {};
@@ -187,36 +192,16 @@ async function main(): Promise<void> {
 	}
 
 	const PAQUET = 500;
-	let inserees = 0;
-	let existantes = 0;
-	for (let d = 0; d < lignes.length; d += PAQUET) {
-		const paquet = lignes.slice(d, d + PAQUET);
-		const valeurs: unknown[] = [];
-		const tuples = paquet.map((l, i) => {
-			const b = i * 12;
-			valeurs.push(
-				l.nom, l.slug, l.kind, l.sector, l.naf, l.dept, l.city,
-				l.lat, l.lon, l.effectifMin, l.siren, l.siren,
-			);
-			return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11},$${b + 12},'sirene')`;
-		});
-		const r = await ingestQuery<{ id: number; inserted: boolean }>(
-			`INSERT INTO org (name, slug, kind, sector, naf, dept, city, lat, lon, effectif_min, siren, entity_code, entity_source)
-			 VALUES ${tuples.join(",")}
-			 ON CONFLICT (siren) WHERE siren IS NOT NULL DO NOTHING
-			 RETURNING id, (xmax = 0) AS inserted`,
-			valeurs,
-		);
-		// `inserted` est un booléen texte côté pg selon le pilote : on normalise.
-		for (const ligne of r.rows) {
-			if (ligne.inserted === true || ligne.inserted === "t" || ligne.inserted === "true") {
-				inserees++;
-			} else existantes++;
-		}
-		if (d % 25_000 === 0) {
-			console.log(`  ... ${d.toLocaleString("fr-FR")} / ${lignes.length.toLocaleString("fr-FR")} lignes traitées (insérées : ${inserees.toLocaleString("fr-FR")})`);
-		}
-	}
+	const bilan = await ecrireOrgsSirene(
+		lignes.map((l) => ({
+			siren: l.siren, nom: l.nom, slug: l.slug, kind: l.kind, sector: l.sector,
+			naf: l.naf, dept: l.dept, city: l.city, lat: l.lat, lon: l.lon,
+			effectifMin: l.effectifMin, entitySource: "sirene",
+		})),
+		PAQUET,
+	);
+	const inserees = bilan.inserees;
+	const existantes = bilan.existantes;
 	console.log(`Organisations insérées : ${inserees.toLocaleString("fr-FR")} — déjà présentes : ${existantes.toLocaleString("fr-FR")}`);
 
 	// Aliases des nouvelles organisations : dénominations usuelles et enseignes.
@@ -232,10 +217,9 @@ async function main(): Promise<void> {
 				valeurs.push(l.slug, alias, "sirene");
 				tuples.push(`($${b + 1},$${b + 2},$${b + 3})`);
 				b += 3;
-				aliasInserts++;
 			}
 		}
-		await ingestQuery(
+		const r = await ingestQuery(
 			`INSERT INTO org_alias (org_id, alias, source)
 			 SELECT o.id, x.alias, x.source FROM org o
 			 JOIN (VALUES ${tuples.join(",")}) AS x(slug, alias, source) ON o.slug = x.slug
@@ -243,6 +227,7 @@ async function main(): Promise<void> {
 			 WHERE oa.id IS NULL`,
 			valeurs,
 		);
+		aliasInserts += r.rowCount ?? 0;
 	}
 	console.log(`Aliases ajoutés : ${aliasInserts.toLocaleString("fr-FR")}`);
 

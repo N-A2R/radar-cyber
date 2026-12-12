@@ -39,6 +39,7 @@ import { consignerLot } from "../apps/api/src/journal/index.js";
 import { secteurDeDivision } from "./naf-division-secteurs.mts";
 import { secteurDeNaf } from "./naf-secteurs.mts";
 import { DEPTS_NA, lireCsv, slugifier } from "./sirene-commun.mts";
+import { ecrireOrgsSirene } from "./sirene-ecriture.mts";
 
 const args = process.argv.slice(2);
 const opt = (nom: string): string | null =>
@@ -104,8 +105,8 @@ async function main(): Promise<void> {
 		(e) => {
 			const vise = enBase.has(e.siren) || fermes.has(e.siren);
 			if (!vise) return;
-			const usue = [e.denominationusuelle1unitelegale, e.denominationusuelle2unitelegale, e.denominationusuelle3unitelegale]
-				.filter((u) => u.length > 0 && u !== e.denominationunitelegale);
+			const usue = [...new Set([e.denominationusuelle1unitelegale, e.denominationusuelle2unitelegale, e.denominationusuelle3unitelegale]
+				.filter((u) => u.length > 0 && u !== e.denominationunitelegale))];
 			if (usue.length > 0 && !usuelles.has(e.siren)) usuelles.set(e.siren, usue);
 			if (!fermes.has(e.siren)) return;
 			const categorie = e.categoriejuridiqueunitelegale;
@@ -148,28 +149,16 @@ async function main(): Promise<void> {
 
 	// Insertion des organisations fermées (sans lat/lon : elles servent au
 	// rattachement par nom, pas à la carte).
-	let inserees = 0;
-	for (let d = 0; d < lignes.length; d += PAQUET) {
-		const paquet = lignes.slice(d, d + PAQUET);
-		const valeurs: unknown[] = [];
-		const tuples = paquet.map((l, i) => {
-			const b = i * 9;
-			valeurs.push(l.nom, l.slug, l.kind, l.sector, l.naf, l.dept, l.city, l.siren, l.siren);
-			return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},NULL,NULL,NULL,$${b + 8},$${b + 9},'sirene-ferme')`;
-		});
-		const r = await ingestQuery<{ inserted: boolean }>(
-			`INSERT INTO org (name, slug, kind, sector, naf, dept, city, lat, lon, effectif_min, siren, entity_code, entity_source)
-			 VALUES ${tuples.join(",")}
-			 ON CONFLICT (siren) WHERE siren IS NOT NULL DO NOTHING
-			 RETURNING id, (xmax = 0) AS inserted`,
-			valeurs,
-		);
-		for (const ligne of r.rows) {
-			if (ligne.inserted === true || ligne.inserted === "t" || ligne.inserted === "true") inserees++;
-		}
-		if (d % 10_000 === 0 && d > 0) console.log(`  ... ${d.toLocaleString("fr-FR")} / ${lignes.length.toLocaleString("fr-FR")} fermées traitées`);
-	}
-	console.log(`Organisations fermées insérées : ${inserees.toLocaleString("fr-FR")}`);
+	const bilanFermes = await ecrireOrgsSirene(
+		lignes.map((l) => ({
+			siren: l.siren, nom: l.nom, slug: l.slug, kind: l.kind, sector: l.sector,
+			naf: l.naf, dept: l.dept, city: l.city, lat: null, lon: null,
+			effectifMin: null, entitySource: "sirene-ferme",
+		})),
+		PAQUET,
+	);
+	const inserees = bilanFermes.inserees;
+	console.log(`Organisations fermées insérées : ${inserees.toLocaleString("fr-FR")} (déjà présentes : ${bilanFermes.existantes.toLocaleString("fr-FR")})`);
 
 	// Usuelles en alias — tout siren visé (base + nouvelles fermées).
 	// La contrainte unique (org_id, alias) rend l'insertion idempotente : un
@@ -187,17 +176,17 @@ async function main(): Promise<void> {
 				valeurs.push(siren, u);
 				tuples.push(`($${b + 1},$${b + 2})`);
 				b += 2;
-				aliasPoses++;
 			}
 		}
 		if (tuples.length === 0) continue;
-		await ingestQuery(
+		const r = await ingestQuery(
 			`INSERT INTO org_alias (org_id, alias, source)
 			 SELECT o.id, x.alias, 'sirene-usuelle' FROM org o
 			 JOIN (VALUES ${tuples.join(",")}) AS x(siren, alias) ON o.siren = x.siren
 			 ON CONFLICT (org_id, alias) DO NOTHING`,
 			valeurs,
 		);
+		aliasPoses += r.rowCount ?? 0;
 	}
 	console.log(`Aliases « sirene-usuelle » posés : ${aliasPoses.toLocaleString("fr-FR")}`);
 
@@ -214,16 +203,16 @@ async function main(): Promise<void> {
 			valeurs.push(l.siren, l.nom);
 			tuples.push(`($${b + 1},$${b + 2})`);
 			b += 2;
-			nomsFermes++;
 		}
 		if (tuples.length === 0) continue;
-		await ingestQuery(
+		const r = await ingestQuery(
 			`INSERT INTO org_alias (org_id, alias, source)
 			 SELECT o.id, x.alias, 'sirene-nom' FROM org o
 			 JOIN (VALUES ${tuples.join(",")}) AS x(siren, alias) ON o.siren = x.siren
 			 ON CONFLICT (org_id, alias) DO NOTHING`,
 			valeurs,
 		);
+		nomsFermes += r.rowCount ?? 0;
 	}
 	console.log(`Aliases « sirene-nom » des fermées sans usuelle : ${nomsFermes.toLocaleString("fr-FR")}`);
 

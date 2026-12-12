@@ -268,9 +268,8 @@ async function main(): Promise<void> {
 			valeurs.push(l.slug, l.enseigne, "sirene-enseigne");
 			tuples.push(`($${b + 1},$${b + 2},$${b + 3})`);
 			b += 3;
-			aliasSites++;
 		}
-		await ingestQuery(
+		const r = await ingestQuery(
 			`INSERT INTO org_alias (org_id, alias, source)
 			 SELECT o.id, x.alias, x.source FROM org o
 			 JOIN (VALUES ${tuples.join(",")}) AS x(slug, alias, source) ON o.slug = x.slug
@@ -278,6 +277,7 @@ async function main(): Promise<void> {
 			 WHERE oa.id IS NULL`,
 			valeurs,
 		);
+		aliasSites += r.rowCount ?? 0;
 	}
 	console.log(`Aliases d'enseigne des sites : ${aliasSites.toLocaleString("fr-FR")}`);
 
