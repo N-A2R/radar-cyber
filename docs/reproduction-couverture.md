@@ -92,7 +92,7 @@ SELECT t.table_source, t.id, t.org_id, t.org_name, t.family, t.source_id,
  WHERE (t.source_url IS NOT NULL AND regexp_replace(regexp_replace(regexp_replace(lower(t.source_url), '^https?://(www\.)?', ''), '[?#].*$', ''), '/+$', '') = d.url)
     OR (t.title IS NOT NULL AND trim(regexp_replace(unaccent(lower(t.title)), '[^a-z0-9]+', ' ', 'g')) = d.titre AND t.observed_at::date = d.jour)
     OR (t.org_name IS NOT NULL AND trim(regexp_replace(unaccent(lower(t.org_name)), '[^a-z0-9]+', ' ', 'g')) = d.org AND t.observed_at::date = d.jour)
- ORDER BY t.collected_at ASC
+ ORDER BY (t.org_id IS NULL), t.collected_at ASC
  LIMIT 100
 ```
 

@@ -55,7 +55,7 @@ SELECT t.table_source, t.id, t.org_id, t.org_name, t.family, t.source_id,
  WHERE (t.source_url IS NOT NULL AND ${SQL_URL("t.source_url")} = d.url)
     OR (t.title IS NOT NULL AND ${SQL_TEXTE("t.title")} = d.titre AND t.observed_at::date = d.jour)
     OR (t.org_name IS NOT NULL AND ${SQL_TEXTE("t.org_name")} = d.org AND t.observed_at::date = d.jour)
- ORDER BY t.collected_at ASC
+ ORDER BY (t.org_id IS NULL), t.collected_at ASC
  LIMIT 100`.trim();
 
 /** 2. Le média était-il déclaré et collecté le jour de publication ? */
