@@ -1,6 +1,6 @@
 /** Fusion des fichiers exposition-*.test.ts : un comportement par test. */
 import assert from "node:assert/strict";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { closePools, query } from "../src/db.js";
 import {
 	administrationCandidate, type AdministrationRow,
@@ -253,6 +253,17 @@ describe("registry-identifier-site qualification", () => {
 });
 
 describe("criticité exploitable : classement pur et vue SQL", () => {
+	// Le corpus versionné (migrate-204) est daté du 2026-11-22 et la vue
+	// n'expose que des mesures de moins de sept jours : sans ce rafraîchissement,
+	// qui rejoue sur la base de test éphémère la recollecte hebdomadaire
+	// (scripts/collecte-exposition-risque.mts), chaque garde de fraîcheur
+	// devient fausse ou vide dès que le corpus a plus de sept jours.
+	before(async () => {
+		await query(
+			"UPDATE exposition_risque_mesure SET consulted_at = now() WHERE source = 'shodan-internetdb'",
+		);
+	});
+
 	const SIX_SERVICES = [
 		{ categorie: "autre", epssMax: 0, kev: false, port: 22, technologie: "ssh" },
 		{ categorie: "web", epssMax: 0.9, kev: false, port: 443, technologie: "nginx" },
