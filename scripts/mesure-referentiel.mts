@@ -36,8 +36,11 @@ const option = (nom: string): string | undefined => {
 const base = option("db") ?? process.env.RADAR_DB_NAME ?? "radar_d0";
 if (!/^[A-Za-z0-9_-]+$/.test(base)) throw new Error(`nom de base invalide : ${base}`);
 const urlComplete = process.env.RADAR_MESURE_DB_URL;
-if (urlComplete && !/:5433(\/|$)/.test(urlComplete)) {
-	throw new Error("RADAR_MESURE_DB_URL doit pointer sur le port 5433");
+/** Soupape de test : la CI utilise le port 5432 mais des bases `radar_test_*`. */
+const mesureBaseTest = (u: string): boolean =>
+	/^postgres(?:ql)?:\/\/[^/@]+@(?:localhost|127\.0\.0\.1):\d+\/radar_test_[a-z0-9_]+(?:[?]|\/|$)/.test(u);
+if (urlComplete && !/:5433(\/|$)/.test(urlComplete) && !mesureBaseTest(urlComplete)) {
+	throw new Error("RADAR_MESURE_DB_URL doit pointer sur le port 5433 (ou une base radar_test_*)");
 }
 const url = urlComplete ?? `postgres://radar:radar@localhost:5433/${base}`;
 const sortie = option("out")
@@ -46,6 +49,9 @@ const sortie = option("out")
 
 /** Les quatre secteurs historiquement absents, dans l'ordre du rapport. */
 const SECTEURS_TROU = ["agroalimentaire", "industrie", "construction", "commerce"] as const;
+
+/** Les douze départements de Nouvelle-Aquitaine, tels que stockés dans `org.dept`. */
+const NA_DEPARTEMENTS = ["16", "17", "19", "23", "24", "33", "40", "47", "64", "79", "86", "87"] as const;
 
 /** Bornes basses des tranches SIRENE, telles qu'importées dans `effectif_min`. */
 const BANDES = [
@@ -182,6 +188,54 @@ async function main(): Promise<void> {
 			)
 		).rows;
 
+		// 6. Nouvelle-Aquitaine : projection courante seulement. Les versions
+		//    archivées (valid_to non nul) sont exclues de tous les comptages.
+		const naSecteurs = (
+			await client.query<{
+				secteur: string;
+				orgs_na: number;
+				effectifs: number;
+				ge50: number;
+				sirens: number;
+				domaines: number;
+				lats: number;
+				lons: number;
+			}>(
+				`WITH secteurs(secteur) AS (SELECT unnest($1::text[]))
+				 SELECT s.secteur,
+				        count(o.id)::int AS orgs_na,
+				        count(o.id) FILTER (WHERE o.effectif_min IS NOT NULL)::int AS effectifs,
+				        count(o.id) FILTER (WHERE o.effectif_min >= 50)::int AS ge50,
+				        count(o.id) FILTER (WHERE o.siren IS NOT NULL AND btrim(o.siren) <> '')::int AS sirens,
+				        count(o.id) FILTER (WHERE o.domain IS NOT NULL AND btrim(o.domain) <> '')::int AS domaines,
+				        count(o.id) FILTER (WHERE o.lat IS NOT NULL)::int AS lats,
+				        count(o.id) FILTER (WHERE o.lon IS NOT NULL)::int AS lons
+				   FROM secteurs s
+				   LEFT JOIN org o ON o.kind = 'entreprise' AND o.sector = s.secteur
+				    AND o.valid_to IS NULL AND o.dept = ANY($2::text[])
+				  GROUP BY s.secteur
+				  ORDER BY s.secteur`,
+				[[...SECTEURS_TROU], [...NA_DEPARTEMENTS]],
+			)
+		).rows;
+		const naProvenance = (
+			await client.query<{ secteur: string; champ: string; provenance: string; n: number }>(
+				`SELECT o.sector AS secteur,
+				        e.champ,
+				        e.source AS provenance,
+				        count(*)::int AS n
+				   FROM org o
+				   JOIN org_enrichissement e ON e.org_id = o.id
+				  WHERE o.kind = 'entreprise'
+				    AND o.valid_to IS NULL
+				    AND o.dept = ANY($2::text[])
+				    AND o.sector = ANY($1::text[])
+				  GROUP BY o.sector, e.champ, e.source
+				  ORDER BY o.sector, e.champ, e.source`,
+				[[...SECTEURS_TROU], [...NA_DEPARTEMENTS]],
+			)
+		).rows;
+
 		await client.query("COMMIT");
 
 		const date = new Date().toISOString().slice(0, 10);
@@ -200,6 +254,17 @@ async function main(): Promise<void> {
 			(s) =>
 				`| ${s} | ${BANDES.map((b) => entier(cellule.get(`${s}\u0000${b.libelle}`) ?? 0)).join(" | ")} |`,
 		).join("\n");
+		const lignesNA = naSecteurs
+			.map(
+				(s) =>
+					`| ${s.secteur} | ${entier(s.orgs_na)} | ${entier(s.effectifs)} | ${entier(s.ge50)} | ${entier(s.sirens)} | ${entier(s.domaines)} | ${entier(s.lats)} | ${entier(s.lons)} |`,
+			)
+			.join("\n");
+		const lignesProvenance = naProvenance.length
+			? naProvenance
+					.map((p) => `| ${p.secteur} | ${p.champ} | ${p.provenance} | ${entier(p.n)} |`)
+					.join("\n")
+			: "| — | — | aucune | 0 |";
 
 		const markdown = `# Le trou du référentiel — mesure du ${date}
 
@@ -249,6 +314,27 @@ ${lignesCroisement}
 
 Chaque cellule est un \`count(*)\` SQL sur le croisement secteur/tranche, y
 compris les zéros : un secteur absent n'est pas un secteur couvert.
+
+## Nouvelle-Aquitaine : lignes courantes
+
+Périmètre : \`org.kind = 'entreprise'\`, \`org.dept\` dans les douze départements
+(${NA_DEPARTEMENTS.join(", ")}) et **\`org.valid_to IS NULL\`**. Les versions
+archivées (\`valid_to\` non nul) et les organisations hors Nouvelle-Aquitaine
+sont exclues des deux tableaux ci-dessous. SIREN, domaine, latitude et
+longitude sont lus sur \`org\` ; la provenance est lue dans \`org_enrichissement\`.
+
+| Secteur | Organisations NA | Effectif connu | ≥ 50 salariés | SIREN | Domaine | Lat | Lon |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+${lignesNA}
+
+### Provenance des enrichissements (Nouvelle-Aquitaine courante)
+
+Chaque ligne vient de \`org_enrichissement\` jointe sur \`org.id\` ; \`source\` est
+la provenance déclarée du champ, sur les seules organisations courantes de NA.
+
+| Secteur | Champ | Provenance (\`source\`) | Lignes |
+| --- | --- | --- | ---: |
+${lignesProvenance}
 
 ## Méthode
 
