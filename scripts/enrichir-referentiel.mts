@@ -25,6 +25,7 @@
  *   --champ=domain,siren,secteur,geo   champs à traiter
  *   --seuil=0.70           confiance minimale [0,1]
  *   --limite=N             nombre max d'orgs examinées (0 = toutes)
+ *   --effectif-min=N       ne traiter que les orgs dont l'effectif connu est >= N
  *   --dept=16,17           filtre département
  *   --offline              aucun appel HTTP/API ; désactive le domaine
  *   --source-siren=api|snapshot      source prioritaire (défaut api)
@@ -67,6 +68,7 @@ interface Options {
 	champs: Champ[];
 	seuil: number;
 	limite: number;
+	effectifMin: number;
 	depts: string[];
 	offline: boolean;
 	modeSiren: "api" | "snapshot";
@@ -85,7 +87,7 @@ function usage(code: number): never {
 	console.error(
 		"usage : apps/api/node_modules/.bin/tsx scripts/enrichir-referentiel.mts " +
 			"[--appliquer|--rapport] [--champ=domain,siren,secteur,geo] [--seuil=0.70] " +
-			"[--limite=N] [--dept=16,17] [--offline] [--source-siren=api|snapshot] " +
+			"[--limite=N] [--effectif-min=N] [--dept=16,17] [--offline] [--source-siren=api|snapshot] " +
 			"[--timeout-ms=5000] [--concurrence=4] [--reessais=2] [--json=chemin]",
 	);
 	process.exit(code);
@@ -114,7 +116,7 @@ function entierArg(args: string[], nom: string, defaut: number, min: number): nu
 function analyserArgs(args: string[]): Options {
 	if (args.includes("--help") || args.includes("-h")) usage(0);
 	const connus = new Set(["--appliquer", "--rapport", "--offline"]);
-	const avecValeur = ["champ", "seuil", "limite", "dept", "source-siren", "timeout-ms", "concurrence", "reessais", "json"];
+	const avecValeur = ["champ", "seuil", "limite", "effectif-min", "dept", "source-siren", "timeout-ms", "concurrence", "reessais", "json"];
 	for (const arg of args) {
 		if (connus.has(arg)) continue;
 		if (avecValeur.some((n) => arg.startsWith(`--${n}=`))) continue;
@@ -151,6 +153,7 @@ function analyserArgs(args: string[]): Options {
 		champs: champs as Champ[],
 		seuil,
 		limite: entierArg(args, "limite", 0, 0),
+		effectifMin: entierArg(args, "effectif-min", 0, 0),
 		depts,
 		offline: args.includes("--offline"),
 		modeSiren: args.includes("--offline") ? "snapshot" : modeSiren as "api" | "snapshot",
@@ -306,7 +309,8 @@ async function main(): Promise<void> {
 	console.log(`[enrichissement] ${options.appliquer ? "APPLICATION (écritures)" : "RAPPORT (aucune écriture)"}`);
 	console.log(
 		`[enrichissement] champs : ${options.champs.join(", ")} | seuil ${options.seuil} | ` +
-			`limite ${options.limite === 0 ? "aucune" : options.limite} | ${options.offline ? "hors ligne" : "réseau actif"}`,
+			`limite ${options.limite === 0 ? "aucune" : options.limite} | ` +
+			`effectif min ${options.effectifMin === 0 ? "aucun" : options.effectifMin} | ${options.offline ? "hors ligne" : "réseau actif"}`,
 	);
 	if (brutCommunes.erreur) console.log(`[enrichissement] communes indisponibles : ${brutCommunes.erreur}`);
 	if (brutEntreprises.erreur) console.log(`[enrichissement] entreprises indisponibles : ${brutEntreprises.erreur}`);
@@ -330,6 +334,7 @@ async function main(): Promise<void> {
 			champs: ctx.champs,
 			apresId,
 			limite: restant,
+			effectifMin: options.effectifMin > 0 ? options.effectifMin : undefined,
 			depts: options.depts.length ? options.depts : undefined,
 		});
 		if (orgs.length === 0) break;
@@ -388,6 +393,7 @@ async function main(): Promise<void> {
 			champs: options.champs,
 			seuil: options.seuil,
 			limite: options.limite,
+			effectifMin: options.effectifMin,
 			depts: options.depts,
 			offline: options.offline,
 			concurrence: options.concurrence,

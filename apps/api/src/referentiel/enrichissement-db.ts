@@ -45,6 +45,8 @@ export interface CritereLecture {
 	apresId: number;
 	limite: number;
 	depts?: readonly string[];
+	/** Seuil de salariés : ne lit que les organisations dont l'effectif connu l'atteint. */
+	effectifMin?: number;
 }
 
 /** Lot d'organisations encore en défaut sur au moins un champ demandé. */
@@ -57,6 +59,10 @@ export async function lireOrganisations(critere: CritereLecture): Promise<OrgEnr
 	if (critere.depts && critere.depts.length > 0) {
 		params.push(critere.depts);
 		sql += ` AND o.dept = ANY($${params.length}::text[])`;
+	}
+	if (critere.effectifMin !== undefined) {
+		params.push(critere.effectifMin);
+		sql += ` AND o.effectif_min >= $${params.length}`;
 	}
 	params.push(critere.limite);
 	sql += ` ORDER BY o.id LIMIT $${params.length}`;

@@ -330,10 +330,17 @@ test("base : lecture paginée, application idempotente, provenance et non-écras
 		  WHERE id = $1`,
 		[plein.id],
 	);
+	await query("UPDATE org SET effectif_min = 120 WHERE id = $1", [vide.id]);
 	const apresId = Math.max(plein.id, vide.id) - 2;
 	const lus = await lireOrganisations({ champs: new Set(CHAMPS), apresId, limite: 100 });
 	assert.ok(lus.some((o) => o.id === vide.id));
 	assert.ok(!lus.some((o) => o.id === plein.id));
+
+	// Le seuil d'effectif est un filtre SQL strict : 120 >= 50 oui, 120 >= 500 non.
+	const auSeuil = await lireOrganisations({ champs: new Set(CHAMPS), apresId, limite: 100, effectifMin: 50 });
+	assert.ok(auSeuil.some((o) => o.id === vide.id));
+	const auDessus = await lireOrganisations({ champs: new Set(CHAMPS), apresId, limite: 100, effectifMin: 500 });
+	assert.ok(!auDessus.some((o) => o.id === vide.id));
 
 	const propositions: Proposition[] = [
 		{ orgId: vide.id, champ: "domain", valeur: { domaine: "nouveau.fr" }, source: "http-200:nouveau.fr", confiance: 0.88, details: { codeHttp: 200 } },
