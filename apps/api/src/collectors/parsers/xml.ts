@@ -4,8 +4,10 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const MAX_FEED_ITEMS = 5000;
+
 export function toObjectArray(value: unknown[]): Record<string, unknown>[] {
-  return value.filter(isObject);
+  return value.filter(isObject).slice(0, MAX_FEED_ITEMS);
 }
 
 function pickPath(root: unknown, path: string): unknown {
@@ -40,35 +42,37 @@ export function detectFeedKind(xml: string): FeedKind | null {
 }
 
 /** Valeur textuelle d'un nœud fast-xml-parser (texte, `#text` ou attribut). */
-function textOf(value: unknown): string {
+function textOf(value: unknown, depth = 0): string {
+  if (depth > 20) return "";
   if (typeof value === "string") return value.trim();
   if (Array.isArray(value)) {
     for (const entry of value) {
-      const text = textOf(entry);
+      const text = textOf(entry, depth + 1);
       if (text) return text;
     }
     return "";
   }
   if (!isObject(value)) return "";
   for (const key of ["#text", "@_href", "@_url", "url", "name"]) {
-    const text = textOf(value[key]);
+    const text = textOf(value[key], depth + 1);
     if (text) return text;
   }
   return "";
 }
 
 /** Lien d'un `<link>` Atom, qui porte son href en attribut et par option. */
-function linkOf(value: unknown): string {
+function linkOf(value: unknown, depth = 0): string {
+  if (depth > 20) return "";
   if (Array.isArray(value)) {
     for (const entry of value) {
       if (isObject(entry) && entry["@_rel"] && !/^(?:alternate|self)$/i.test(String(entry["@_rel"]))) continue;
-      const link = linkOf(entry);
+      const link = linkOf(entry, depth + 1);
       if (link) return link;
     }
     return "";
   }
-  if (!isObject(value)) return textOf(value);
-  return textOf(value["@_href"] ?? value["@_url"] ?? value["#text"]);
+  if (!isObject(value)) return textOf(value, depth + 1);
+  return textOf(value["@_href"] ?? value["@_url"] ?? value["#text"], depth + 1);
 }
 
 /** Ramène les champs namespaceés (`dc:date`, `content:encoded`, `updated`…) aux champs du collecteur. */
