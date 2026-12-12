@@ -28,6 +28,28 @@ function detailsValidation(issues: { path: readonly unknown[]; message: string }
   return issues.map((issue) => ({ champ: issue.path.map(String).join("."), message: issue.message }));
 }
 
+/** `limite` de la liste : entier sûr entre 1 et 200 (bornes du domaine). */
+function limite(brut: string | undefined): number | undefined {
+  if (brut === undefined) return undefined;
+  if (!/^\d+$/.test(brut)) throw badRequest("limite invalide", { champ: "limite" });
+  const valeur = Number(brut);
+  if (!Number.isSafeInteger(valeur) || valeur < 1 || valeur > 200) {
+    throw badRequest("limite invalide", { champ: "limite" });
+  }
+  return valeur;
+}
+
+/** `offset` de la liste : entier sûr >= 0, plafonné comme dans le domaine. */
+function offset(brut: string | undefined): number | undefined {
+  if (brut === undefined) return undefined;
+  if (!/^\d+$/.test(brut)) throw badRequest("offset invalide", { champ: "offset" });
+  const valeur = Number(brut);
+  if (!Number.isSafeInteger(valeur) || valeur < 0 || valeur > 1_000_000) {
+    throw badRequest("offset invalide", { champ: "offset" });
+  }
+  return valeur;
+}
+
 
 export default async function (app: FastifyInstance) {
   app.post(
@@ -53,18 +75,19 @@ export default async function (app: FastifyInstance) {
   app.get<ListeQuery>("/rectifications", { preHandler: requireRole("analyste") }, async (req) => {
     const q = req.query ?? {};
     const statut = q.statut;
-    if (statut && !STATUTS.includes(statut as StatutRectification)) {
-      throw badRequest("statut inconnu", { statut, attendus: STATUTS }, "STATUT_INCONNU");
+    if (statut !== undefined && (statut === "" || !STATUTS.includes(statut as StatutRectification))) {
+      throw badRequest(
+        statut === "" ? "statut invalide" : "statut inconnu",
+        { champ: "statut", statut, attendus: STATUTS },
+        "STATUT_INCONNU",
+      );
     }
     const orgId = q.orgId === undefined ? undefined : identifiant(q.orgId);
-    const limite = q.limite === undefined ? undefined : identifiant(q.limite);
-    const offsetBrut = q.offset;
-    if (offsetBrut !== undefined && !/^\d+$/.test(offsetBrut)) throw badRequest("offset invalide");
     return listerDemandes({
       statut: statut as StatutRectification | undefined,
       orgId,
-      limite,
-      offset: offsetBrut === undefined ? undefined : Number(offsetBrut),
+      limite: limite(q.limite),
+      offset: offset(q.offset),
     });
   });
 
@@ -96,7 +119,7 @@ export default async function (app: FastifyInstance) {
   );
 
   /** Lecture depuis la fiche : uniquement les réponses publiées. */
-  app.get<IdParams>("/orgs/:id/rectifications", async (req) => {
+  app.get<IdParams>("/orgs/:id/rectifications", { preHandler: requireRole("lecteur") }, async (req) => {
     return publieesPourOrg(identifiant(req.params.id));
   });
 }
