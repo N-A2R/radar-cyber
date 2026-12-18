@@ -376,7 +376,7 @@ test("la barre contient les vues dans l'ordre du produit", async ({ page, contex
 			.map((element) => element.textContent?.trim() ?? "")
 			.filter((label) => label && !/^(Fermer le popover|Close popover)$/.test(label)),
 	);
-	expect(labels).toEqual([...RAIL]);
+	expect(labels).toEqual([...RAIL, "Watchlist"]);
 });
 
 test("la carte garde ses organisations et son indicateur hors ligne après rechargement", async ({ page, context, baseURL }) => {

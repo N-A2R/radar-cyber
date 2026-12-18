@@ -1610,6 +1610,40 @@ export function getAffected(q: string, signal?: AbortSignal): Promise<AffectedRe
   return get<AffectedReport>(`/affected?q=${encodeURIComponent(q)}`, signal);
 }
 
+/** Signaux numériques publics d'une organisation (miroir de `RiskSignals` côté API). */
+export type OrgRiskSignals = {
+  ambientEvents: number;
+  ambientSources: number;
+  maxSeverity: number;
+  lastObservedDaysAgo: number | null;
+  hasPublicDomain: 0 | 1;
+  isServices: 0 | 1;
+  isCommerce: 0 | 1;
+  isConstruction: 0 | 1;
+  isSante: 0 | 1;
+  isIndustrie: 0 | 1;
+};
+
+/** Réponse de `GET /api/risk/organisations/:id` : score publié par le backend, jamais recalculé ici. */
+export type OrgRisk = {
+  orgId: number;
+  /** Indice 0–100 (0 = base de population, 100 = référence d'incident observé). */
+  score: number;
+  /** Probabilité estimée d'incident observé, entre 0 et 1. */
+  probability: number;
+  signals: OrgRiskSignals;
+  model: { generatedAt: string; auc: number };
+};
+
+/**
+ * Score de risque d'une organisation, calculé côté serveur.
+ * Un 404 signifie « pas de score » (organisation hors périmètre du modèle),
+ * pas une erreur de chargement : l'appelant doit l'afficher en état vide.
+ */
+export function getOrgRisk(id: number, signal?: AbortSignal): Promise<OrgRisk> {
+  return get<OrgRisk>(`/risk/organisations/${id}`, signal);
+}
+
 export type PressOnlySummary = {
   scope: "Nouvelle-Aquitaine";
   definition: "rapporte";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ApiError, type OrgDetail as OrgDetailData, type OrgLien } from "../api";
+import { api, getOrgRisk, type ApiError, type OrgDetail as OrgDetailData, type OrgLien, type OrgRisk } from "../api";
 import { renduCorroboration, renduHistorique } from "./corroboration-view";
 import { mockOrgDetail } from "../mock";
 import { DroitReponseBloc } from "./DroitReponseSection";
@@ -15,6 +15,13 @@ type LoadState =
   | { status: "error"; message: string }
   | { status: "notfound" }
   | { status: "ready"; data: OrgDetailData };
+
+/** État du score de risque backend, indépendant du chargement de la fiche. */
+type RiskState =
+  | { status: "loading" }
+  | { status: "ready"; risk: OrgRisk }
+  | { status: "empty" }
+  | { status: "error"; message: string };
 
 function formatDate(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -51,14 +58,18 @@ export default function OrgSheet({
   mock?: boolean;
 }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [riskState, setRiskState] = useState<RiskState>({ status: "loading" });
   const [reloadSignal, setReloadSignal] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading" });
+    setRiskState({ status: "loading" });
     if (mock) {
       const data = mockOrgDetail(orgId);
       setState(data ? { status: "ready", data } : { status: "notfound" });
+      // Démonstration sans réseau : aucun score backend, donc aucun score affiché.
+      setRiskState({ status: "empty" });
       return;
     }
     api
@@ -71,12 +82,28 @@ export default function OrgSheet({
         if (err.status === 404) setState({ status: "notfound" });
         else setState({ status: "error", message: err.message });
       });
+    getOrgRisk(orgId)
+      .then((risk) => {
+        if (!cancelled) setRiskState({ status: "ready", risk });
+      })
+      .catch((err: ApiError) => {
+        if (cancelled) return;
+        if (err.status === 404) setRiskState({ status: "empty" });
+        else setRiskState({ status: "error", message: err.message });
+      });
     return () => {
       cancelled = true;
     };
   }, [orgId, mock, reloadSignal]);
 
-  return <OrgSheetContenu state={state} onClose={onClose} onRetry={() => setReloadSignal((n) => n + 1)} />;
+  return (
+    <OrgSheetContenu
+      state={state}
+      riskState={riskState}
+      onClose={onClose}
+      onRetry={() => setReloadSignal((n) => n + 1)}
+    />
+  );
 }
 
 
@@ -100,10 +127,12 @@ async function downloadOrgReport(orgId: number): Promise<string | null> {
 /** Présentation pure : chaque état est vérifiable sans réseau ni effet React. */
 export function OrgSheetContenu({
   state,
+  riskState,
   onClose,
   onRetry,
 }: {
   state: LoadState;
+  riskState?: RiskState;
   onClose: () => void;
   onRetry?: () => void;
 }) {
@@ -153,15 +182,63 @@ export function OrgSheetContenu({
           onAction={onRetry ?? onClose}
         />
       )}
-      {state.status === "ready" && <OrgSheetBody data={state.data} onClose={onClose} />}
+      {state.status === "ready" && (
+        <OrgSheetBody data={state.data} riskState={riskState} onClose={onClose} />
+      )}
     </Drawer>
+  );
+}
+
+/** Section « score de risque » : valeur backend telle quelle, jamais recalculée ni inventée. */
+function OrgRiskSection({ riskState }: { riskState?: RiskState }) {
+  const risk = riskState?.status === "ready" ? riskState.risk : null;
+  const score =
+    risk && typeof risk.score === "number" && Number.isFinite(risk.score) ? risk.score : null;
+  const probability =
+    risk && typeof risk.probability === "number" && Number.isFinite(risk.probability)
+      ? risk.probability
+      : null;
+  const modelDate = risk ? formatDate(risk.model?.generatedAt) : null;
+  const meta = [
+    probability !== null
+      ? `probabilité estimée ${(probability * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`
+      : null,
+    modelDate ? `modèle du ${modelDate}` : null,
+  ].filter((v): v is string => v !== null);
+
+  return (
+    <section className="orgsheet__section">
+      <h3 className="orgsheet__section-title">score de risque</h3>
+      {riskState?.status === "loading" ? (
+        <p className="orgsheet__empty" role="status">calcul du score de risque…</p>
+      ) : riskState?.status === "error" ? (
+        <p className="orgsheet__empty" role="alert">score de risque indisponible ({riskState.message})</p>
+      ) : score !== null ? (
+        <>
+          <p className="orgsheet__breakdown">
+            <Badge label={`score de risque : ${score}/100`} />
+          </p>
+          {meta.length > 0 ? <p className="orgsheet__meta">{meta.join(" · ")}</p> : null}
+        </>
+      ) : (
+        <p className="orgsheet__empty">aucun score de risque disponible pour cette organisation</p>
+      )}
+    </section>
   );
 }
 
 // Exportée pour la vérification hors navigateur (test/etat-rendu.tsx et
 // test/orgsheet-verif.tsx) : le rendu statique n'exécute pas les effets, donc
 // le corps de la fiche se vérifie en le rendant avec des données chargées.
-export function OrgSheetBody({ data, onClose }: { data: OrgDetailData; onClose?: () => void }) {
+export function OrgSheetBody({
+  data,
+  riskState,
+  onClose,
+}: {
+  data: OrgDetailData;
+  riskState?: RiskState;
+  onClose?: () => void;
+}) {
   const { org, assets, events, claims, exposure } = data;
   const aliases = data.aliases ?? [];
   const domains = data.domains ?? [];
@@ -175,6 +252,8 @@ export function OrgSheetBody({ data, onClose }: { data: OrgDetailData; onClose?:
   return (
     <Card variant="transparent" padding={0} className="orgsheet__body">
       <p className="orgsheet__identity">{identity.length > 0 ? identity.join(" · ") : "identité incomplète"}</p>
+
+      <OrgRiskSection riskState={riskState} />
 
       <section className="orgsheet__section">
         <h3 className="orgsheet__section-title">alias</h3>

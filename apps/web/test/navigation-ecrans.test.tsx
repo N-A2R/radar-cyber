@@ -142,10 +142,10 @@ describe("four destinations", () => {
     ["#/dossier", "#/journal?tab=dossier"],
   ];
 
-  it("lists exactly the four destinations in the rail", async () => {
+  it("lists exactly five destinations in the rail", async () => {
     await mount("#/map");
     await settle();
-    expect(railLabels()).toEqual(["Carte", "Action", "Sources", "Journal"]);
+    expect(railLabels()).toEqual(["Carte", "Action", "Sources", "Journal", "Watchlist"]);
   });
 
   it("maps every legacy route to its workspace and keeps its filters", () => {

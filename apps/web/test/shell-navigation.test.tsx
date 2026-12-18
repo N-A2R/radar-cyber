@@ -99,12 +99,12 @@ describe("direct navigation", () => {
     expect(window.location.hash).toBe("#/map");
   });
 
-  it("exposes exactly four destinations in the rail", async () => {
+  it("exposes exactly five destinations in the rail", async () => {
     await mount("#/map");
     const labels = [...host.querySelectorAll<HTMLElement>(".rail__nav a, .rail__nav button")]
       .map((element) => element.textContent?.trim() ?? "")
       .filter((label) => label && label !== "Close popover");
-    expect(labels).toEqual(["Carte", "Action", "Sources", "Journal"]);
+    expect(labels).toEqual(["Carte", "Action", "Sources", "Journal", "Watchlist"]);
   });
 
   it("switches destinations from the rail", async () => {
