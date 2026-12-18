@@ -16,9 +16,6 @@ import MapLegend from "./MapLegend";
 import NaView from "./NaView";
 import CouvertureView from "./CouvertureView";
 import AffectedView from "./AffectedView";
-import GraphView from "../graph/GraphView";
-import ActorAttributionsView from "./ActorAttributionsView";
-import DirectoryView from "./DirectoryView";
 import type {
   ActorAttributionsResponse,
   AffectedReport,
@@ -41,12 +38,8 @@ export type MapWorkspacePanel =
   | "carte"
   | "couverture"
   | "regional"
-  | "affected"
-  | "graph"
-  | "directory"
-  | "attributions";
+  | "affected";
 
-type WorkspaceTab = "carte" | "graphe" | "organisations";
 type Basemap = "sat" | "plan";
 
 export interface MapWorkspaceProps {
@@ -96,29 +89,10 @@ export interface MapWorkspaceProps {
     onQueryChange: (query: string) => void;
     onSubmit: (query: string) => void;
   };
-  graph: {
-    graph: Graph;
-    temporal: Graph | null;
-    eventsById: Record<string, GraphEventInfo>;
-    orgsById: Record<string, GraphOrgInfo>;
-    sourcesById: Record<string, GraphSourceInfo>;
-  };
-  directory: {
-    urlState: DirectoryUrlState;
-    onUrlStateChange: (state: DirectoryUrlState) => void;
-    onCopyLink?: () => void;
-    /** true : l'API filtre, trie et pagine ; false : tout en mémoire (démo). */
-    server?: boolean;
-  };
-  attributions: {
-    data: ActorAttributionsResponse | null;
-    loading: boolean;
-    error: string | null;
-  };
 }
 
 const VALID_PANELS: readonly MapWorkspacePanel[] = [
-  "carte", "couverture", "regional", "affected", "graph", "directory", "attributions",
+  "carte", "couverture", "regional", "affected",
 ];
 
 
@@ -157,15 +131,9 @@ export default function MapWorkspace({
   coverage,
   regional,
   affected,
-  graph,
-  directory,
-  attributions,
 }: MapWorkspaceProps) {
   const requestedPanel: MapWorkspacePanel = initialPanel && VALID_PANELS.includes(initialPanel) ? initialPanel : "carte";
   const [panel, setPanel] = useState<MapWorkspacePanel>(requestedPanel);
-  const tab: WorkspaceTab = panel === "graph" || panel === "attributions"
-    ? "graphe"
-    : panel === "directory" ? "organisations" : "carte";
 
   // L'URL est la source de vérité : une navigation vers un lien ancien
   // (« couverture », « directory »…) déplace le panneau sans passer par un
@@ -180,14 +148,8 @@ export default function MapWorkspace({
   }, [onPanelChange]);
 
   const selectTab = useCallback((next: string) => {
-    if (next === "graphe") selectPanel("graph");
-    else if (next === "organisations") selectPanel("directory");
-    else selectPanel("carte");
+    if (next === "carte") selectPanel("carte");
   }, [selectPanel]);
-
-  const handleSelectNode = useCallback((id: string | null) => {
-    selectNode(id, onOpenOrg, onOpenEvent);
-  }, [onOpenOrg, onOpenEvent]);
 
   const handleSelectMapOrg = useCallback((id: string) => {
     selectNode(id, onOpenOrg, onOpenEvent);
@@ -205,16 +167,13 @@ export default function MapWorkspace({
         <SegmentedControl
           label="Panneau de la Carte"
           size="sm"
-          value={tab}
+          value="carte"
           onChange={selectTab}
         >
           <SegmentedControlItem value="carte" label="Carte" />
-          <SegmentedControlItem value="graphe" label="Graphe" />
-          <SegmentedControlItem value="organisations" label="Organisations" />
         </SegmentedControl>
 
-        {tab === "carte" ? (
-          <div className="map-workspace__tools">
+        <div className="map-workspace__tools">
             <select
               className="map-workspace__family"
               aria-label="Filtrer la carte par famille"
@@ -243,16 +202,14 @@ export default function MapWorkspace({
                 satellite
               </button>
             </div>
-          </div>
-        ) : null}
+        </div>
 
         <span className="map-workspace__status" role="status" aria-live="polite">
           {loading ? "chargement…" : error ? "données partielles" : null}
         </span>
       </header>
 
-      {tab === "carte" ? (
-        <div className="map-workspace__carte">
+      <div className="map-workspace__carte">
           <div className="map-workspace__stage">
             <Map3D
               orgs={orgs}
@@ -313,59 +270,6 @@ export default function MapWorkspace({
             )}
           </aside>
         </div>
-      ) : null}
-
-      {tab === "graphe" ? (
-        <div className="map-workspace__graphe">
-          <div className="map-workspace__subbar">
-            <SegmentedControl
-              label="Vue du graphe"
-              size="sm"
-              value={panel === "attributions" ? "attributions" : "graph"}
-              onChange={(next) => selectPanel(next === "attributions" ? "attributions" : "graph")}
-            >
-              <SegmentedControlItem value="graph" label="Réseau" />
-              <SegmentedControlItem value="attributions" label="Attributions" />
-            </SegmentedControl>
-          </div>
-          {panel === "attributions" ? (
-            <ActorAttributionsView
-              data={attributions.data}
-              loading={attributions.loading}
-              error={attributions.error}
-              onRetry={onRetry}
-            />
-          ) : (
-            <GraphView
-              nodes={graph.graph.nodes}
-              links={graph.graph.links}
-              eventsById={graph.eventsById}
-              orgsById={graph.orgsById}
-              sourcesById={graph.sourcesById}
-              onSelect={handleSelectNode}
-              theme="observatoire"
-              loading={loading}
-              temporal={graph.temporal}
-            />
-          )}
-        </div>
-      ) : null}
-
-      {tab === "organisations" ? (
-        <div className="map-workspace__directory">
-          <DirectoryView
-            orgs={orgs}
-            loading={loading}
-            error={error}
-            onOpenOrg={onOpenOrg}
-            server={directory.server}
-            urlState={directory.urlState}
-            onUrlStateChange={directory.onUrlStateChange}
-            onCopyLink={directory.onCopyLink}
-            onRetry={onRetry}
-          />
-        </div>
-      ) : null}
     </section>
   );
 }

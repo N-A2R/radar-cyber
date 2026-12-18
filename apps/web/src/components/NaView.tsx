@@ -1,60 +1,30 @@
 /**
  * Vue Nouvelle-Aquitaine — la région entière sur un seul écran.
  *
- * Ce que la carte 3D ne dit pas : les départements côte à côte, colorés
- * par volume d'événements rattachés, avec le trou écrit en clair — un
- * département à zéro est une information, pas un espace vide. La carte est un
- * SVG projeté depuis `departements-na.geojson` : pas de WebGL, rendu testable
- * côté serveur, et toutes les formes tiennent dans un viewBox fixe.
+ * Les douze départements listés côte à côte, avec le trou écrit en clair :
+ * un département à zéro est une information, pas un espace vide.
  *
  * Le filtre département vit dans l'URL (`?naDept=33`) : la vue se partage.
  */
-import { useMemo, useState } from "react";
-import departementsGeojson from "../map/departements-na.geojson";
+import { useMemo } from "react";
 import type { NaOverview, NaFil, Org } from "../api";
 import type { NaViewProps } from "../contracts";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
 import "./na.css";
 import { Badge } from "@astryxdesign/core/Badge";
-/** Départements du GeoJSON, dans son ordre (props : code, nom). */
-const FEATURES = departementsGeojson.features as {
-  properties: { code: string; nom: string };
-  geometry: { type: string; coordinates: unknown };
-}[];
+import departementsGeojson from "../map/departements-na.geojson";
 
-const DEPTS = ["16", "17", "19", "23", "24", "33", "40", "47", "64", "79", "86", "87"];
+const DEPTS = ["16", "17", "19", "23", "24", "33", "40", "47", "64", "79", "86", "87"] as const;
 
 /**
- * Palette honnête : zéro événement n'est pas une couleur d'alerte.
- * Les cinq bleus (et le gris du zéro) sont des jetons `--na-niveau-*`
- * déclarés dans `na.css` ; aucun hexadécimal ne vit dans ce fichier.
+ * Le module `*.geojson` est typé `any` : on déclare la forme attendue une fois,
+ * ici, plutôt que de la deviner à chaque accès.
  */
-const NIVEAUX = 5;
+type DeptFeature = { properties: { code: string; nom: string } };
+const FEATURES_DEPT: readonly DeptFeature[] = departementsGeojson.features;
 
-/** Niveau 1..5 d'un département ; 0 = aucun événement (gris neutre). */
-export function niveauPour(v: number, max: number): number {
-  if (v <= 0) return 0;
-  // Échelle sqrt : un département à 20 évts ne doit pas écraser celui à 3.
-  const t = max > 0 ? Math.sqrt(v) / Math.sqrt(max) : 0;
-  return Math.min(NIVEAUX, Math.floor(t * NIVEAUX) + 1);
-}
-
-/**
- * Bornes entières de chaque niveau, dans l'ordre de `niveauPour`.
- * Les niveaux vides (petit maximum) sont omis : la légende n'affiche
- * jamais une borne que la carte ne peut pas produire.
- */
-export function bornesEchelle(max: number): { niveau: number; lo: number; hi: number }[] {
-  const m = Math.max(1, max);
-  const bornes: { niveau: number; lo: number; hi: number }[] = [];
-  for (let i = 0; i < NIVEAUX; i++) {
-    const lo = Math.max(1, Math.ceil((m * i * i) / (NIVEAUX * NIVEAUX)));
-    const suite = Math.ceil((m * (i + 1) * (i + 1)) / (NIVEAUX * NIVEAUX));
-    const hi = i === NIVEAUX - 1 ? m : Math.min(m, suite - 1);
-    if (lo <= hi) bornes.push({ niveau: i + 1, lo, hi });
-  }
-  return bornes;
-}
+/** Nom lisible d'un département (le GeoJSON est la source, pas une liste en dur). */
+const NOM_DEPT = new Map<string, string>(FEATURES_DEPT.map((f) => [f.properties.code, f.properties.nom]));
 
 /** « 4 événements », « 1 événement » — jamais « 0 événement(s) ». */
 function libelleEvenements(n: number): string {
@@ -64,35 +34,6 @@ function libelleEvenements(n: number): string {
 /** « 1 organisation touchée », « 3 organisations touchées ». */
 function libelleOrganisationsTouchées(n: number): string {
   return `${n} organisation${n > 1 ? "s" : ""} touchée${n > 1 ? "s" : ""}`;
-}
-
-/** Bornes des départements : une projection équirectangulaire suffit. */
-const LON_MIN = -1.85;
-const LON_MAX = 2.65;
-const LAT_MIN = 42.75;
-const LAT_MAX = 47.2;
-const COS = Math.cos(((LAT_MIN + LAT_MAX) / 2) * (Math.PI / 180));
-const SVG_W = (LON_MAX - LON_MIN) * COS * 100;
-const SVG_H = (LAT_MAX - LAT_MIN) * 100;
-
-function projeter(lonLat: [number, number]): [number, number] {
-  return [(lonLat[0] - LON_MIN) * COS * 100, (LAT_MAX - lonLat[1]) * 100];
-}
-
-/** Chemin SVG d'une géométrie Polygon ou MultiPolygon, en coordonnées projetées. */
-function cheminDe(geometry: { type: string; coordinates: unknown }): string {
-  const polygones: number[][][][] =
-    geometry.type === "MultiPolygon"
-      ? (geometry.coordinates as number[][][][])
-      : [geometry.coordinates as number[][][]];
-  const parties: string[] = [];
-  for (const poly of polygones) {
-    for (const anneau of poly) {
-      const points = anneau.map((c) => projeter([c[0], c[1]]));
-      parties.push(`M ${points.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" L ")} Z`);
-    }
-  }
-  return parties.join(" ");
 }
 
 /**
@@ -149,38 +90,20 @@ export function overviewDepuisOrgs(orgs: Org[]): NaOverview {
 
 export default function NaView({ orgs, overview, fil, loading, error, dept, onSelectDept, onOpenOrg, onRetry }: NaViewProps) {
   const compteParDept = useMemo(() => {
-    const m = new Map<string, { nom: string; evenements: number; orgs: number; orgsAvecEvenement: number }>();
-    for (const f of FEATURES) {
-      m.set(f.properties.code, { nom: f.properties.nom, evenements: 0, orgs: 0, orgsAvecEvenement: 0 });
-    }
     const source = overview ?? overviewDepuisOrgs(orgs);
-    for (const d of source.depts) {
-      const c = m.get(d.dept);
-      if (c) {
-        c.evenements = d.evenements;
-        c.orgs = d.orgs;
-        c.orgsAvecEvenement = d.orgsAvecEvenement;
-      }
-    }
-    return m;
+    return new Map(
+      source.depts.map((d) => [
+        d.dept,
+        { evenements: d.evenements, orgs: d.orgs, orgsAvecEvenement: d.orgsAvecEvenement },
+      ]),
+    );
   }, [overview, orgs]);
 
   const total = overview?.total ?? overviewDepuisOrgs(orgs).total;
-  const maxReel = Math.max(0, ...[...compteParDept.values()].map((c) => c.evenements));
-  const maxEvts = Math.max(1, maxReel);
-  const nomDept = dept ? (compteParDept.get(dept)?.nom ?? dept) : null;
-  const bornes = useMemo(() => bornesEchelle(maxEvts), [maxEvts]);
+  const nomDept = dept ? (NOM_DEPT.get(dept) ?? dept) : null;
 
   const nbDepartements = compteParDept.size;
   const libelleDepartements = nbDepartements > 0 ? `${nbDepartements} départements` : "Départements";
-
-  /**
-   * Département survolé ou focalisé : il alimente la lecture chiffrée sous la
-   * carte et met en évidence la ligne correspondante. Aucun autre état.
-   */
-  const [survol, setSurvol] = useState<string | null>(null);
-  const quitterSurvol = (code: string) => setSurvol((s) => (s === code ? null : s));
-  const survole = survol ? compteParDept.get(survol) : null;
 
   /** Organisations du département sélectionné, touchées d'abord. */
   const orgsDept = useMemo(() => {
@@ -240,19 +163,13 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
                 <li key={code}>
                   <button
                     type="button"
-                    className={`na-ligne${actif ? " na-ligne-actif" : ""}${
-                      survol === code ? " na-ligne-survol" : ""
-                    }`}
+                    className={`na-ligne${actif ? " na-ligne-actif" : ""}`}
                     data-dept={code}
                     aria-current={actif ? "true" : undefined}
-                    onMouseEnter={() => setSurvol(code)}
-                    onMouseLeave={() => quitterSurvol(code)}
-                    onFocus={() => setSurvol(code)}
-                    onBlur={() => quitterSurvol(code)}
                     onClick={() => onSelectDept(actif ? null : code)}
                   >
                     <span className="na-ligne-nom">
-                      {c.nom} ({code})
+                      {NOM_DEPT.get(code) ?? code} ({code})
                     </span>
                     <span className="na-ligne-compte">
                       {libelleEvenements(c.evenements)}
@@ -340,73 +257,6 @@ export default function NaView({ orgs, overview, fil, loading, error, dept, onSe
               )}
             </>
           )}
-        </div>
-        <div className="na-carte-bloc">
-          <svg
-            className="na-carte"
-            viewBox={`0 0 ${SVG_W.toFixed(0)} ${SVG_H.toFixed(0)}`}
-            role="group"
-            aria-label="Carte des départements de Nouvelle-Aquitaine. Chaque département est un bouton ; sa couleur encode le nombre d'événements rattachés, la légende chiffrée est sous la carte."
-          >
-            {FEATURES.map((f) => {
-              const code = f.properties.code;
-              const c = compteParDept.get(code);
-              const evts = c?.evenements ?? 0;
-              const actif = dept === code;
-              const niveau = niveauPour(evts, maxEvts);
-              return (
-                <path
-                  key={code}
-                  className={`na-dept na-niveau-${niveau}${actif ? " na-dept-actif" : ""}${
-                    survol === code ? " na-dept-survol" : ""
-                  }`}
-                  data-dept={code}
-                  d={cheminDe(f.geometry)}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={actif}
-                  aria-label={`${c?.nom ?? code} (${code}) : ${libelleEvenements(evts)}, ${libelleOrganisationsTouchées(c?.orgsAvecEvenement ?? 0)} sur ${c?.orgs ?? 0} organisations`}
-                  onMouseEnter={() => setSurvol(code)}
-                  onMouseLeave={() => quitterSurvol(code)}
-                  onFocus={() => setSurvol(code)}
-                  onBlur={() => quitterSurvol(code)}
-                  onClick={() => onSelectDept(actif ? null : code)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter" && e.key !== " ") return;
-                    e.preventDefault();
-                    onSelectDept(actif ? null : code);
-                  }}
-                >
-                  <title>{`${c?.nom ?? code} (${code}) — ${libelleEvenements(evts)} · ${libelleOrganisationsTouchées(c?.orgsAvecEvenement ?? 0)} sur ${c?.orgs ?? 0}`}</title>
-                </path>
-              );
-            })}
-          </svg>
-
-          <p className="na-survol" aria-live="polite">
-            {survol && survole
-              ? `${survole.nom} (${survol}) : ${libelleEvenements(survole.evenements)} · ${libelleOrganisationsTouchées(survole.orgsAvecEvenement)} sur ${survole.orgs} organisations`
-              : "Survolez la carte ou une ligne, ou utilisez le clavier, pour lire le détail d'un département."}
-          </p>
-
-          <figure className="na-legende" aria-labelledby="na-legende-titre">
-            <figcaption id="na-legende-titre">
-              Couleur = nombre d'événements rattachés au département (échelle racine carrée,{" "}
-              {libelleEvenements(maxReel)} au maximum en région).
-            </figcaption>
-            <ul className="na-legende-echelle">
-              <li className="na-legende-item">
-                <span className="na-legende-pastille na-niveau-0" aria-hidden="true" />
-                <span>0 événement</span>
-              </li>
-              {bornes.map((b) => (
-                <li key={b.niveau} className="na-legende-item">
-                  <span className={`na-legende-pastille na-niveau-${b.niveau}`} aria-hidden="true" />
-                  <span>{b.lo === b.hi ? libelleEvenements(b.lo) : `${b.lo}–${b.hi} événements`}</span>
-                </li>
-              ))}
-            </ul>
-          </figure>
         </div>
       </div>
     </section>

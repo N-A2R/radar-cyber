@@ -7,7 +7,6 @@ describe("shell PWA sans dépendance externe", () => {
 	it("ne charge aucune URL tierce dans index.html", () => {
 		expect(html).not.toMatch(/(?:https?:)?\/\//);
 		expect(html).not.toMatch(/fonts\.(googleapis|gstatic)|unpkg\.com/i);
-		expect(html).toContain('href="/manifest.webmanifest"');
 		expect(html).toContain('src="/src/main.tsx"');
 		expect(html).toContain('data-astryx-theme="stone"');
 	});

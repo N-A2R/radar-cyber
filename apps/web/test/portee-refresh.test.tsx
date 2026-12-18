@@ -29,11 +29,6 @@ async function tour(): Promise<void> {
   await act(async () => { await Promise.resolve(); });
 }
 
-beforeAll(async () => {
-  // Le fil n'est monté que sur Carte/Graphe : précharger le chunk évite que
-  // le test mesure la transformation Vite au lieu du comportement du fil.
-  await import("../src/components/TodayView");
-});
 
 describe("périmètre du fil", () => {
   let host: HTMLDivElement;

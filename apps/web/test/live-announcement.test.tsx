@@ -39,6 +39,7 @@ function alerte(id: number): LiveAlert {
     id, rule_id: "test", title: `Alerte ${id}`, severity: 4, status: "open",
     event_id: null, indicator_id: null, org_id: null, scope: "organization_incident",
     created_at: "2026-11-24T10:00:00Z",
+    observed_at: null,
   };
 }
 

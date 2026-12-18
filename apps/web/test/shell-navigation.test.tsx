@@ -104,7 +104,7 @@ describe("direct navigation", () => {
     const labels = [...host.querySelectorAll<HTMLElement>(".rail__nav a, .rail__nav button")]
       .map((element) => element.textContent?.trim() ?? "")
       .filter((label) => label && label !== "Close popover");
-    expect(labels).toEqual(["Carte", "Action", "Sources", "Journal"]);
+    expect(labels).toEqual(["Carte", "Action", "Sources", "Journal", "Organisations"]);
   });
 
   it("switches destinations from the rail", async () => {
@@ -133,11 +133,11 @@ describe("legacy deep links", () => {
     expect(window.location.hash).toBe("#/map?panel=regional&naDept=33");
   });
 
-  it("maps attributions into a Carte panel", async () => {
+  it("maps attributions into an Action tab", async () => {
     await mount("#/attributions");
-    expect(workspace().dataset.workspace).toBe("map");
-    expect(workspace().dataset.panel).toBe("attributions");
-    expect(window.location.hash).toBe("#/map?panel=attributions");
+    expect(workspace().dataset.workspace).toBe("action");
+    expect(workspace().dataset.tab).toBe("attributions");
+    expect(window.location.hash).toBe("#/action?tab=attributions");
   });
 
   it("maps review into Action and preserves its filters", async () => {

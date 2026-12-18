@@ -22,13 +22,15 @@ export type LiveAlert = {
 	org_id: number | null;
 	scope: string | null;
 	created_at: string;
+	/** Date de l'événement d'où vient l'alerte : la même horloge que la timeline. */
+	observed_at: string | null;
 };
 
 /** Alertes d'identifiant strictement supérieur à `sinceId`, les plus anciennes d'abord. */
 export async function selectNewAlerts(sinceId: number, limit = 100): Promise<LiveAlert[]> {
 	const r = await query<LiveAlert>(
 		`SELECT a.id, a.rule_id, a.title, a.severity, a.status, a.event_id, a.indicator_id,
-		        a.org_id, a.scope, a.created_at
+		        a.org_id, a.scope, a.created_at, e.observed_at
 		   FROM alert a
 		   LEFT JOIN event e ON e.id = a.event_id
 		  WHERE a.id > $1
@@ -46,6 +48,7 @@ export async function selectNewAlerts(sinceId: number, limit = 100): Promise<Liv
 			indicator_id: alert.indicator_id === null ? null : Number(alert.indicator_id),
 			org_id: alert.org_id === null ? null : Number(alert.org_id),
 			created_at: new Date(alert.created_at).toISOString(),
+			observed_at: alert.observed_at === null ? null : new Date(alert.observed_at).toISOString(),
 		}));
 }
 

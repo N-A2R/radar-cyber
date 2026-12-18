@@ -1,13 +1,5 @@
 const BASE = "/api";
 
-import { OfflineApiCache, type OfflineStorage } from "./offline/pwa";
-
-function browserStorage(): OfflineStorage | null {
-  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
-}
-
-/** One cache for every read-only API call in the interface. */
-export const offlineCache = new OfflineApiCache(browserStorage());
 
 /** Délai maximum d'une tentative, en millisecondes. */
 const TIMEOUT_MS = 10_000;
@@ -133,29 +125,8 @@ async function request<T>(path: string, init: RequestInit, signal?: AbortSignal)
   }
 }
 
-function isNetworkFailure(err: unknown): boolean {
-  if (err instanceof ApiError) {
-    return err.kind !== "http" || err.status === 502 || err.status === 503 || err.status === 504;
-  }
-  if (!(err instanceof Error)) return false;
-  const status = (err as { status?: number }).status;
-  if (status === 502 || status === 503 || status === 504) return true;
-  if (status !== undefined) return false;
-  return err.name === "TypeError" || /network|fetch|offline|internet disconnected/i.test(err.message);
-}
-
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  try {
-    const data = await request<T>(path, { headers: authHeaders() }, signal);
-    offlineCache.remember("GET", path, data, 200);
-    return data;
-  } catch (err) {
-    if (!signal?.aborted && isNetworkFailure(err)) {
-      const cached = offlineCache.recall<T>("GET", path);
-      if (cached) return cached.value;
-    }
-    throw err;
-  }
+  return request<T>(path, { headers: authHeaders() }, signal);
 }
 
 /** POST authentifié (ack / resolve) : le token est relu à chaque appel. */
@@ -191,7 +162,6 @@ export function setAuthToken(token: string): void {
 /** Oublie le jeton de session. */
 export function clearAuthToken(): void {
   try { localStorage.removeItem(TOKEN_KEY); } catch { /* stockage indisponible */ }
-  offlineCache.clear();
 }
 
 /** Compteur « organisations reliées » affiché sur l'accueil. */
@@ -1071,6 +1041,8 @@ export type AccuseRectification = {
 /** Alerte poussée par le flux SSE (`event: alert`). */
 export type LiveAlert = {
   id: number;
+  /** Date de l'événement d'où vient l'alerte, même horloge que la timeline. */
+  observed_at?: string | null;
   rule_id: string;
   title: string;
   severity: number;

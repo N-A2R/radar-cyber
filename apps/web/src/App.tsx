@@ -4,9 +4,6 @@ import { TopNav, TopNavItem } from "@astryxdesign/core/TopNav";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { creerMemoire, etatDonnees, type Instantane } from "./offline";
-import { lastOfflineFallback, offlineStatus, onOfflineFallback } from "./offline/pwa";
-import { type DataRow } from "./export";
-import ExportMenu, { ExportProvider, useScreenExport } from "./components/ExportMenu";
 import {
   api, ApiError, clearAuthToken, getAffected, getAuthToken, setAuthToken,
   type AffectedReport, type CollecteMetrics, type CouvertureResponse, type CorpusStats,
@@ -21,6 +18,7 @@ const MapWorkspace = lazy(() => import("./components/MapWorkspace"));
 const ActionWorkspace = lazy(() => import("./components/ActionWorkspace"));
 const SourcesWorkspace = lazy(() => import("./components/SourcesWorkspace"));
 const JournalWorkspace = lazy(() => import("./components/JournalWorkspace"));
+const DirectoryView = lazy(() => import("./components/DirectoryView"));
 const EventList = lazy(() => import("./components/EventList"));
 const Inspector = lazy(() => import("./components/Inspector"));
 const OrgSheet = lazy(() => import("./components/OrgSheet"));
@@ -54,9 +52,10 @@ const VIEW_LABELS: Record<ViewKey, string> = {
   action: "Action",
   sources: "Sources",
   journal: "Journal",
+  directory: "Organisations",
 };
 
-const VIEW_ORDER: ViewKey[] = ["map", "action", "sources", "journal"];
+const VIEW_ORDER: ViewKey[] = ["map", "action", "sources", "journal", "directory"];
 
 const FEED_LIMIT = 300;
 /** Alertes gardées en mémoire pour le bandeau (les plus récentes d'abord). */
@@ -99,6 +98,11 @@ export function refreshPlan(view: string, visible: boolean, panel?: string, tab?
   return REFRESH_LEGACY[view] ?? AUCUN_REFRESH;
 }
 
+/** Les anciens panneaux graphe/annuaire ont quitté Carte : Carte ne garde que la carte. */
+function mapPanelFor(panel: MapPanel): Exclude<MapPanel, "graph" | "directory" | "attributions"> {
+  return panel === "graph" || panel === "directory" || panel === "attributions" ? "carte" : panel;
+}
+
 export function pageVisible(): boolean {
   return typeof document === "undefined" || document.visibilityState === "visible";
 }
@@ -106,63 +110,6 @@ export function pageVisible(): boolean {
 /** Vue, panneau, onglet et fiche ouverte = navigation ; le reste = filtrage. */
 function urlKey(state: AppUrlState): string {
   return `${state.view}\u0000${state.mapPanel}\u0000${state.actionTab}\u0000${state.sourcesTab}\u0000${state.journalTab}\u0000${state.org ?? ""}`;
-}
-
-type AppExportInput = {
-  view: ViewKey;
-  mapPanel: MapPanel;
-  sourcesTab: SourcesTab;
-  coverage: CouvertureResponse | null;
-  corpus: CorpusStats | null;
-  sources: Source[];
-  orgs: Org[];
-  graph: Graph;
-  na: NaOverview | null;
-  attributions: ActorAttributionsResponse | null;
-};
-
-function rowsForAppScreen(input: AppExportInput): DataRow[] {
-  if (input.view === "map") {
-    if (input.mapPanel === "couverture") {
-      return (input.coverage?.parDepartement ?? []).map((line) => ({
-        department: line.departement, seen: line.vus, total: line.total, rate: line.taux,
-      }));
-    }
-    if (input.mapPanel === "graph") {
-      return input.graph.nodes.map((node) => ({
-        id: node.id, label: node.label, kind: node.kind, department: node.dept,
-      }));
-    }
-    if (input.mapPanel === "regional") {
-      return (input.na?.depts ?? []).map((dept) => ({
-        department: dept.dept, organisations: dept.orgs,
-        withEvents: dept.orgsAvecEvenement, events: dept.evenements,
-      }));
-    }
-    if (input.mapPanel === "attributions") {
-      return (input.attributions?.attributions ?? []).map((row) => ({
-        actor: row.actor, groupName: row.groupName, confidence: row.confidence,
-        level: row.level, method: row.method, sources: row.sources, claims: row.claims,
-      }));
-    }
-    return input.orgs.map((org) => ({
-      id: org.id, organisation: org.name, department: org.dept, family: org.kind,
-      latitude: org.lat, longitude: org.lon, events: org.eventCount,
-    }));
-  }
-  if (input.view === "sources") {
-    if (input.sourcesTab === "corpus") {
-      return (input.corpus?.byDepartment ?? []).map((line) => ({
-        department: line.department, label: line.label, total: line.total,
-      }));
-    }
-    return input.sources.map((source) => ({
-      id: source.id, name: source.name, family: source.family, kind: source.kind,
-      status: source.ok ? "ok" : "unverified", lastSeen: source.lastOkAt,
-      items: source.itemsTotal, events: source.evenements30j,
-    }));
-  }
-  return [];
 }
 
 export default function App() {
@@ -201,12 +148,6 @@ export default function App() {
       : parseHash(window.location.hash),
   );
   const view = urlState.view;
-  const appExportRows = useMemo(() => rowsForAppScreen({
-    view, mapPanel: urlState.mapPanel, sourcesTab: urlState.sourcesTab,
-    coverage: couvertureData, corpus: corpusData, sources, orgs, graph,
-    na: naOverview, attributions: attributionsData,
-  }), [view, urlState.mapPanel, urlState.sourcesTab, couvertureData, corpusData, sources, orgs, graph, naOverview, attributionsData]);
-  useScreenExport(view, appExportRows, APP_EXPORT_VIEWS[view] === true);
   const navigate = useCallback((next: ViewKey) => {
     setUrlState((prev) => (prev.view === next ? prev : { ...prev, view: next }));
     if (next === "action") setUnseenAlerts(0);
@@ -257,24 +198,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
   const instantaneData = useMemo(() => etatDonnees(instantane, horloge), [instantane, horloge]);
-  // Offline is a first-class state: the network can drop between two renders.
-  const [offline, setOffline] = useState(() => typeof navigator !== "undefined" ? !navigator.onLine : false);
-  const [offlineAt, setOfflineAt] = useState<number | null>(() => lastOfflineFallback()?.at ?? null);
-  useEffect(() => {
-    const down = () => setOffline(true);
-    const up = () => { setOffline(false); setOfflineAt(null); };
-    const unsubscribe = onOfflineFallback((info) => {
-      setOffline(true);
-      setOfflineAt(info.at);
-    });
-    window.addEventListener("offline", down);
-    window.addEventListener("online", up);
-    return () => {
-      window.removeEventListener("offline", down);
-      window.removeEventListener("online", up);
-      unsubscribe();
-    };
-  }, []);
   const [loading, setLoading] = useState(!MOCK_MODE);
   const [reloadSignal, setReloadSignal] = useState(0);
   const recharger = useCallback(() => setReloadSignal((n) => n + 1), []);
@@ -308,8 +231,12 @@ export default function App() {
   // mais elle occupe l'œil, et la densité du référentiel ne se lit plus dessus.
   const [basemap, setBasemap] = useState<"sat" | "plan">("plan");
   // Map timeline: monthly counts from the API, one page of geolocated points.
+  // Le mois vit dans l'URL : c'est la seule fenêtre temporelle de l'app.
   const [mapBuckets, setMapBuckets] = useState<MapTimelineBucket[]>([]);
-  const [mapBucket, setMapBucket] = useState("all");
+  const mapBucket = urlState.mapMonth;
+  const setMapBucket = useCallback((mois: string) => {
+    setUrlState((prev) => (prev.mapMonth === mois ? prev : { ...prev, mapMonth: mois }));
+  }, []);
   const [mapEvents, setMapEvents] = useState<MapTimelineEvent[]>([]);
   const [mapTotal, setMapTotal] = useState(0);
   const [mapLoading, setMapLoading] = useState(false);
@@ -733,18 +660,22 @@ export default function App() {
     [events, family],
   );
 
+  // La timeline de la carte est la seule fenêtre temporelle : le fil et la
+  // carte lisent le même mois (`all` = pas de filtre).
+  const inWindow = useMemo(() => eventsInBucket(filtered, mapBucket), [filtered, mapBucket]);
+
   // « régional d'abord » : les événements qui touchent la région passent en
   // tête, les autres restent visibles derrière, dans l'ordre de l'API.
   const ordered = useMemo(() => {
-    if (!regionalFirst) return filtered;
-    return filtered
+    if (!regionalFirst) return inWindow;
+    return inWindow
       .map((event, index) => ({ event, index }))
       .sort(
         (a, b) =>
           Number(b.event.regional) - Number(a.event.regional) || a.index - b.index,
       )
       .map((entry) => entry.event);
-  }, [filtered, regionalFirst]);
+  }, [inWindow, regionalFirst]);
 
   const eventsById = useMemo(() => {
     const m: Record<string, { title: string; family: string; severity: number; observedAt: string | null; sourceId: string; assertionType: string }> = {};
@@ -785,6 +716,17 @@ export default function App() {
     setSelectedOrgId(null);
     setSheetOrgId(null);
   }, [setSheetOrgId]);
+
+  /** Un nœud du réseau s'ouvre comme depuis la carte : org ou événement. */
+  const handleGraphSelect = useCallback((id: string | null) => {
+    if (!id) return;
+    const separator = id.indexOf(":");
+    if (separator < 0) return;
+    const kind = id.slice(0, separator);
+    const raw = id.slice(separator + 1);
+    if (kind === "org" && /^\d+$/.test(raw)) openOrgSheet(Number(raw));
+    else if (kind === "event" && raw) openEventInspector(raw);
+  }, [openOrgSheet, openEventInspector]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -959,7 +901,6 @@ export default function App() {
   );
 
   return (
-    <ExportProvider>
     <div className="shell" data-view={view}>
       <Button
         type="button"
@@ -1002,7 +943,6 @@ export default function App() {
         <span className="rail__spacer" />
 
         <Button label="Rechercher ⌘K" variant="ghost" size="sm" onClick={() => setPaletteOpen(true)} />
-        <ExportMenu />
 
         <span className="rail__live" data-on={connected}>
           <i aria-hidden="true" />
@@ -1042,13 +982,7 @@ export default function App() {
           <Button label="Se déconnecter quand même" variant="ghost" size="sm" onClick={() => finishLogout(true)} />
         </div>
       ) : null}
-      {/* Offline first: the cache age replaces the live claim; an API error
-          with no offline event still reports stale snapshot data. */}
-      {offline ? (() => {
-        const statut = offlineStatus(offlineAt ?? instantane?.at ?? null, horloge);
-        return <p className="shell__offline" data-etat={statut.state} role="status" aria-live="polite">{statut.label}</p>;
-      })() : null}
-      {!offline && error && instantaneData ? (
+      {error && instantaneData ? (
         <p className="shell__offline" data-etat={instantaneData.etat} role="status" aria-live="polite">
           {instantaneData.libelle}
           {instantaneData.etat === "perime" ? " — carte figée sur la dernière réponse reçue" : null}
@@ -1150,7 +1084,7 @@ export default function App() {
               onFamily={setFamily}
               onOpenOrg={openOrgSheet}
               onOpenEvent={openEventInspector}
-              initialPanel={urlState.mapPanel}
+              initialPanel={mapPanelFor(urlState.mapPanel)}
               onPanelChange={setMapPanel}
               coverage={{ data: couvertureData, loading: couvertureLoading, error: couvertureError }}
               regional={{
@@ -1161,12 +1095,6 @@ export default function App() {
                 report: affectedReport, loading: affectedLoading, error: affectedError,
                 query: affectedQuery, onQueryChange: setAffectedQuery, onSubmit: onAffectedSubmit,
               }}
-              graph={{ graph, temporal: temporalGraph, eventsById, orgsById, sourcesById }}
-              directory={{
-                urlState: urlState.directory, onUrlStateChange: onDirectoryStateChange,
-                onCopyLink: copyDirectoryLink, server: !MOCK_MODE,
-              }}
-              attributions={{ data: attributionsData, loading: attributionsLoading, error: attributionsError }}
             />
           ) : null}
 
@@ -1182,6 +1110,14 @@ export default function App() {
               refreshSignal={alertSignal}
               urlState={urlState.review}
               onUrlStateChange={onReviewStateChange}
+              graph={{
+                graph, temporal: temporalGraph, eventsById, orgsById, sourcesById,
+                loading, onSelect: handleGraphSelect,
+              }}
+              attributions={{
+                data: attributionsData, loading: attributionsLoading, error: attributionsError,
+                onRetry: recharger,
+              }}
             />
           ) : null}
 
@@ -1212,6 +1148,22 @@ export default function App() {
               onTabChange={setJournalTab}
               onUnauthorized={onUnauthorized}
             />
+          ) : null}
+
+          {view === "directory" ? (
+            <section className="shell__directory" aria-label="Organisations">
+              <DirectoryView
+                orgs={orgs}
+                loading={loading}
+                error={error}
+                onOpenOrg={openOrgSheet}
+                server={!MOCK_MODE}
+                urlState={urlState.directory}
+                onUrlStateChange={onDirectoryStateChange}
+                onCopyLink={copyDirectoryLink}
+                onRetry={recharger}
+              />
+            </section>
           ) : null}
           </Suspense>
         </main>
@@ -1248,6 +1200,5 @@ export default function App() {
       />
       </Suspense>
     </div>
-    </ExportProvider>
   );
 }

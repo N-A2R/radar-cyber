@@ -8,7 +8,6 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import LieesCard, { LieesContenu, type HistoriquePoint, type OrgsLiees } from "../src/components/LieesCard";
-import TodayView from "../src/components/TodayView";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -84,14 +83,6 @@ check("état vide explicite", vide.includes("aucune organisation reliée mesuré
 
 const carte = renderToStaticMarkup(<LieesCard />);
 check("carte autonome en chargement avant réponse", carte.includes("chargement des organisations reliées"));
-
-const ecran = renderToStaticMarkup(
-  <TodayView data={null} loading error={null} family={null} dept={null} departements={[]}
-    onFamily={() => {}} onDept={() => {}} onOpenOrg={() => {}} onOpenEvent={() => {}} />,
-);
-check("carte montée en haut de l'écran Aujourd'hui",
-  ecran.indexOf("Organisations reliées — 7 jours") < ecran.indexOf("veille du jour")
-  && ecran.includes("liees"));
 
 console.log(failures === 0 ? "\nLiées : tous les contrôles passent." : `\nLiées : ${failures} contrôle(s) en échec.`);
 process.exit(failures === 0 ? 0 : 1);

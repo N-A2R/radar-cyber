@@ -23,12 +23,11 @@ type AppType = typeof import("../src/App").default;
 
 // Le rail ne porte plus que quatre destinations ; chaque écran historique est
 // un onglet ou un panneau de l'une d'elles. Le libellé reste celui du rapport.
-const DESTINATIONS = ["Carte", "Action", "Sources", "Journal"] as const;
+const DESTINATIONS = ["Carte", "Action", "Sources", "Journal", "Organisations"] as const;
 type Destination = (typeof DESTINATIONS)[number];
 
 const MAP_TABS = "Panneau de la Carte";
 const MAP_REGION = "Panneau régional";
-const MAP_GRAPH = "Vue du graphe";
 
 // La destination Carte porte un panneau imbriqué par onglet : le contrôle
 // régional n'existe que dans « carte », et « attributions » que dans « graphe ».
@@ -37,6 +36,7 @@ const VIEW_ROOTS: Record<Destination, string> = {
   Action: "section.action-workspace",
   Sources: ".sws",
   Journal: "section.journal-workspace",
+  Organisations: "section.shell__directory",
 };
 type Segment = { group: string; value: string };
 type Screen = {
@@ -60,11 +60,9 @@ const SCREENS: readonly Screen[] = [
   { label: "Carte — concerné", view: "Carte", panel: "affected", segments: [
     { group: MAP_TABS, value: "carte" }, { group: MAP_REGION, value: "affected" },
   ] },
-  { label: "Graphe", view: "Carte", panel: "graph", segments: [{ group: MAP_TABS, value: "graphe" }] },
-  { label: "Attributions", view: "Carte", panel: "attributions", segments: [
-    { group: MAP_TABS, value: "graphe" }, { group: MAP_GRAPH, value: "attributions" },
-  ] },
-  { label: "Annuaire", view: "Carte", panel: "directory", segments: [{ group: MAP_TABS, value: "organisations" }] },
+  { label: "Graphe", view: "Action", tab: "Réseau" },
+  { label: "Attributions", view: "Action", tab: "Attributions" },
+  { label: "Annuaire", view: "Organisations" },
   { label: "Alertes", view: "Action", tab: "Alertes" },
   { label: "Revue", view: "Action", tab: "Revue" },
   { label: "Sources", view: "Sources", tab: "Registre" },
@@ -289,8 +287,10 @@ describe("WCAG AA audit", () => {
   it("follows the tabs pattern with arrow keys and a labelled panel", async () => {
     await mountApp();
     await selectScreen("Graphe");
-    const tabs = host.querySelectorAll<HTMLButtonElement>("[role='tab']");
-    expect([...tabs].map((tab) => tab.id)).toEqual(["gv-network-tab", "gv-matrix-tab"]);
+    await waitForHost("onglets du graphe", () =>
+      host.querySelector<HTMLElement>("#action-panel-graph [role='tab']"));
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>("#action-panel-graph [role='tab']")];
+    expect(tabs.map((tab) => tab.id)).toEqual(["gv-network-tab", "gv-matrix-tab"]);
     for (const tab of tabs) expect(tab.getAttribute("aria-controls")).toBe("gv-panel");
     expect(tabs[0].tabIndex).toBe(0);
     expect(tabs[1].tabIndex).toBe(-1);
@@ -305,12 +305,21 @@ describe("WCAG AA audit", () => {
   it("moves focus into the review keyboard help dialog", async () => {
     await mountApp();
     await selectScreen("Revue");
-    const section = host.querySelector<HTMLElement>("section.revue")!;
-    await act(async () => {
+    const section = await waitForHost("file de revue", () => host.querySelector<HTMLElement>("section.revue"));
+    // La boîte s'ouvre par un raccourci : on renvoie la touche jusqu'à ce
+    // que son rendu soit là, plutôt que de parier sur un délai.
+    const help = await waitForHost("aide des raccourcis", () => {
       section.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }));
-    });
-    const dialog = host.querySelector<HTMLElement>(".revue__help")!.closest("dialog")!;
+      return document.querySelector<HTMLElement>(".revue__help");
+    }, 10_000);
+    expect(help.closest("dialog")).not.toBeNull();
+    const dialog = help.closest("dialog")!;
     expect(dialog.getAttribute("aria-modal")).toBe("true");
+    // Le focus entre quand la boîte a fini de s'ouvrir : on attend l'état.
+    const fin = Date.now() + 3_000;
+    while (document.activeElement !== dialog.querySelector("button") && Date.now() < fin) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     expect(document.activeElement).toBe(dialog.querySelector("button"));
-  });
+  }, 15_000);
 });

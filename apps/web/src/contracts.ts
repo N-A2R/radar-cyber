@@ -1,29 +1,9 @@
-import type { Alert, CouverturePublique, DeptStat, Event, Graph, NaFil, NaOverview, Org, Source, SourcesDashboard, TodayResponse } from "./api";
+import type { Alert, CouverturePublique, Event, Graph, NaFil, NaOverview, Org, Source, SourcesDashboard } from "./api";
 import type { DirectoryUrlState } from "./url-state";
 
 /** Les quatre destinations du rail. Les anciens écrans sont des panneaux/onglets. */
-export type ViewKey = "map" | "action" | "sources" | "journal";
+export type ViewKey = "map" | "action" | "sources" | "journal" | "directory";
 
-
-/** Contrat de l'écran d'accueil « Aujourd'hui ». */
-export type TodayViewProps = {
-  /** Réponse complète de GET /api/today, ou null tant qu'elle n'est pas là. */
-  data: TodayResponse | null;
-  loading: boolean;
-  error: string | null;
-  family: string | null;
-  dept: string | null;
-  /** Départements proposés par GET /api/today/departements (24 h). */
-  departements: DeptStat[];
-  /** Instant de référence de la timeline ; `Date.now()` par défaut. */
-  maintenant?: number;
-  onFamily: (family: string | null) => void;
-  onDept: (dept: string | null) => void;
-  onOpenOrg: (orgId: number) => void;
-  onOpenEvent: (eventId: string) => void;
-  /** Relance le chargement derrière l'état vide (sinon, action locale). */
-  onRetry?: () => void;
-};
 
 /** Contract of the coverage screen (GET /api/couverture). */
 export type CouvertureViewProps = {

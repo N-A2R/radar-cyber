@@ -3,7 +3,6 @@ import { api, ApiError, type QuarantineRaw, type ReviewAction, type ReviewQueueR
 import { isReviewTypingTarget, reduceSelection, reviewIntent, type ReviewKeyState } from "../review-keys";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
-import { useScreenExport } from "./ExportMenu";
 import "./review.css";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
@@ -100,12 +99,6 @@ export default function ReviewView({
   onUrlStateChange,
 }: Props) {
   const [rows, setRows] = useState<RevueRow[]>([]);
-  useScreenExport("review", rows.map((row) => ({
-    id: row.id, title: row.orgHint ?? row.source,
-    organisation: row.candidates[0]?.name ?? row.orgHint,
-    department: row.dept, family: row.groupe, source: row.source,
-    status: row.triage.suggested, bucket: row.triage.bucket,
-  })));
   const [total, setTotal] = useState(0);
   const [bucket, setBucket] = useState<RevueBucket | "">(urlState?.bucket ?? "");
   // `groupe` est la famille de la revendication (par exemple l'opérateur de

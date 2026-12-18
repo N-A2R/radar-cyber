@@ -3,7 +3,6 @@ import { api, type Alert, type AlertConfidence, type AlertStatRow, type AlertSta
 import type { AlertsViewProps } from "../contracts";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
 import { FAMILY_LABEL } from "./SourcesView";
-import { useScreenExport } from "./ExportMenu";
 import "./alerts.css";
 import { Badge } from "@astryxdesign/core/Badge";
 
@@ -39,12 +38,12 @@ type AlertDetail = {
 /** Famille d'alerte, déduite de la règle et du scope renvoyés par l'API. */
 export type AlertKind = "disruption" | "silent_source" | "critical_event";
 
-export const ALERT_KINDS: { id: AlertKind | "all"; label: string }[] = [
-  { id: "all", label: "Tous les types" },
-  { id: "disruption", label: "Agents de rupture" },
-  { id: "silent_source", label: "Sources muettes" },
-  { id: "critical_event", label: "Événements critiques" },
-];
+/** Libellé court d'une famille d'alerte, partagé avec les filtres de l'espace Action. */
+export const ALERT_KIND_LABEL: Record<AlertKind, string> = {
+  disruption: "Agents de rupture",
+  silent_source: "Sources muettes",
+  critical_event: "Événements critiques",
+};
 
 export function alertKind(alert: { rule_id: string; scope?: string | null }): AlertKind {
   const rule = alert.rule_id.toLowerCase();
@@ -141,7 +140,7 @@ function formatDate(value: string | null): string {
 /** Méta d'une ligne : libellés français, code technique replié dans `title`. */
 function alertMeta(alert: Alert): { label: string; title?: string }[] {
   const items: { label: string; title?: string }[] = [
-    { label: ALERT_KINDS.find((item) => item.id === alertKind(alert))?.label ?? "Alerte" },
+    { label: ALERT_KIND_LABEL[alertKind(alert)] },
     { label: ruleLabel(alert.rule_id), title: `Règle : ${alert.rule_id}` },
   ];
   if (alert.org_name) items.push({ label: alert.org_name, title: `Organisation : ${alert.org_name}` });
@@ -164,11 +163,6 @@ export default function AlertsView({ canWrite, onUnauthorized, onOpenEvent, refr
   const [severity, setSeverity] = useState<number | null>(null);
   const [kind, setKind] = useState<AlertKind | "all">("all");
   const [rows, setRows] = useState<Alert[]>([]);
-  useScreenExport("alerts", rows.map((alert) => ({
-    id: alert.id, date: alert.created_at, kind: alert.rule_id,
-    severity: alert.severity, status: alert.status, scope: alert.scope,
-    organisation: alert.org_name, title: alert.event_title ?? alert.title,
-  })));
   const [stats, setStats] = useState<AlertStatRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -278,14 +272,14 @@ export default function AlertsView({ canWrite, onUnauthorized, onOpenEvent, refr
       </header>
 
       <div className="alerts__sections" role="group" aria-label="Type d'alerte">
-        {ALERT_KINDS.map((item) => (
+        {(Object.keys(ALERT_KIND_LABEL) as AlertKind[]).map((id) => (
           <button
-            key={item.id}
+            key={id}
             type="button"
-            aria-pressed={kind === item.id}
-            onClick={() => setKind(item.id)}
+            aria-pressed={kind === id}
+            onClick={() => setKind(id)}
           >
-            {item.label} {item.id === "all" ? null : <span className="alerts__count">({kindCounts[item.id]})</span>}
+            {ALERT_KIND_LABEL[id]} <span className="alerts__count">({kindCounts[id]})</span>
           </button>
         ))}
       </div>

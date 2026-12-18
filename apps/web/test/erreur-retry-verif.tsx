@@ -4,7 +4,6 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { ErrorRetry } from "../src/components/ErrorRetry";
-import TodayView from "../src/components/TodayView";
 import HealthDetailView from "../src/components/HealthDetailView";
 import JournalListe from "../src/components/JournalListe";
 
@@ -22,14 +21,6 @@ check("rôle alert pour lecteur d'écran", html.includes('role="alert"'));
 
 const sansAction = renderToStaticMarkup(<ErrorRetry message={message} />);
 check("sans action, aucun bouton trompeur", !sansAction.includes("<button"));
-
-const today = renderToStaticMarkup(
-  <TodayView data={null} loading={false} error={message} family={null} dept={null}
-    departements={[]}
-    onFamily={() => {}} onDept={() => {}} onOpenOrg={() => {}} onOpenEvent={() => {}}
-    onRetry={() => {}} />,
-);
-check("Aujourd'hui : message et rejeu", today.includes(message) && today.includes("Réessayer"));
 
 const sante = renderToStaticMarkup(
   <HealthDetailView detail={null} error={message} onRetry={() => {}} />,

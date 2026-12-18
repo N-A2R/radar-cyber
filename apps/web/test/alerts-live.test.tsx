@@ -59,6 +59,7 @@ function liveAlert(id: number, title = `Live alert ${id}`): LiveAlert {
     org_id: 42,
     scope: "rupture",
     created_at: "2026-11-21T10:00:00Z",
+    observed_at: null,
   };
 }
 

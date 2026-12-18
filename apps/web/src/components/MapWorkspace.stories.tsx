@@ -2,40 +2,16 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { Theme } from "@astryxdesign/core/theme";
 import { stoneTheme } from "@astryxdesign/theme-stone/built";
 import MapWorkspace from "./MapWorkspace";
-import type { GraphEventInfo, GraphOrgInfo, GraphSourceInfo } from "../graph/graphModel";
 import type { FlowArc } from "../map/arcs";
 import {
   coverage,
   events,
-  graph,
   naFil,
   naOverview,
   orgs,
-  sources,
 } from "../storybook/fixtures";
-import { DEFAULT_DIRECTORY } from "../url-state";
 
 const noop = () => {};
-
-/** La démonstration n'appelle aucune API : les index du graphe viennent des mêmes faux enregistrements. */
-const eventsById: Record<string, GraphEventInfo> = Object.fromEntries(
-  events.map((event) => [event.id, {
-    title: event.title,
-    family: event.family,
-    severity: event.severity,
-    observedAt: event.observedAt,
-    sourceId: event.sourceId,
-    sourceUrl: event.sourceUrl,
-    assertionType: event.assertionType,
-    orgId: event.orgId,
-  }]),
-);
-const orgsById: Record<string, GraphOrgInfo> = Object.fromEntries(
-  orgs.map((org) => [String(org.id), { kind: org.kind, city: org.city, dept: org.dept }]),
-);
-const sourcesById: Record<string, GraphSourceInfo> = Object.fromEntries(
-  sources.map((source) => [source.id, { name: source.name, family: source.family, url: source.url }]),
-);
 
 const flows: FlowArc[] = events.flatMap((event) => {
   const org = orgs.find((candidate) => candidate.id === event.orgId);
@@ -103,15 +79,6 @@ const meta = {
       onQueryChange: noop,
       onSubmit: noop,
     },
-    graph: { graph, temporal: null, eventsById, orgsById, sourcesById },
-    directory: {
-      urlState: DEFAULT_DIRECTORY,
-      onUrlStateChange: noop,
-      onCopyLink: noop,
-      // Sans backend, l'annuaire filtre et trie les faux enregistrements en mémoire.
-      server: false,
-    },
-    attributions: { data: null, loading: false, error: null },
   },
   decorators: [
     (Story) => (
@@ -127,5 +94,3 @@ type Story = StoryObj<typeof meta>;
 
 export const Carte: Story = {};
 export const Couverture: Story = { args: { initialPanel: "couverture" } };
-export const Graphe: Story = { args: { initialPanel: "graph" } };
-export const Organisations: Story = { args: { initialPanel: "directory" } };

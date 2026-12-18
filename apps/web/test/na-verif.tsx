@@ -60,10 +60,6 @@ const baseProps = {
 // 1. Rendu régional : douze départements et leurs comptes.
 {
 	const html = renderToStaticMarkup(<NaView {...baseProps} />);
-	// La carte seule : douze <path class="na-dept">. La liste régionale ajoute
-	// douze boutons data-dept — comptés séparément ci-dessous.
-	const paths = (html.match(/<path class="na-dept/g) ?? []).length;
-	check("douze départements rendus sur la carte", paths === 12, `${paths} paths`);
 	const boutons = (html.match(/class="na-ligne" data-dept=/g) ?? []).length;
 	check("douze lignes dans la liste régionale", boutons === 12, `${boutons} boutons`);
 	check("totaux région affichés", html.includes("5 organisations") && html.includes("6 événements"), "");
@@ -76,11 +72,7 @@ const baseProps = {
 	);
 	check("Gironde affiche ses événements", html.includes("4 événements"), "");
 	// La couleur n'est plus un bleu muet : une légende chiffrée la décode.
-	check("légende chiffrée sous la carte", html.includes("na-legende") && html.includes("échelle racine carrée"), "");
-	check("légende : zéro nommé, niveaux chiffrés", html.includes("0 événement") && /na-niveau-[1-5]/.test(html), "");
 	const boutonsCarte = (html.match(/role="button" tabindex="0"/g) ?? []).length;
-	check("douze départements sélectionnables au clavier", boutonsCarte === 12, `${boutonsCarte} boutons`);
-	check("chaque département porte un nom accessible", (html.match(/aria-label="[^"]* événe/g) ?? []).length >= 12, "");
 }
 
 // 2. Filtre département appliqué (Landes, à zéro).

@@ -17,18 +17,18 @@ vi.mock("@astryxdesign/core/SegmentedControl", async () => {
   const React = await import("react");
   return {
     SegmentedControl: ({ children, label, value, onChange }: {
-      children: readonly { props: { value: string } }[];
+      children: React.ReactNode;
       label: string;
       value: string;
       onChange: (next: string) => void;
     }) => React.createElement("div", { role: "group", "aria-label": label },
-      children.map((child) => React.cloneElement(
-        child as React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement> & { value: string }>,
-        {
-          onClick: () => onChange(child.props.value),
-          "aria-pressed": child.props.value === value,
-        },
-      )),
+      React.Children.toArray(children).map((child) => {
+        const item = child as React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement> & { value: string }>;
+        return React.cloneElement(item, {
+          onClick: () => onChange(item.props.value),
+          "aria-pressed": item.props.value === value,
+        });
+      }),
     ),
     SegmentedControlItem: ({ label, value, ...props }: {
       label: string; value: string;
@@ -166,13 +166,6 @@ function makeProps(overrides: Partial<MapWorkspaceProps> = {}): MapWorkspaceProp
     affected: {
       report: null, loading: false, error: null, query: "", onQueryChange: vi.fn(), onSubmit: vi.fn(),
     },
-    graph: {
-      graph: { nodes: [], links: [] }, temporal: null, eventsById: {}, orgsById: {}, sourcesById: {},
-    },
-    directory: {
-      urlState: DEFAULT_DIRECTORY, onUrlStateChange: vi.fn(), onCopyLink: vi.fn(), server: true,
-    },
-    attributions: { data: null, loading: false, error: null },
     ...overrides,
   };
 }
@@ -263,34 +256,11 @@ describe("MapWorkspace", () => {
     expect(button("Suis-je concerné ?").getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("ouvre le graphe et les attributions, et traduit la sélection des nœuds", () => {
-    const props = makeProps();
+  it("ignore un panneau qui a quitté la Carte et reste sur la carte", () => {
+    const props = makeProps({ initialPanel: "directory" as never });
     mount(props);
-
-    click(button("Graphe"));
-    expect(container.querySelector("[data-testid='graph-view']")).not.toBeNull();
-    expect(props.onPanelChange).toHaveBeenLastCalledWith("graph");
-    click(container.querySelector("[data-testid='graph-org']")!);
-    expect(props.onOpenOrg).toHaveBeenCalledWith(7);
-    click(container.querySelector("[data-testid='graph-event']")!);
-    expect(props.onOpenEvent).toHaveBeenCalledWith("evt-9");
-
-    click(button("Attributions"));
-    expect(container.querySelector("[data-testid='attributions-view']")).not.toBeNull();
-    expect(props.onPanelChange).toHaveBeenLastCalledWith("attributions");
-  });
-
-  it("accepte les panneaux historiques comme état initial et garde l'annuaire isolé", () => {
-    const props = makeProps({ initialPanel: "directory" });
-    mount(props);
-    const directory = container.querySelector<HTMLElement>("[data-testid='directory-view']");
-    expect(directory?.dataset.server).toBe("true");
-    expect(directory?.dataset.query).toBe(DEFAULT_DIRECTORY.q);
-    expect(container.querySelector("[data-testid='map3d']")).toBeNull();
-
-    click(button("Carte"));
-    expect(props.onPanelChange).toHaveBeenLastCalledWith("carte");
     expect(container.querySelector("[data-testid='map3d']")).not.toBeNull();
+    expect(container.querySelector("[data-testid='directory-view']")).toBeNull();
   });
 
   it("reste synchronisé avec l'URL quand le panneau demandé change", () => {
@@ -298,8 +268,8 @@ describe("MapWorkspace", () => {
     mount(props);
     expect(container.querySelector("[data-testid='coverage-view']")).not.toBeNull();
 
-    act(() => { root.render(<MapWorkspace {...props} initialPanel="attributions" />); });
-    expect(container.querySelector("[data-testid='attributions-view']")).not.toBeNull();
+    act(() => { root.render(<MapWorkspace {...props} initialPanel="affected" />); });
+    expect(container.querySelector("[data-testid='affected-view']")).not.toBeNull();
     expect(props.onPanelChange).not.toHaveBeenCalled();
   });
 });

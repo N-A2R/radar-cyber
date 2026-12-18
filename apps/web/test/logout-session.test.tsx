@@ -113,7 +113,6 @@ beforeAll(async () => {
   await Promise.all([
     import("../src/components/LoginScreen"),
     import("../src/components/AlertsView"),
-    import("../src/components/TodayView"),
   ]);
 });
 

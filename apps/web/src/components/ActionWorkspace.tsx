@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ReviewUrlState } from "../url-state";
+import type { ActorAttributionsResponse, Graph } from "../api";
+import type { GraphEventInfo, GraphOrgInfo, GraphSourceInfo } from "../graph/graphModel";
 import AlertsView from "./AlertsView";
 import ReviewView from "./ReviewView";
+import GraphView from "../graph/GraphView";
+import ActorAttributionsView from "./ActorAttributionsView";
 import "./action-workspace.css";
 
-/** Onglets de l'espace Action. Les libellés restent ceux des écrans d'origine. */
-export type ActionTab = "alerts" | "review";
+/**
+ * Onglets de l'espace Action : les alertes ouvrent, la revue décide, le réseau
+ * et les attributions montrent ce que les deux autres ont trouvé.
+ */
+export type ActionTab = "alerts" | "review" | "graph" | "attributions";
 
 export type ActionWorkspaceProps = {
   /** Onglet affiché au montage (ou après un changement de lien profond). */
@@ -21,17 +28,37 @@ export type ActionWorkspaceProps = {
   onUrlStateChange?: (next: ReviewUrlState) => void;
   /** Notifie le shell pour qu'il puisse refléter l'onglet dans le hash. */
   onTabChange?: (tab: ActionTab) => void;
+  /** Données du réseau, partagées avec la carte. */
+  graph?: {
+    graph: Graph;
+    temporal: Graph | null;
+    eventsById: Record<string, GraphEventInfo>;
+    orgsById: Record<string, GraphOrgInfo>;
+    sourcesById: Record<string, GraphSourceInfo>;
+    loading: boolean;
+    onSelect: (id: string | null) => void;
+  };
+  /** Mesure publiée des attributions acteur → groupe. */
+  attributions?: {
+    data: ActorAttributionsResponse | null;
+    loading: boolean;
+    error: string | null;
+    onRetry?: () => void;
+  };
 };
 const noop = () => {};
 
 const TABS: ReadonlyArray<{ id: ActionTab; label: string }> = [
   { id: "alerts", label: "Alertes" },
   { id: "review", label: "Revue" },
+  { id: "graph", label: "Réseau" },
+  { id: "attributions", label: "Attributions" },
 ];
 
 /** Accepte les clés anglaises du contrat et les libellés français des liens. */
 function normalizeTab(value: ActionWorkspaceProps["initialTab"]): ActionTab {
   if (value === "review" || value === "revue") return "review";
+  if (value === "graph" || value === "attributions") return value;
   return "alerts";
 }
 
@@ -51,6 +78,8 @@ export function ActionWorkspace({
   urlState,
   onUrlStateChange,
   onTabChange,
+  graph,
+  attributions,
 }: ActionWorkspaceProps) {
   const [tab, setTab] = useState<ActionTab>(() => normalizeTab(initialTab));
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -148,6 +177,47 @@ export function ActionWorkspace({
             onOpenOrg={onOpenOrg}
             urlState={urlState}
             onUrlStateChange={onUrlStateChange}
+          />
+        ) : null}
+      </div>
+
+      <div
+        id="action-panel-graph"
+        className="action-workspace__panel"
+        role="tabpanel"
+        aria-labelledby="action-tab-graph"
+        tabIndex={0}
+        hidden={tab !== "graph"}
+      >
+        {tab === "graph" && graph ? (
+          <GraphView
+            nodes={graph.graph.nodes}
+            links={graph.graph.links}
+            eventsById={graph.eventsById}
+            orgsById={graph.orgsById}
+            sourcesById={graph.sourcesById}
+            onSelect={graph.onSelect}
+            theme="observatoire"
+            loading={graph.loading}
+            temporal={graph.temporal}
+          />
+        ) : null}
+      </div>
+
+      <div
+        id="action-panel-attributions"
+        className="action-workspace__panel"
+        role="tabpanel"
+        aria-labelledby="action-tab-attributions"
+        tabIndex={0}
+        hidden={tab !== "attributions"}
+      >
+        {tab === "attributions" && attributions ? (
+          <ActorAttributionsView
+            data={attributions.data}
+            loading={attributions.loading}
+            error={attributions.error}
+            onRetry={attributions.onRetry}
           />
         ) : null}
       </div>

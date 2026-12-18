@@ -130,10 +130,10 @@ describe("four destinations", () => {
     ["#/today?family=cyber&dept=33", "#/map?family=cyber&dept=33"],
     ["#/coverage?dept=33", "#/map?panel=couverture&dept=33"],
     ["#/na?naDept=33", "#/map?panel=regional&naDept=33"],
-    ["#/directory?q=acme&dept=33", "#/map?panel=directory&q=acme&dept=33"],
-    ["#/graph", "#/map?panel=graph"],
+    ["#/directory?q=acme&dept=33", "#/directory?q=acme&dept=33"],
+    ["#/graph", "#/action?tab=graph"],
     ["#/affected", "#/map?panel=affected"],
-    ["#/attributions", "#/map?panel=attributions"],
+    ["#/attributions", "#/action?tab=attributions"],
     ["#/review?bucket=chaud&q=php", "#/action?tab=review&bucket=chaud&q=php"],
     ["#/alerts", "#/action"],
     ["#/health", "#/sources?tab=sante"],
@@ -145,7 +145,7 @@ describe("four destinations", () => {
   it("lists exactly the four destinations in the rail", async () => {
     await mount("#/map");
     await settle();
-    expect(railLabels()).toEqual(["Carte", "Action", "Sources", "Journal"]);
+    expect(railLabels()).toEqual(["Carte", "Action", "Sources", "Journal", "Organisations"]);
   });
 
   it("maps every legacy route to its workspace and keeps its filters", () => {
@@ -183,5 +183,15 @@ describe("four destinations", () => {
     await waitForHash("#/map?panel=directory&q=acme");
     expect(parseHash(window.location.hash).directory.q).toBe("acme");
     push.mockRestore();
+  });
+});
+
+describe("une seule notion de période", () => {
+  it("porte le mois de la timeline dans l'URL et écarte une valeur invalide", () => {
+    expect(parseHash("#/map?panel=carte&month=2026-11").mapMonth).toBe("2026-11");
+    expect(parseHash("#/map?month=2026-13").mapMonth).toBe("all");
+    expect(parseHash("#/map?month=all").mapMonth).toBe("all");
+    expect(toHash({ ...parseHash("#/map"), mapMonth: "2026-11" })).toBe("#/map?month=2026-11");
+    expect(toHash(parseHash("#/map?month=all"))).not.toContain("month");
   });
 });

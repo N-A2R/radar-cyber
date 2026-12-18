@@ -137,7 +137,7 @@ describe("ActionWorkspace", () => {
     const onOpenEvent = vi.fn();
     await mount({ canWrite: true, onUnauthorized, onOpenEvent, refreshSignal: 3 });
 
-    expect(tabs().map((item) => item.textContent?.trim())).toEqual(["Alertes", "Revue"]);
+    expect(tabs().map((item) => item.textContent?.trim())).toEqual(["Alertes", "Revue", "Réseau", "Attributions"]);
     expect(host.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Action");
     expect(tab("Alertes").getAttribute("aria-selected")).toBe("true");
     expect(tab("Alertes").tabIndex).toBe(0);
@@ -199,13 +199,12 @@ describe("ActionWorkspace", () => {
     expect(onTabChange).toHaveBeenCalledWith("review");
 
     await press(tab("Revue"), "ArrowRight");
-    expect(tab("Alertes").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tab("Alertes"));
-    expect(panel("alerts").hidden).toBe(false);
+    expect(tab("Réseau").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab("Réseau"));
 
-    await press(tab("Alertes"), "End");
-    expect(tab("Revue").getAttribute("aria-selected")).toBe("true");
-    await press(tab("Revue"), "Home");
+    await press(tab("Réseau"), "End");
+    expect(tab("Attributions").getAttribute("aria-selected")).toBe("true");
+    await press(tab("Attributions"), "Home");
     expect(tab("Alertes").getAttribute("aria-selected")).toBe("true");
     expect(onTabChange).toHaveBeenCalledTimes(4);
   });

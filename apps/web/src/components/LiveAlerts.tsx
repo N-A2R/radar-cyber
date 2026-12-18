@@ -55,6 +55,7 @@ export function parseLiveAlert(raw: string): LiveAlert | null {
     org_id: nullableNumber(row.org_id),
     scope: typeof row.scope === "string" ? row.scope : null,
     created_at: typeof row.created_at === "string" ? row.created_at : "",
+    observed_at: typeof row.observed_at === "string" ? row.observed_at : null,
   };
 }
 
@@ -173,7 +174,7 @@ export default function LiveAlerts({
             <span className="live-alerts__sev">S{latest.severity}</span>
             <span className="live-alerts__title">{latest.title}</span>
             <span className="live-alerts__meta">
-              {latest.org_id !== null ? `organisation #${latest.org_id}` : latest.rule_id} · {formatAgo(latest.created_at)}
+              {latest.org_id !== null ? `organisation #${latest.org_id}` : latest.rule_id} · {formatAgo(latest.observed_at ?? latest.created_at)}
             </span>
             {unseen > 1 ? <span className="live-alerts__more">+{unseen - 1}</span> : null}
           </Button>

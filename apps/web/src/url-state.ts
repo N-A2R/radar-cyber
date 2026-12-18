@@ -13,7 +13,9 @@
  * Fonctions pures : testables sans navigateur.
  */
 
-export const VIEWS = ["map", "action", "sources", "journal"] as const;
+import { mapMonthParam, parseMapMonth } from "./url-map-timeline";
+
+export const VIEWS = ["map", "action", "sources", "journal", "directory"] as const;
 export type ViewId = (typeof VIEWS)[number];
 
 /** Panneaux de la Carte : un lien direct ouvre le bon panneau. */
@@ -22,7 +24,7 @@ export type MapPanel = (typeof MAP_PANELS)[number];
 export const DEFAULT_MAP_PANEL: MapPanel = "carte";
 
 /** Onglets de la destination Action. */
-export const ACTION_TABS = ["alerts", "review"] as const;
+export const ACTION_TABS = ["alerts", "review", "graph", "attributions"] as const;
 export type ActionTab = (typeof ACTION_TABS)[number];
 export const DEFAULT_ACTION_TAB: ActionTab = "alerts";
 
@@ -85,6 +87,8 @@ export type AppUrlState = {
 	naDept: string | null;
 	/** Filtres de la file de revue (`bucket`, `q`). */
 	review: ReviewUrlState;
+	/** Mois de la timeline de la carte (`month`) : la seule fenêtre temporelle. */
+	mapMonth: string;
 };
 export const DEFAULT_TODAY: TodayUrlState = { family: null, dept: null };
 
@@ -115,6 +119,7 @@ export const DEFAULT_STATE: AppUrlState = {
 	review: DEFAULT_REVIEW,
 	org: null,
 	naDept: null,
+	mapMonth: "all",
 };
 
 const SIZES = [25, 50, 100, 200];
@@ -142,9 +147,9 @@ const LEGACY_ROUTES: Record<string, LegacyRoute> = {
 	couverture: { view: "map", mapPanel: "couverture" },
 	na: { view: "map", mapPanel: "regional" },
 	affected: { view: "map", mapPanel: "affected" },
-	graph: { view: "map", mapPanel: "graph" },
-	directory: { view: "map", mapPanel: "directory" },
-	attributions: { view: "map", mapPanel: "attributions" },
+	graph: { view: "action", actionTab: "graph" },
+	attributions: { view: "action", actionTab: "attributions" },
+	directory: { view: "directory" },
 	review: { view: "action", actionTab: "review" },
 	alerts: { view: "action", actionTab: "alerts" },
 	"sources-dashboard": { view: "sources", sourcesTab: "indicateurs" },
@@ -216,6 +221,7 @@ export function parseHash(hash: string): AppUrlState {
 		},
 		org: Number.isInteger(org) && org > 0 ? org : null,
 		naDept: naDept && /^[0-9]{2}$/.test(naDept) ? naDept : null,
+		mapMonth: parseMapMonth(params.get("month")),
 		directory: {
 			q: params.get("q") ?? "",
 			kind: params.get("kind") || null,
@@ -241,18 +247,8 @@ export function toHash(state: AppUrlState): string {
 	if (state.view === "map") {
 		if (state.mapPanel !== DEFAULT_MAP_PANEL) params.set("panel", state.mapPanel);
 		if (state.today.family) params.set("family", state.today.family);
-		const d = state.directory;
-		if (d.q) params.set("q", d.q);
-		if (d.kind) params.set("kind", d.kind);
-		if (d.sector) params.set("sector", d.sector);
-		if (d.dept) params.set("dept", d.dept);
-		else if (state.today.dept) params.set("dept", state.today.dept);
-		if (d.withEvents) params.set("events", "1");
-		if (d.withoutEvents) params.set("sans", "1");
-		if (d.sort && d.sort !== DEFAULT_DIRECTORY.sort) params.set("sort", d.sort);
-		if (d.dir !== DEFAULT_DIRECTORY.dir) params.set("dir", d.dir);
-		if (d.page > 0) params.set("page", String(d.page));
-		if (d.size !== DEFAULT_DIRECTORY.size) params.set("size", String(d.size));
+		const month = mapMonthParam(state.mapMonth);
+		if (month) params.set("month", month);
 	}
 	if (state.view === "action") {
 		if (state.actionTab !== DEFAULT_ACTION_TAB) params.set("tab", state.actionTab);
@@ -264,6 +260,26 @@ export function toHash(state: AppUrlState): string {
 	}
 	if (state.view === "journal" && state.journalTab !== DEFAULT_JOURNAL_TAB) {
 		params.set("tab", state.journalTab);
+	}
+	// Le département est partagé : l'annuaire quand il est affiché (destination
+	// « Organisations » ou ancien panneau de la Carte), sinon le fil d'événements.
+	if (state.view === "map" && state.mapPanel !== "directory") {
+		if (state.today.dept) params.set("dept", state.today.dept);
+	}
+	// Les filtres de l'annuaire ne sont sérialisés que là où l'annuaire est
+	// affiché : destination « Organisations » ou ancien panneau de la Carte.
+	if (state.view === "directory" || (state.view === "map" && state.mapPanel === "directory")) {
+		const d = state.directory;
+		if (d.q) params.set("q", d.q);
+		if (d.kind) params.set("kind", d.kind);
+		if (d.sector) params.set("sector", d.sector);
+		if (d.dept) params.set("dept", d.dept);
+		if (d.withEvents) params.set("events", "1");
+		if (d.withoutEvents) params.set("sans", "1");
+		if (d.sort && d.sort !== DEFAULT_DIRECTORY.sort) params.set("sort", d.sort);
+		if (d.dir !== DEFAULT_DIRECTORY.dir) params.set("dir", d.dir);
+		if (d.page > 0) params.set("page", String(d.page));
+		if (d.size !== DEFAULT_DIRECTORY.size) params.set("size", String(d.size));
 	}
 	if (state.org !== null) params.set("org", String(state.org));
 	if (state.naDept) params.set("naDept", state.naDept);

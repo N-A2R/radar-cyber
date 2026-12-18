@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { api, registreTraitementsExportFilename, motifLabel, sourceStatus, sourceYield, type Source, type SourceStatus, type SourceYield } from "../api";
-import { downloadBlob } from "../export";
+import { downloadBlob } from "../lib/download";
 import type { SourcesViewProps } from "../contracts";
 import { EmptyState, LoadingSkeleton } from "./Skeleton";
 import "./sources.css";

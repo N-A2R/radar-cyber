@@ -8,7 +8,6 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "test:offline-pwa": "vitest run test/offline-pwa-cache.test.ts test/radar-sw.test.ts",
     "test:typecheck": "tsc --noEmit -p tsconfig.test.json",
     "storybook": "storybook dev -p 6006 --no-open",
     "storybook:build": "storybook build --quiet --output-dir storybook-static",
@@ -33,12 +32,10 @@
     "test:fil": "vite build --ssr test/fil-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/fil-verif.js",
     "test:etat": "vite build --ssr test/etat-rendu.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/etat-rendu.js",
     "test:corroboration": "vite build --ssr test/corroboration-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/corroboration-verif.js",
-    "test:offline": "vite build --ssr test/offline-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/offline-verif.js",
     "test:na": "vite build --ssr test/na-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/na-verif.js",
     "test:health": "vite build --ssr test/health-detail-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/health-detail-verif.js",
     "test:collecte": "vite build --ssr test/collecte-metrics-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/collecte-metrics-verif.js",
     "test:aujourdhui": "vite build --ssr test/aujourdhui-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/aujourdhui-verif.js",
-    "test:timeline": "vite build --ssr test/timeline-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/timeline-verif.js",
     "test:map-timeline": "vite build --ssr test/map-timeline-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/map-timeline-verif.js",
     "test:liees": "vite build --ssr test/liees-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/liees-verif.js",
     "test:sources-rouges": "vite build --ssr test/sources-rouges-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/sources-rouges-verif.js",
@@ -50,7 +47,6 @@
     "test:confirmed-incidents": "vite build --ssr test/confirmed-incidents-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/confirmed-incidents-verif.js",
     "test:api": "vite build --ssr test/api-retry-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/api-retry-verif.js",
     "test:erreur": "vite build --ssr test/erreur-retry-verif.tsx --outDir .smoke-out --logLevel warn && node .smoke-out/erreur-retry-verif.js",
-    "test:export": "vitest run test/export.test.tsx --environment jsdom --reporter=verbose",
     "test:live3d": "vitest run test/live3d.test.ts --environment jsdom"
   },
   "dependencies": {
